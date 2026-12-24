@@ -1,0 +1,70 @@
+package com.adabala.parichayalu.core
+
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import javax.crypto.AEADBadTagException
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+class BackupException(message: String) : Exception(message)
+
+/**
+ * A backup is one file: a 41-byte header, then the contacts as a complete vCard file sealed with AES-256-GCM.
+ * The key comes from the user's passphrase (PBKDF2-HMAC-SHA256), never from the phone, so it opens on a new phone.
+ * The format is documented here on purpose: anyone with the passphrase can open it without this app.
+ *
+ * Header: "PRCHBK01" (8) | iterations (4, big endian) | salt (16) | nonce (12) | reserved 0 (1)
+ */
+object Backup {
+    private val MAGIC = "PRCHBK01".toByteArray()
+    private const val HEADER = 41
+    const val ITERATIONS = 600_000
+    const val MIN_PASSPHRASE = 10
+
+    fun create(contacts: List<Contact>, passphrase: CharArray): ByteArray {
+        if (passphrase.size < MIN_PASSPHRASE) throw BackupException("Use a passphrase of at least $MIN_PASSPHRASE characters")
+        val tidy = contacts.map { it.tidy() }
+        val random = SecureRandom()
+        val salt = ByteArray(16).also(random::nextBytes)
+        val nonce = ByteArray(12).also(random::nextBytes)
+        val header = ByteBuffer.allocate(HEADER).put(MAGIC).putInt(ITERATIONS).put(salt).put(nonce).put(0).array()
+        val body = ("COUNT:${contacts.size}\r\n" + VCard.write(tidy, complete = true)).toByteArray()
+        val cipher = cipher(Cipher.ENCRYPT_MODE, passphrase, salt, nonce, ITERATIONS, header)
+        val file = ByteArrayOutputStream().apply { write(header); write(cipher.doFinal(body)) }.toByteArray()
+        // A backup nobody has opened is a guess, so open it before saying it worked.
+        if (open(file, passphrase) != tidy) throw BackupException("The backup did not match your contacts, so it was not saved")
+        return file
+    }
+
+    fun open(file: ByteArray, passphrase: CharArray): List<Contact> {
+        if (file.size < HEADER + 16 || !file.copyOf(8).contentEquals(MAGIC)) throw BackupException("This is not a Parichayalu backup")
+        val header = file.copyOf(HEADER)
+        val buffer = ByteBuffer.wrap(header, 8, HEADER - 8)
+        val iterations = buffer.int
+        if (iterations !in 100_000..10_000_000) throw BackupException("This backup is damaged")
+        val salt = ByteArray(16).also { buffer.get(it) }
+        val nonce = ByteArray(12).also { buffer.get(it) }
+        val body = try {
+            String(cipher(Cipher.DECRYPT_MODE, passphrase, salt, nonce, iterations, header).doFinal(file, HEADER, file.size - HEADER))
+        } catch (_: AEADBadTagException) {
+            throw BackupException("Wrong passphrase, or the backup is damaged")
+        }
+        val expected = body.substringBefore("\r\n").removePrefix("COUNT:").toIntOrNull()
+        val result = VCard.read(body.substringAfter("\r\n"))
+        if (result.contacts.size != expected) throw BackupException("The backup holds $expected contacts but ${result.contacts.size} could be read")
+        return result.contacts
+    }
+
+    private fun cipher(mode: Int, pass: CharArray, salt: ByteArray, nonce: ByteArray, iterations: Int, aad: ByteArray): Cipher {
+        val spec = PBEKeySpec(pass, salt, iterations, 256)
+        val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        return Cipher.getInstance("AES/GCM/NoPadding").apply {
+            init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce)); updateAAD(aad)
+        }
+    }
+}
