@@ -42,13 +42,6 @@ android {
     }
 
     signingConfigs {
-        // Test builds share one key, so a new one installs over the last. Never sign a release with it.
-        getByName("debug") {
-            storeFile = file("debug.keystore")
-            storePassword = "android"
-            keyAlias = "androiddebugkey"
-            keyPassword = "android"
-        }
         if (keystorePropertiesFile.exists()) {
             register("release") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")

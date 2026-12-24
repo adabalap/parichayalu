@@ -11,7 +11,7 @@ It is not made or endorsed by Fossify.
 | Part | State |
 | --- | --- |
 | `core/`: import/export, backup, matching, merge, undo, publishing rules | Written and unit tested |
-| `app/`, `commons/`: rebranded fork | Not compiled yet |
+| `app/`, `commons/`: rebranded fork | Compiles; not yet tested on phones |
 | Screens and storage using `core/` | Not started: the app still uses Fossify's importer and unencrypted database |
 | Medha add-on | Not started |
 
@@ -20,7 +20,7 @@ It is not made or endorsed by Fossify.
 ## Build
 
 `./gradlew :core:test` runs the tests. `./gradlew :app:assembleFossDebug` builds the app.
-Pushing to GitHub does both, and attaches the APK to the run.
+Pushing to GitHub does both. The APK attached to a run is signed with a throwaway key, so it will not install over another build.
 
 ## Still to do in the app
 
