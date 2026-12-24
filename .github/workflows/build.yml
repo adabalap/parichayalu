@@ -1,7 +1,13 @@
 name: Build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: build
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,3 +22,37 @@ jobs:
         with:
           name: parichayalu-debug-apk
           path: app/build/outputs/apk/foss/debug/*.apk
+
+  # Opens the app on an emulator, so a build that crashes on launch is caught here and not on a phone.
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: parichayalu-debug-apk, path: apk }
+      - run: bash ci/smoke.sh apk/*.apk
+        timeout-minutes: 25
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: smoke, path: smoke }
+
+  # Keeps the latest build and its test results on the test-builds branch (overwritten each time).
+  publish:
+    needs: [build, smoke]
+    if: always() && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files }
+      - env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd files
+          mv parichayalu-debug-apk/*.apk parichayalu-ci.apk && rmdir parichayalu-debug-apk
+          echo "Built from ${GITHUB_SHA}. Signed with a throwaway key: for testing only." > README.md
+          git init -q -b test-builds && git add -A
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Build ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" test-builds
