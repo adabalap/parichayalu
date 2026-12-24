@@ -4,10 +4,11 @@ set -uo pipefail
 APK=$1; PKG=com.adabala.parichayalu.debug; ACT=com.adabala.parichayalu
 mkdir -p smoke
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 sudo chmod 666 /dev/kvm || true
 IMG="system-images;android-35;google_apis;x86_64"
 yes | sdkmanager "$IMG" emulator platform-tools > /dev/null
-echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null
+echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null; emulator -list-avds
 emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > smoke/emulator.log 2>&1 &
 timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { echo "emulator did not boot"; exit 1; }
 sleep 15
