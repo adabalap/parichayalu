@@ -33,7 +33,6 @@ import kotlinx.coroutines.launch
 
 private val Answer = Color(0xFF1E8E3E)
 private val Hangup = Color(0xFFD93025)
-private val Replies = listOf("I'll call you back.", "Can't talk now. What's up?", "On my way.")
 
 /** [private] says whether the phone is locked or the book is, and so whether notes must stay hidden. */
 @Composable
@@ -106,7 +105,8 @@ private fun Big(glyph: Glyph, text: String, fill: Color, onClick: () -> Unit) = 
 @Composable
 private fun Ringing(t: Talk, replying: Boolean, onReplying: (Boolean) -> Unit) {
     if (replying) Panel(Modifier.padding(bottom = 16.dp)) {
-        Replies.forEach { r -> ListItem({ Text(r) }, Modifier.semantics { role = Role.Button }.then(Modifier.clickableRow { Hub.decline(t, r) }), colors = Clear) }
+        val ctx = LocalContext.current
+        remember { com.adabala.parichayalu.replies(ctx) }.forEach { r -> ListItem({ Text(r) }, Modifier.semantics { role = Role.Button }.then(Modifier.clickableRow { Hub.decline(t, r) }), colors = Clear) }
         Link("Back", { onReplying(false) }, Modifier.padding(start = 4.dp))
     } else {
         if (t.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT)) Link("Decline with a message", { onReplying(true) }, Modifier.padding(bottom = 12.dp), Glyph.CHAT)

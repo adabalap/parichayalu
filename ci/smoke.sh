@@ -10,7 +10,7 @@ echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null
 emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > smoke/emulator.log 2>&1 &
 timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { echo "emulator did not boot"; exit 1; }
 sleep 15; adb shell input keyevent 82; adb shell pm disable-user --user 0 com.google.android.apps.messaging > /dev/null; adb shell settings put secure show_ime_with_hard_keyboard 0
-adb install "$(find apks -name '*debug.apk' | head -1)" || exit 1
+adb install "$(find apks -name 'app-debug.apk' | head -1)" || exit 1
 adb install -t "$(find apks -name '*androidTest.apk' | head -1)" || exit 1
 adb logcat -c
 adb shell am instrument -w $PKG.test/androidx.test.runner.AndroidJUnitRunner | tee smoke/journey.txt
@@ -31,5 +31,6 @@ adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start
 adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
 adb exec-out run-as $PKG cat files/trail.txt > smoke/trail.txt
 adb logcat -d > /tmp/logcat.txt
+. ci/trial.sh
 grep -E 'Parichayalu|AndroidRuntime|TestRunner' /tmp/logcat.txt | tail -900 > smoke/log.txt
 grep -q '^OK (1 test)' smoke/journey.txt && ! grep -q 'FATAL EXCEPTION' /tmp/logcat.txt && ! grep -q '^FAIL' smoke/calls.txt && echo "SMOKE OK" | tee smoke/result.txt

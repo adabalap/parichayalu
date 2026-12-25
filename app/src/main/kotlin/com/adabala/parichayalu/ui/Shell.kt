@@ -92,6 +92,7 @@ fun AppUi(m: AppModel) {
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
                 Screen.Calls -> CallsScreen(m)
+                Screen.Speed -> SpeedScreen(m)
                 is Screen.Clip -> ClipScreen(m, s)
                 is Screen.Keypad -> KeypadScreen(m, s.number, s.asked)
                 is Screen.Members -> MembersScreen(m, s.group)
@@ -128,7 +129,7 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
                 Column(Modifier.padding(start = 14.dp)) { Text("పరిచయాలు", style = Type.head, color = c.ink); Text(if (m.people.size == 1) "1 person" else "${m.people.size} people", style = Type.small, color = c.soft) }
             }
             Item(Glyph.CROWD, "Everyone", here == Screen.People()) { m.tab(Screen.People()) }
-            Item(Glyph.STAR, "Your flower") { m.home(); m.go(Screen.Arrange) }
+            Item(Glyph.STAR, "People on Home") { m.home(); m.go(if (m.across == 0) Screen.Arrange else Screen.Members(HOME)) }
             Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 4.dp))
             m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0) { m.tab(Screen.People(group = g)) } }
             NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Icon(Glyph.ADD.icon, null) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
@@ -304,10 +305,21 @@ private fun SettingsScreen(m: AppModel) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
     var explain by remember { mutableStateOf(false) }
+    var replying by remember { mutableStateOf(false) }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.all { it }) m.shareNames(true) else m.notice = Notice("Sharing needs that permission to add names to the phone") }
     Scaffold(topBar = { TopBar("Settings", m::back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Section("Colours") { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Colours(m) } }
+            Section("Home screen") {
+                val looks = listOf(3 to "Big tiles", 4 to "Small tiles", 0 to "Flower")
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { looks.forEachIndexed { i, (n, name) -> SegmentedButton(m.across == n, { m.layOut(n) }, SegmentedButtonDefaults.itemShape(i, looks.size), icon = {}) { Text(name, maxLines = 1) } } }
+                Text(if (m.across == 0) "The flower holds $PETALS people." else "Hold a tile and drag it to move it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            if (m.phoneApp) Section("Calls") {
+                Go("Speed dial", "Hold a key to call someone", Glyph.KEYS, { m.go(Screen.Speed) })
+                Go("Decline messages", m.replies.first(), Glyph.CHAT, { replying = true })
+                Go("SIMs, forwarding and waiting", "Android's own call settings", Glyph.GEAR, { runCatching { ctx.startActivity(Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }.onFailure { m.notice = Notice("This phone keeps those in its own dialer") } })
+            }
             Section("Caller ID and WhatsApp") {
                 Toggle("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
             }
@@ -323,6 +335,11 @@ private fun SettingsScreen(m: AppModel) {
             Section("Letters") { Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu) }
             Text("Parichayalu has no internet permission, so it can't send your people anywhere. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))
         }
+    }
+    if (replying) {
+        val lines = remember { mutableStateListOf<String>().apply { addAll(m.replies); while (size < 4) add("") } }
+        AlertDialog({ replying = false }, title = { Text("Decline messages") }, confirmButton = { TextButton({ m.setReplies(lines); replying = false }) { Text("Save") } }, dismissButton = { TextButton({ replying = false }) { Text("Cancel") } },
+            text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { lines.forEachIndexed { i, t -> Field("Message ${i + 1}", t, { lines[i] = it }, caps = KeyboardCapitalization.Sentences) } } })
     }
     if (explain) Ask("Share names with other apps?", "Parichayalu will add names and numbers to the phone's own contacts, except for anyone set to Nothing. Any app with contacts access can read them, not only the dialer and WhatsApp. People still saved in Google or Samsung Contacts will appear there too.", "Share", { explain = false
         if (m.allowed(Manifest.permission.WRITE_CONTACTS) && m.allowed(Manifest.permission.READ_CONTACTS)) m.shareNames(true) else allow.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }) { explain = false }
@@ -343,7 +360,7 @@ private fun DefaultScreen(m: AppModel) {
             }
             PhoneApp(m)
             key(look) {
-                AppModel.Job.entries.forEach { job ->
+                AppModel.Task.entries.forEach { job ->
                     val now = remember(look) { m.handler(job) }
                     Section(job.title) {
                         ListItem({ Text(when (now) { ctx.packageName -> "Parichayalu"; null -> "Android asks each time"; else -> m.appName(now) }) }, supportingContent = { Text(job.detail) },

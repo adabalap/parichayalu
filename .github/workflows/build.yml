@@ -17,7 +17,7 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: chmod +x gradlew
       - run: ./gradlew :core:test
-      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:assembleTrial
       - name: The app must not be able to reach the internet
         run: |
           APK=$(find app/build/outputs/apk/release -name '*.apk')
@@ -26,7 +26,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: release, path: app/build/outputs/apk/release/*.apk }
       - uses: actions/upload-artifact@v4
-        with: { name: apks, path: app/build/outputs/apk/**/*debug*.apk }
+        with:
+          name: apks
+          path: |
+            app/build/outputs/apk/**/*debug*.apk
+            app/build/outputs/apk/trial/*.apk
 
   # Uses the app on an emulator the way a person would, so faults are caught here and not on a phone.
   smoke:

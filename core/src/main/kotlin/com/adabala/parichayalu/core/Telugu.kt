@@ -80,16 +80,19 @@ object Telugu {
 }
 
 /** Finds people by name in either script, number, place, job, group or anything in the notes. */
-class Search(val all: List<Contact>) {
+class Search(val all: List<Contact>, before: Search? = null) {
     private class Row(val contact: Contact, val names: List<String>, val rest: List<String>, val digits: List<String>)
     private val split = Regex("[^\\p{L}\\p{M}\\p{N}]+")
     private fun words(s: String) = s.split(split).filter { it.isNotEmpty() }.map(Telugu::fold)
-    private val rows = all.map { c ->
+    private val byContact: java.util.IdentityHashMap<Contact, Row> = java.util.IdentityHashMap<Contact, Row>().apply {
+        all.forEach { c -> put(c, before?.byContact?.get(c) ?: row(c)) } // most people are the same object as last time
+    }
+    private val rows = all.map { byContact.getValue(it) }
+    private fun row(c: Contact) =
         Row(c, words((listOf(c.label, c.name.full) + c.nicknames).joinToString(" ")),
             words((c.notes + c.groups + c.departments + c.company + c.jobTitle + c.addresses.map { "${it.street} ${it.extended} ${it.city} ${it.region} ${it.country}" } +
                 c.relations.flatMap { listOf(it.name, it.type) } + c.emails.map { it.value }).joinToString(" ")),
             c.phones.map { p -> p.value.mapNotNull { Character.digit(it, 10).takeIf { d -> d >= 0 } }.joinToString("") })
-    }
 
     /** Names that start with the words come first, then matches elsewhere. */
     fun find(query: String): List<Contact> {

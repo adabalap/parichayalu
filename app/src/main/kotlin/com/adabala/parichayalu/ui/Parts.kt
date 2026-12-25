@@ -100,14 +100,23 @@ enum class Glyph(val icon: ImageVector) {
     HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), PLAY(Icons.Outlined.PlayArrow),
 }
 
+private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
+
+/** Their photo, or null while it is being read. Kept in memory so lists scroll without a hitch. */
+@Composable
+fun rememberPhoto(c: Contact): androidx.compose.ui.graphics.ImageBitmap? {
+    val code = c.photo?.base64?.takeIf { it.isNotEmpty() } ?: return null
+    return androidx.compose.runtime.produceState(Photos.get(code), code) {
+        if (value == null || Photos.get(code) == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Base64.decode(code, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() } }.getOrNull() }?.also { Photos.put(code, it) }
+    }.value
+}
+
 /** A person's circle: their photo, or their first letter on their own colour. */
 @Composable
 fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier, bright: Boolean = false) {
     val palette = LocalPalette.current
     val p = remember(c.id, palette, bright) { if (bright) palette.of(c.id) else palette.calm(c.id) }
-    val photo = remember(c.photo) {
-        c.photo?.base64?.takeIf { it.isNotEmpty() }?.let { b -> runCatching { Base64.decode(b, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() } }.getOrNull() }
-    }
+    val photo = rememberPhoto(c)
     Box(modifier.size(size).clip(CircleShape).background(p.fill).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontWeight = FontWeight.Medium, fontSize = (size.value * 0.4f).sp, lineHeight = size.value.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)

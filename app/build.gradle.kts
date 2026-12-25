@@ -11,16 +11,24 @@ android {
         applicationId = "com.adabala.parichayalu"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 10
+        versionName = "0.10.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
         debug { ndk { abiFilters += "x86_64" } } // the test emulator
         release {
             // Built unsigned. The signing key is never in this repository or its workflows.
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro")
             ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        }
+        // The release build, made to run on the test emulator, so what people get is what was tested
+        create("trial") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("debug")
+            ndk { abiFilters.clear(); abiFilters += "x86_64" }
         }
     }
     compileOptions {

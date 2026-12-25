@@ -86,6 +86,7 @@ class JourneyTest {
     }
 
     @Test fun firstDay() {
+        ui { m.layOut(0) } // the flower first; tiles are tried further down
         // 1. Nothing is read from the phone before the person chooses
         sees("Your book is empty"); assertFalse(m.allowed(android.Manifest.permission.READ_CONTACTS)); shot("01-first-open"); Thread.sleep(4000); shot("01b-first-open")
 
@@ -133,6 +134,13 @@ class JourneyTest {
         ui { m.notice = null }; sees("2 people"); shot("41b-group"); rule.onNodeWithContentDescription("Group options").performClick(); tap("Rename group"); rule.onNodeWithText("Group name").performTextReplacement("School"); tap("Rename"); until("the new name") { m.people.count { "School" in it.groups } == 2 && m.groups == listOf("School", "Useful") }
         sees("2 people"); ui { m.notice = null }; rule.onNodeWithContentDescription("Group options").performClick(); tap("Remove group"); tap("Remove"); until("the group gone") { m.groups == listOf("Useful") }; assertEquals("only the group goes", 8, m.people.size); tap("Undo"); until("the group back") { m.people.count { "School" in it.groups } == 2 }
         assertEquals(listOf("a", "x", "c"), com.adabala.parichayalu.ui.seated(listOf("a", "b", "c"), 1, "x")); assertEquals(listOf("c", "b", "a"), com.adabala.parichayalu.ui.seated(listOf("a", "b", "c"), 0, "c")); assertEquals(listOf("b", "a"), com.adabala.parichayalu.ui.seated(listOf("a", "b"), 2, "a"))
+        // tiles: hold one, drag it two places on, and it stays there
+        ui { m.notice = null; m.layOut(3); m.home() }; shot("42c-tiles"); val were = m.close.map { it.id }; val lead = m.close[0].label
+        rule.onNodeWithContentDescription(lead).performTouchInput { down(center); advanceEventTime(900); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(width * 2.2f / 12, 0f)) }; up() }; until("the tile moved") { m.close[2].id == were[0] }
+        assertEquals("the others keep their order", were.drop(1), m.close.map { it.id }.filter { it != were[0] }); assertEquals("a drag is not a tap", listOf<Screen>(Screen.Home), m.stack.toList()); shot("42d-moved")
+        rule.onNodeWithContentDescription("Choose people for Home").performClick(); sees("People on Home"); shot("42e-choose"); tap("Yadagiri"); tap("Save 7"); until("seven tiles") { m.close.size == 7 && m.close.last().label == "Yadagiri" }; rule.onNodeWithContentDescription(lead).performClick(); until("a tap opens them") { m.stack.last() is Screen.Person }
+        ui { m.home(); m.layOut(4) }; shot("42f-small"); ui { m.save(m.people.first { it.label == "Yadagiri" }.copy(starred = false)); m.seat(null); m.layOut(0); m.notice = null }; until("six again") { m.close.size == 6 }
+
         val first = m.close.map { it.id }; ui { m.notice = null; m.home(); m.go(Screen.Arrange) }; shot("42-arrange"); rule.onNodeWithContentDescription(m.close[0].label).performClick(); sees("instead of"); shot("42b-choose"); tap("Yadagiri")
         until("Yadagiri at the top, and starred") { m.close[0].label == "Yadagiri" && m.people.first { it.label == "Yadagiri" }.starred }; assertEquals("nobody else moves", first.drop(1), m.close.drop(1).map { it.id })
         ui { m.save(m.person(first[1])!!.copy(starred = false)) }; until("their petal is free") { m.close.none { it.id == first[1] } }; ui { m.save(m.person(first[1])!!.copy(starred = true)) }; until("and theirs again") { m.close.last().id == first[1] }
@@ -153,21 +161,21 @@ class JourneyTest {
         fun ring(number: String): String? = app.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.CUSTOM_RINGTONE), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
         fun length(uri: String) = android.media.MediaMetadataRetriever().run { setDataSource(app, Uri.parse(uri)); extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong().also { release() } }
         fun song(name: String) = Uri.fromFile(File(app.cacheDir, name).apply { ins.context.assets.open(name).use { i -> outputStream().use { i.copyTo(it) } } })
-        val yad = m.people.first { it.label == "Yadagiri" }; assertNull(ring("9848000077"))
+        val yad = m.people.first { it.label == "Yadagiri" }; assertNull(ring("+919848000077"))
         for (f in listOf("tone.mp3", "tone.m4a")) {
             ui { m.home(); m.go(Screen.Person(yad.id)); m.go(Screen.Clip(song(f), Whose.Person(yad.id))) }; sees("Starts at 0:00"); if (f == "tone.mp3") shot("70-clip")
-            val before = ring("9848000077"); val s = com.adabala.parichayalu.data.Ringer(app).look(song(f)); assertTrue(f, s.canCut); ui { m.clip(song(f), s, 15_000, Whose.Person(yad.id)) }
-            until("$f rings for Yadagiri") { m.busy == null && ring("9848000077").let { it != null && it != before } }; val got = length(ring("9848000077")!!); assertTrue("$f is $got long", got in 38_000..42_000); assertEquals(Screen.Person(yad.id), m.stack.last())
+            val before = ring("+919848000077"); val s = com.adabala.parichayalu.data.Ringer(app).look(song(f)); assertTrue(f, s.canCut); ui { m.clip(song(f), s, 15_000, Whose.Person(yad.id)) }
+            until("$f rings for Yadagiri") { m.busy == null && ring("+919848000077").let { it != null && it != before } }; val got = length(ring("+919848000077")!!); assertTrue("$f is $got long", got in 38_000..42_000); assertEquals(Screen.Person(yad.id), m.stack.last())
         }
-        rule.onNodeWithText("Change").performScrollTo(); shot("71-person-tone"); rule.onNodeWithText("Change").performClick(); sees("A song or recording"); shot("72-tone-sheet"); tap("Remove, and use the usual one"); until("the usual one") { ring("9848000077") == null }
-        val whole = com.adabala.parichayalu.data.Ringer(app).look(song("tone.m4a")); ui { m.home(); m.clip(song("tone.m4a"), whole, 0, Whose.Group("Useful")) }; until("a group tone") { m.busy == null && ring("9848000077") != null && ring("04023450000") != null }; assertNull("nobody outside the group", ring("9848000005"))
+        rule.onNodeWithText("Change").performScrollTo(); shot("71-person-tone"); rule.onNodeWithText("Change").performClick(); sees("A song or recording"); shot("72-tone-sheet"); tap("Remove, and use the usual one"); until("the usual one") { ring("+919848000077") == null }
+        val whole = com.adabala.parichayalu.data.Ringer(app).look(song("tone.m4a")); ui { m.home(); m.clip(song("tone.m4a"), whole, 0, Whose.Group("Useful")) }; until("a group tone") { m.busy == null && ring("+919848000077") != null && ring("+914023450000") != null }; assertNull("nobody outside the group", ring("9848000005"))
         ui { m.renameGroup("Useful", "Helpful") }; until("the new name") { m.groups.contains("Helpful") }; assertEquals("the tone follows the name", "tone", m.tones.of(m.person(yad.id)!!)?.first?.title); ui { m.renameGroup("Helpful", "Useful") }; until("the old name") { m.groups.contains("Useful") }
         // Ravi already has a ringtone set in the phone's own contacts app
         val his = app.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, "9848000002"), arrayOf(PhoneLookup.CONTACT_ID), null, null, null)!!.use { it.moveToFirst(); it.getLong(0) }
         fun his(uri: String?) = app.contentResolver.update(android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, his), android.content.ContentValues().apply { put(ContactsContract.Contacts.CUSTOM_RINGTONE, uri) }, null, null)
         his("content://settings/system/ringtone"); val r = m.people.first { it.label == "Ravi Teja" }; ui { m.setTone(Whose.Person(r.id), m.tones.groups["Useful"]) }; until("ours on Ravi") { ring("9848000002") == m.tones.groups["Useful"]!!.uri }
-        ui { m.shareNames(false) }; until("sharing off puts his own back") { ring("9848000002") == "content://settings/system/ringtone" }; his(null); ui { m.setTone(Whose.Person(r.id), null); m.shareNames(true) }; until("sharing again") { callerId("+919848000006") == "Anu" && ring("9848000077") != null && m.busy == null }
-        ui { m.setTone(Whose.Group("Useful"), null) }; until("silence again") { ring("9848000077") == null && ring("04023450000") == null }; ui { m.notice = null }
+        ui { m.shareNames(false) }; until("sharing off puts his own back") { ring("9848000002") == "content://settings/system/ringtone" }; his(null); ui { m.setTone(Whose.Person(r.id), null); m.shareNames(true) }; until("sharing again") { callerId("+919848000006") == "Anu" && ring("+919848000077") != null && m.busy == null }
+        ui { m.setTone(Whose.Group("Useful"), null) }; until("silence again") { ring("+919848000077") == null && ring("+914023450000") == null }; ui { m.notice = null }
 
         ui { m.go(Screen.Person("anu")) }; tap("Nothing"); until("Anu hidden") { callerId("+919848000006") == null }; rule.onNodeWithText("Nothing").performScrollTo(); shot("12-visibility")
         assertEquals("a name the app shared must not be offered for copying", 6, com.adabala.parichayalu.data.PhoneContacts(app).list().size)
@@ -192,6 +200,9 @@ class JourneyTest {
         android.util.Log.i("Parichayalu", "OLD WAY would have read (cards per person -> people): $oldWay")
         ui { m.home(); m.go(Screen.Bring); m.copyFromPhone(fresh) }; until("the crowd") { m.busy == null && m.people.size > had }
         assertEquals(m.stack.toString().take(600), had + fresh.size, m.people.size)
+        // with 400 people, a change shows before it is stored
+        ui { m.home(); val t = System.nanoTime(); m.save(Contact(id = "quick", name = Name(given = "Quick")), "Saved"); android.util.Log.i("Parichayalu", "SAVE shown after ${(System.nanoTime() - t) / 1_000_000} ms"); assertEquals("Quick", m.person("quick")?.label) }
+        until("stored") { com.adabala.parichayalu.data.Vault.shared(app).get("quick") != null }; ui { m.delete(listOf("quick"), "gone"); assertNull(m.person("quick")) }; until("really gone") { com.adabala.parichayalu.data.Vault.shared(app).get("quick") == null }; ui { m.notice = null }
         val log = com.adabala.parichayalu.data.Trail.read(); assertTrue(log, "missed 0" in log); listOf("Crowd", "70000", "Yadagiri", "98480", "example.com").forEach { assertFalse(it, it in log) }
         // 8c. Letters, arrivals, automatic backup, QR, fuller editing, lock
         ui { m.notice = null; m.tab(Screen.People()) }; shot("18-letters")

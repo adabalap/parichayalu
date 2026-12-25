@@ -92,14 +92,14 @@ fun HomeScreen(m: AppModel) {
                 if (m.close.isEmpty()) Panel(Modifier.padding(top = 16.dp)) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Who are your people?", style = Type.head, color = c.ink)
-                        Text("Choose up to $PETALS, and each gets a petal here.", style = Type.body, color = c.soft)
-                        Pill("Choose people", { m.go(Screen.Arrange) })
+                        Text("Keep the people you reach most on this screen, in any order you like.", style = Type.body, color = c.soft)
+                        Pill("Choose people", { m.go(Screen.Members(HOME)) })
                     }
                 } else {
                     Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Your people", style = Type.head, color = c.ink, modifier = Modifier.weight(1f)); Link("Arrange", { m.go(Screen.Arrange) })
+                        Text("Your people", style = Type.head, color = c.ink, modifier = Modifier.weight(1f)); if (m.across == 0) Link("Arrange", { m.go(Screen.Arrange) }) else Link("Choose", { m.go(Screen.Members(HOME)) })
                     }
-                    Flower(m.close, m, spins = true) { m.go(Screen.Person(m.close[it].id)) }
+                    if (m.across == 0) m.close.take(PETALS).let { few -> Flower(few, m, spins = true) { m.go(Screen.Person(few[it].id)) } } else Tiles(m, m.across)
                 }
                 Today(m)
             }
@@ -215,7 +215,7 @@ fun ArrangeScreen(m: AppModel) {
     Scaffold(topBar = { TopBar("Arrange your flower", m::back) { Link("Done", m::back) } }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Tap a petal to choose who sits there. Choosing someone already on the flower swaps the two.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
-            Flower(m.close, m, spins = false, spare = m.close.size < PETALS) { petal = it }
+            Flower(m.close.take(PETALS), m, spins = false, spare = m.close.size < PETALS) { petal = it }
             if (m.arranged) Link("Go back to starred people, A to Z", { m.seat(null) }, Modifier.padding(top = 8.dp))
         }
     }

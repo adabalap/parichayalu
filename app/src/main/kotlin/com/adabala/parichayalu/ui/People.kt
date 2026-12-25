@@ -54,6 +54,8 @@ import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
 private const val CLOSE = "\u0000close"
+/** The people on Home, chosen the same way as a group's. */
+const val HOME = "\u0000home"
 
 @Composable
 fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
@@ -112,8 +114,10 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
             }
             items(found, key = { it.id }) { p ->
                 val on = p.id in picked
+                val first = p.phones.firstOrNull()?.value?.takeIf { picked.isEmpty() }
+                Swipe(first?.let { n -> { com.adabala.parichayalu.calls.Line.call(ctx, n); Unit } }, first?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    Modifier.animateItem().combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = { toggle(p.id) }) { if (picked.isEmpty()) m.go(Screen.Person(p.id)) else toggle(p.id) }.semantics { if (picked.isNotEmpty()) selected = on },
+                    Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = { toggle(p.id) }) { if (picked.isEmpty()) m.go(Screen.Person(p.id)) else toggle(p.id) }.semantics { if (picked.isNotEmpty()) selected = on },
                     supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     leadingContent = { if (on) Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK.icon, null, tint = c.scheme.onPrimary) } else Face(p, 44.dp, m.teluguLetters, Modifier.zoom(p.id)) },
                     trailingContent = {
@@ -122,6 +126,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
                             if (p.starred) Icon(Glyph.STAR_ON.icon, "Close", Modifier.padding(start = 8.dp).size(18.dp), tint = c.primary)
                         }
                     }, colors = ListItemDefaults.colors(containerColor = if (on) c.scheme.secondaryContainer else Color.Transparent))
+                }
             }
             if (found.isEmpty() && query.isBlank() && group != null) item { Text(if (group == CLOSE) "Star someone on their page to see them here." else "Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty()) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
@@ -185,11 +190,11 @@ fun NewGroupDialog(m: AppModel, close: () -> Unit) {
 @Composable
 fun MembersScreen(m: AppModel, group: String) {
     val c = LocalPalette.current
-    val before = remember { m.people.filter { group in it.groups }.map { it.id }.toSet() }
+    val before = remember { if (group == HOME) m.close.map { it.id }.toSet() else m.people.filter { group in it.groups }.map { it.id }.toSet() }
     var ids by remember { mutableStateOf(before) }
     var query by remember { mutableStateOf("") }
     val found = remember(query, m.people) { m.find(query) }
-    Scaffold(topBar = { TopBar(group, m::back, close = true) { Button({ m.setMembers(group, ids); m.back() }, Modifier.padding(end = 8.dp)) { Text(if (ids.isEmpty()) "Save" else "Save ${ids.size}") } } }) { pad ->
+    Scaffold(topBar = { TopBar(if (group == HOME) "People on Home" else group, m::back, close = true) { Button({ if (group == HOME) m.seat(m.close.map { it.id }.filter { it in ids } + m.people.map { it.id }.filter { it in ids && it !in before }) else m.setMembers(group, ids); m.back() }, Modifier.padding(end = 8.dp)) { Text(if (ids.isEmpty()) "Save" else "Save ${ids.size}") } } }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
             Field("Find a name", query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             LazyColumn(Modifier.fillMaxSize()) {
@@ -214,6 +219,8 @@ fun GroupDialog(m: AppModel, close: () -> Unit, onPick: (String) -> Unit) {
         }
     })
 }
+
+fun Context.write(number: String) = open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
 
 private fun Context.open(vararg options: Intent): Boolean {
     for (i in options) try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true } catch (_: ActivityNotFoundException) { }
@@ -293,6 +300,13 @@ fun PersonScreen(m: AppModel, p: Contact) {
                         if (android.os.Build.VERSION.SDK_INT < 33) m.notice = Notice("Copied") // later versions say so themselves
                     }) { f.open?.invoke() },
                         supportingContent = { Text(f.label.replaceFirstChar(Char::uppercase)) }, leadingContent = { Box(Modifier.size(24.dp)) { if (facts.getOrNull(i - 1)?.glyph != f.glyph) Icon(f.glyph.icon, null, tint = c.soft) } }, colors = Clear)
+                }
+            }
+            if (m.phoneApp && p.phones.isNotEmpty()) {
+                LaunchedEffect(p.id) { m.loadCalls() }
+                val past = remember(m.calls, p) { m.callsWith(p).take(5) }
+                if (past.isNotEmpty()) Section("Recent calls") {
+                    past.forEach { k -> ListItem({ Text(kindText(k), color = if (k.kind == CallKind.MISSED) c.scheme.error else c.ink) }, supportingContent = { Text(whenCalled(k.at)) }, leadingContent = { Icon(Glyph.HISTORY.icon, null, tint = c.soft) }, colors = Clear) }
                 }
             }
             Section("Groups") {

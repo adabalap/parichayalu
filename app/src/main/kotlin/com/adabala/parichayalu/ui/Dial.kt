@@ -76,7 +76,10 @@ fun KeypadScreen(m: AppModel, start: String, asked: Long = 0, names: Boolean = t
                 if (typed.isNotEmpty()) Box(Modifier.size(48.dp).clip(CircleShape).combinedClickable(role = Role.Button, onLongClickLabel = "Clear", onLongClick = { typed = "" }) { typed = typed.dropLast(1) }.semantics { contentDescription = "Delete digit" }, contentAlignment = Alignment.Center) { Icon(Glyph.BACKSPACE.icon, null, tint = c.soft) }
                 else Spacer(Modifier.width(48.dp))
             }
-            Keys(Modifier.widthIn(max = 340.dp), onLong = { k -> if (k == '0' && typed.isEmpty()) typed = "+" else typed += k }) { k -> typed += k }
+            Keys(Modifier.widthIn(max = 340.dp), onLong = { k ->
+                val fast = if (typed.isEmpty()) m.speed[k] else null
+                when { k == '0' && typed.isEmpty() -> typed = "+"; fast != null -> call(fast); k in '2'..'9' && typed.isEmpty() && names -> m.go(Screen.Speed); else -> typed += k }
+            }) { k -> typed += k }
             FilledIconButton({ if (typed.isEmpty()) typed = m.lastDialled().orEmpty() else call(typed) }, Modifier.padding(vertical = 16.dp).size(72.dp).semantics { contentDescription = "Call" }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF1E8E3E), contentColor = Color.White)) { Icon(Glyph.CALL.icon, null, Modifier.size(30.dp)) }
         }
     }
@@ -91,6 +94,7 @@ fun CallsScreen(m: AppModel) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
     var missed by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<CallBundle?>(null) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         m.loadCalls()
@@ -100,30 +104,73 @@ fun CallsScreen(m: AppModel) {
     }
     Tabs(m, Screen.Calls, top = {
         Column(Modifier.statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) { IconTap(Glyph.MENU, "Menu", LocalMenu.current); Text("Calls", style = Type.head, color = c.ink, modifier = Modifier.padding(start = 8.dp)) }
+            TextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search calls") }, singleLine = true, shape = CircleShape, leadingIcon = { IconTap(Glyph.MENU, "Menu", LocalMenu.current) },
+                trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { query = "" }) else Icon(Glyph.SEARCH.icon, null) }, colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(false to "All", true to "Missed").forEach { (k, name) -> FilterChip(missed == k, { missed = k }, { Text(name) }, leadingIcon = if (missed == k) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) } }
         }
     }) { pad ->
-        val list = remember(m.calls, missed) { m.calls.orEmpty().filter { !missed || it.kind == CallKind.MISSED }.let { l -> bundle(l, phones) { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() } } }
+        val list = remember(m.calls, missed, query, m.people) { val q = query.trim(); val named = if (q.isEmpty()) emptySet() else m.find(q).map { it.id }.toSet()
+            m.calls.orEmpty().filter { e -> (!missed || e.kind == CallKind.MISSED) && (q.isEmpty() || m.who(e.number)?.id?.let { it in named } == true || (q.any { it.isDigit() } && Keypad.diallable(q) in e.number)) }.let { l -> bundle(l, phones) { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() } } }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp)) {
             items(list, key = { it.latest.id }) { b ->
                 val who = m.who(b.number)
                 val name = who?.label ?: b.number.ifEmpty { "Hidden number" }
                 val bad = b.latest.kind == CallKind.MISSED
+                val number = b.number.ifEmpty { null }
+                Swipe(number?.let { n -> { Line.call(ctx, n); Unit } }, number?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(name + if (b.entries.size > 1) " (${b.entries.size})" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (bad) c.scheme.error else c.ink) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Remove", onLongClick = { removing = b }) { if (who != null) m.go(Screen.Person(who.id)) else if (b.number.isNotEmpty()) m.go(Screen.Edit(Contact(phones = listOf(Entry(b.number, "mobile"))), isNew = true)) },
-                    supportingContent = { Text(when (b.latest.kind) { CallKind.MISSED -> "Missed"; CallKind.DECLINED -> "Declined"; CallKind.OUTGOING -> "Outgoing"; CallKind.INCOMING -> "Incoming" } + ", " + whenCalled(b.latest.at) + (if (b.latest.seconds > 0) ", ${clock(b.latest.seconds)}" else "")) },
+                    supportingContent = { Text(kindText(b.latest) + ", " + whenCalled(b.latest.at)) },
                     leadingContent = { if (who != null) Face(who, 44.dp, m.teluguLetters) else Surface(Modifier.size(44.dp), CircleShape, c.panel) { Box(contentAlignment = Alignment.Center) { Icon(Glyph.PERSON.icon, null, tint = c.soft) } } },
                     trailingContent = { if (b.number.isNotEmpty()) IconTap(Glyph.CALL, "Call $name", { if (!Line.call(ctx, b.number)) m.notice = Notice("This device can't make calls") }, tint = c.primary) }, colors = Clear)
+                }
             }
-            if (m.calls != null && list.isEmpty()) item { Text(if (missed) "No missed calls." else "No calls yet.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            if (m.calls != null && list.isEmpty()) item { Text(if (query.isNotBlank()) "No calls match." else if (missed) "No missed calls." else "No calls yet.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
         }
     }
-    removing?.let { b -> Ask(if (b.entries.size == 1) "Remove this call?" else "Remove these ${b.entries.size} calls?", "They leave the phone's call list for good.", "Remove", { removing = null; m.removeCalls(b.entries.map { it.id }) }) { removing = null } }
+    removing?.let { b ->
+        ModalBottomSheet({ removing = null }, containerColor = c.ground) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Text(m.who(b.number)?.label ?: b.number.ifEmpty { "Hidden number" }, style = Type.head, color = c.ink, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                ListItem({ Text(if (b.entries.size == 1) "Remove this call" else "Remove these ${b.entries.size} calls") }, Modifier.clickableRow { removing = null; m.removeCalls(b.entries.map { it.id }) }, supportingContent = { Text("They leave the phone's call list for good.") }, leadingContent = { Icon(Glyph.DELETE.icon, null, tint = c.soft) }, colors = Clear)
+                if (b.number.isNotEmpty()) ListItem({ Text("Block this number") }, Modifier.clickableRow { removing = null; m.block(b.number) }, supportingContent = { Text("Undo it under Blocked numbers, in Settings.") }, leadingContent = { Icon(Glyph.CLOSE.icon, null, tint = c.soft) }, colors = Clear)
+            }
+        }
+    }
 }
 
-private fun whenCalled(at: Long): String {
+fun kindText(e: CallEntry) = when (e.kind) { CallKind.MISSED -> "Missed"; CallKind.DECLINED -> "Declined"; CallKind.OUTGOING -> "Outgoing"; CallKind.INCOMING -> "Incoming" } + if (e.seconds > 0) ", ${clock(e.seconds)}" else ""
+
+fun whenCalled(at: Long): String {
     val t = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()); val today = LocalDate.now()
     val time = t.format(DateTimeFormatter.ofPattern("h:mm a"))
     return when (t.toLocalDate()) { today -> time; today.minusDays(1) -> "yesterday $time"; else -> t.format(DateTimeFormatter.ofPattern(if (t.year == today.year) "d MMM" else "d MMM yyyy")) + " " + time }
+}
+
+/** Hold a key on the keypad to call someone. */
+@Composable
+fun SpeedScreen(m: AppModel) {
+    val c = LocalPalette.current
+    var key by remember { mutableStateOf<Char?>(null) }
+    Scaffold(topBar = { TopBar("Speed dial", m::back) }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { Text("Hold a key on the empty keypad to call at once.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            items(('2'..'9').toList()) { k ->
+                val number = m.speed[k]; val who = number?.let(m::who)
+                ListItem({ Text(who?.label ?: number ?: "Nobody yet") }, Modifier.clickableRow { key = k }, supportingContent = if (who != null) ({ Text(number) }) else null,
+                    leadingContent = { Surface(Modifier.size(44.dp), CircleShape, c.panel) { Box(contentAlignment = Alignment.Center) { Text("$k", style = Type.strong, color = c.primary) } } },
+                    trailingContent = { if (number != null) IconTap(Glyph.CLOSE, "Clear key $k", { m.setSpeed(k, null) }, tint = c.soft) }, colors = Clear)
+            }
+        }
+    }
+    key?.let { k ->
+        var query by remember { mutableStateOf("") }
+        val found = remember(query, m.people) { m.find(query).flatMap { p -> p.phones.map { p to it.value } } }
+        ModalBottomSheet({ key = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.ground) {
+            Column(Modifier.fillMaxHeight(0.8f).padding(horizontal = 16.dp)) {
+                Text("Who is on key $k?", style = Type.head, color = c.ink); Field("Find a name", query, { query = it }, Modifier.padding(vertical = 8.dp))
+                LazyColumn { items(found.size) { i -> val (p, n) = found[i]; ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickableRow { m.setSpeed(k, n); key = null }, supportingContent = { Text(n) }, leadingContent = { Face(p, 40.dp, m.teluguLetters) }, colors = Clear) } }
+            }
+        }
+    }
 }

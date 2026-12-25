@@ -65,7 +65,7 @@ data class Palette(val scheme: ColorScheme, val dark: Boolean, val seats: Map<St
 /** Which colours to use for one to eight petals. Always in rainbow order, favouring the clearest ones. */
 private val Seats = listOf(listOf(5), listOf(0, 5), listOf(0, 3, 5), listOf(0, 2, 3, 5), listOf(0, 2, 3, 5, 6), listOf(0, 1, 2, 3, 5, 6), listOf(0, 1, 2, 3, 4, 5, 6), listOf(0, 1, 2, 3, 4, 5, 6, 7))
 
-fun seatsFor(close: List<String>): Map<String, Int> = if (close.isEmpty()) emptyMap() else close.zip(Seats[close.size.coerceAtMost(8) - 1]).toMap()
+fun seatsFor(close: List<String>): Map<String, Int> = if (close.isEmpty()) emptyMap() else if (close.size > 8) close.mapIndexed { i, id -> id to i % Rainbow.size }.toMap() else close.zip(Seats[close.size.coerceAtMost(8) - 1]).toMap()
 
 private fun hex(v: Long) = Color(v)
 

@@ -28,7 +28,9 @@ import com.adabala.parichayalu.core.ImportProblem
 import com.adabala.parichayalu.core.ImportResult
 import com.adabala.parichayalu.core.Name
 import com.adabala.parichayalu.core.Phones
+import com.adabala.parichayalu.core.Merger
 import com.adabala.parichayalu.core.Search
+import kotlinx.coroutines.Job
 import com.adabala.parichayalu.calls.CallHistory
 import com.adabala.parichayalu.calls.Line
 import com.adabala.parichayalu.core.CallEntry
@@ -75,6 +77,7 @@ sealed interface Screen {
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
     data object Calls : Screen
+    data object Speed : Screen
     /** A song on its way to becoming a ringtone. [whose] is null when another app shared it. */
     data class Clip(val uri: Uri, val whose: Whose?) : Screen
     /** [asked] tells two requests for the same number apart, so the second one fills the keypad again. */
@@ -99,9 +102,13 @@ sealed interface Whose {
 /** The flower has room for this many people. */
 const val PETALS = 8
 
+/** Tiles have no real limit. This one only keeps Home quick. */
+const val SEATS = 120
+
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val context: Context get() = getApplication()
     private val io = Executors.newSingleThreadExecutor().asCoroutineDispatcher() // one writer, always
+    private val outside = Executors.newSingleThreadExecutor().asCoroutineDispatcher() // the phone's own contacts are slow, so the book never waits for them
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val phone = PhoneContacts(app)
     private val sync = PhoneSync(app)
@@ -141,8 +148,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun open() = viewModelScope.launch {
         locked = false
         try {
+            val began = android.os.SystemClock.elapsedRealtime()
             withContext(io) { vault = Vault.shared(context).also { book = ContactBook(it) } }
             refresh()
+            Trail.note("Opened ${people.size} people in ${android.os.SystemClock.elapsedRealtime() - began} ms")
         } catch (e: Exception) {
             Trail.fault("opening the book", e.cause ?: e)
             locked = true
@@ -178,21 +187,50 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         } finally { if (label != null) { running -= label; showBusy() } }
     }
 
+    private val order = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, String>>()
+    /** People without a name go last. Working out a name's place is slow, so it is remembered. */
+    private val byName = Comparator<Contact> { a, b -> fun k(c: Contact) = order.getOrPut(c.label) { (Telugu.section(c.label) == '#') to Telugu.sortKey(c.label) }
+        compareValuesBy(k(a), k(b), { it.first }, { it.second }) }
+
+    /** Reads the book again. Quick, because everything slow happens afterwards in [settle]. */
     private suspend fun refresh() {
-        val today = LocalDate.now()
         val b = book ?: return
         val all = withContext(io) { b.all() }
-        val byName = withContext(Dispatchers.Default) { all.map { Triple(Telugu.section(it.label) == '#', Telugu.sortKey(it.label), it) }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third } /* people without a name go last */ }
-        val index = withContext(Dispatchers.Default) { Search(byName) }
-        val pairs = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
-        // everything on screen changes together
-        reseat(people, byName)
-        people = byName; search = index; duplicates = pairs
-        numbers = byName.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.filter { it.first.isNotEmpty() }.toMap()
-        gather(); regroup()
-        upcoming = Calendar.upcoming(byName, today); lapsed = Calendar.lapsed(byName, today)
-        auto.changed(withContext(io) { vault!!.lastChangeId() })
-        if (sharing) share()
+        put(withContext(Dispatchers.Default) { all.sortedWith(byName) })
+    }
+
+    /** Shows [list] at once. */
+    private fun put(list: List<Contact>) {
+        reseat(people, list); people = list; gather(); regroup(); settle()
+    }
+
+    /** Shows a change before it is stored, so the person never waits for it. */
+    private fun show(changed: List<Contact>, gone: Set<String> = emptySet()) {
+        val out = gone + changed.map { it.id }
+        put((people.filter { it.id !in out } + changed).sortedWith(byName))
+    }
+
+    private var settling: Job? = null
+    private var settled = false
+
+    /** The slower work after a change: search, doubles, dates, backup and names for other apps. A newer change starts it over. */
+    private fun settle() {
+        settling?.cancel()
+        settling = viewModelScope.launch {
+            if (settled) kotlinx.coroutines.delay(200)
+            val list = people; val b = book ?: return@launch
+            val index = withContext(Dispatchers.Default) { Search(list, search) }
+            val calling = withContext(Dispatchers.Default) { list.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.filter { it.first.isNotEmpty() }.toMap() }
+            search = index; numbers = calling
+            val today = LocalDate.now()
+            val soon = withContext(Dispatchers.Default) { Calendar.upcoming(list, today) to Calendar.lapsed(list, today) }
+            val pairs = withContext(Dispatchers.Default) { Merger().findDuplicates(list).filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
+            upcoming = soon.first; lapsed = soon.second; duplicates = pairs
+            if (settled) kotlinx.coroutines.delay(600)
+            settled = true
+            try { auto.changed(withContext(io) { vault!!.lastChangeId() }); if (sharing) share() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Trail.fault("sharing names", e) }
+        }
     }
 
     // ---------- the flower on Home ----------
@@ -202,8 +240,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The opening bloom plays once, not on every visit. */
     var bloomed = false
 
-    private fun gather() { close = seats?.mapNotNull(::person) ?: people.filter { it.starred }.take(PETALS) }
-    private fun keepSeats(ids: List<String>?) { seats = ids?.distinct()?.take(PETALS); arranged = seats != null; prefs.edit().putString("seats", seats?.joinToString("\n")).apply() }
+    private fun gather() { val at = people.associateBy { it.id }; close = seats?.mapNotNull(at::get) ?: people.filter { it.starred }.take(SEATS) }
+    private fun keepSeats(ids: List<String>?) { seats = ids?.distinct()?.take(SEATS); arranged = seats != null; prefs.edit().putString("seats", seats?.joinToString("\n")).apply() }
 
     /** A newly starred person takes a free petal, and someone who loses their star leaves theirs. */
     private fun reseat(before: List<Contact>, now: List<Contact>) {
@@ -219,7 +257,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun seat(ids: List<String>?) {
         keepSeats(ids); gather()
         val fresh = close.filter { !it.starred }
-        if (fresh.isNotEmpty()) work(null) { withContext(io) { book!!.saveAll(fresh.map { it.copy(starred = true) }) }; refresh() }
+        if (fresh.isNotEmpty()) { val now = fresh.map { it.copy(starred = true).tidy() }; show(now); work(null) { withContext(io) { book!!.saveAll(now) }; refresh() } }
     }
 
     // ---------- groups ----------
@@ -273,7 +311,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun share() {
         if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) { shareNames(false); return }
-        sharedCount = withContext(io) { sync.publish(book!!.all()) { c -> tones.of(c)?.first?.uri.orEmpty() } }
+        sharedCount = withContext(outside + kotlinx.coroutines.NonCancellable) { sync.publish(book!!.all()) { c -> tones.of(c)?.first?.uri.orEmpty() } }
     }
 
     fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -283,16 +321,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- the book ----------
-    fun save(c: Contact, done: String? = null, then: () -> Unit = {}) = work(null) {
-        val id = withContext(io) { book!!.save(c) }
-        refresh(); then()
-        if (done != null) undoable(done, id)
+    fun save(c: Contact, done: String? = null, then: () -> Unit = {}) {
+        val now = c.tidy()
+        if (now.hasContent) show(listOf(now))
+        then()
+        store { book!!.save(now) }.let { if (done != null) undoableLater(done, it) }
     }
 
-    fun saveAll(list: List<Contact>, done: String) = work(null) {
-        val id = withContext(io) { book!!.saveAll(list) }
-        refresh(); undoable(done, id)
+    fun saveAll(list: List<Contact>, done: String) { val now = list.map { it.tidy() }.filter { it.hasContent }; show(now); undoableLater(done, store { book!!.saveAll(now) }) }
+
+    /** Stores what is already on screen. If that fails, the screen goes back to what is really in the book. */
+    private fun store(change: () -> Long?): kotlinx.coroutines.Deferred<Long?> {
+        val done = kotlinx.coroutines.CompletableDeferred<Long?>()
+        work(null) { try { done.complete(withContext(io) { change() }) } catch (e: Exception) { done.complete(null); refresh(); throw e }; refresh() }
+        return done
     }
+    private fun undoableLater(text: String, id: kotlinx.coroutines.Deferred<Long?>) { viewModelScope.launch { undoable(text, id.await()) } }
 
     /** Hands over contact cards only: no notes, links, groups or dates. */
     fun send(list: List<Contact>, from: Context) = work(null) {
@@ -305,10 +349,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         from.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/x-vcard").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
     }
 
-    fun delete(ids: List<String>, text: String) = work(null) {
-        val id = withContext(io) { book!!.delete(ids) }
+    fun delete(ids: List<String>, text: String) {
+        show(emptyList(), ids.toSet())
+        undoableLater(text, store { book!!.delete(ids) })
         HomeScreen.forget(context, ids)
-        refresh(); undoable(text, id)
     }
 
     fun relate(id: String, other: String, type: String) = work(null) { withContext(io) { book!!.relate(id, other, type) }; refresh() }
@@ -469,7 +513,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun shareNames(on: Boolean) {
         if (on == sharing) return
         sharing = on; prefs.edit().putBoolean("sharing", on).apply()
-        work(if (on) "Sharing names" else null) { if (on) share() else { sharedCount = null; if (allowed(Manifest.permission.WRITE_CONTACTS)) withContext(io) { sync.withdraw() } } }
+        work(if (on) "Sharing names" else null) { if (on) share() else { sharedCount = null; if (allowed(Manifest.permission.WRITE_CONTACTS)) withContext(outside) { sync.withdraw() } } }
     }
 
     // ---------- lock ----------
@@ -486,7 +530,25 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         readAuto(); checkPhone(); checkPhoneApp()
     }
 
+    // ---------- how Home looks ----------
+    /** Tiles across: 3 or 4. Zero shows the flower instead. */
+    var across by mutableStateOf(prefs.getInt("across", 3)); private set
+    fun layOut(n: Int) { across = n; prefs.edit().putInt("across", n).apply() }
+
     // ---------- calls ----------
+    /** Speed dial: hold 2 to 9 on the keypad. */
+    var speed by mutableStateOf(prefs.getString("speed", "")!!.lines().filter { it.length > 2 }.associate { it[0] to it.drop(2) }); private set
+    fun setSpeed(key: Char, number: String?) { speed = if (number == null) speed - key else speed + (key to number); prefs.edit().putString("speed", speed.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply() }
+
+    var replies by mutableStateOf(replies(app)); private set
+    fun setReplies(list: List<String>) { prefs.edit().putString("replies", list.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")).apply(); replies = replies(context) }
+
+    fun block(number: String) = work(null) {
+        withContext(Dispatchers.IO) { context.contentResolver.insert(android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI, android.content.ContentValues().apply { put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number) }) }
+        notice = Notice("$number can't call you now")
+    }
+    fun callsWith(c: Contact): List<CallEntry> { val his = c.phones.map { phones.normalize(it.value) }.toSet(); return calls.orEmpty().filter { phones.normalize(it.number) in his } }
+
     /** True while this is the phone's phone app. */
     var phoneApp by mutableStateOf(Line.holds(app)); private set
     var calls by mutableStateOf<List<CallEntry>?>(null); private set
@@ -503,24 +565,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun thisIsMe(id: String?) { me = id; prefs.edit().putString("me", id).apply() }
 
     // ---------- being the contacts app ----------
-    enum class Job(val title: String, val detail: String) {
+    enum class Task(val title: String, val detail: String) {
         ADD("Saving a new number", "When an app says \"Add to contacts\""),
         OPEN("Opening a contact", "When you tap a person in another app"),
         PICK("Choosing a contact", "When an app asks you to pick someone"),
     }
 
-    fun intentFor(job: Job): Intent = when (job) {
-        Job.ADD -> Intent(Intent.ACTION_INSERT).setType(ContactsContract.Contacts.CONTENT_TYPE)
-        Job.OPEN -> Intent(Intent.ACTION_VIEW).setDataAndType(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, "1"), ContactsContract.Contacts.CONTENT_ITEM_TYPE)
-        Job.PICK -> Intent(Intent.ACTION_PICK).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
+    fun intentFor(job: Task): Intent = when (job) {
+        Task.ADD -> Intent(Intent.ACTION_INSERT).setType(ContactsContract.Contacts.CONTENT_TYPE)
+        Task.OPEN -> Intent(Intent.ACTION_VIEW).setDataAndType(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, "1"), ContactsContract.Contacts.CONTENT_ITEM_TYPE)
+        Task.PICK -> Intent(Intent.ACTION_PICK).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
     }
 
     /** The app that does [job] now: our own package, another one, or null when Android will ask. */
-    fun handler(job: Job): String? = context.packageManager.resolveActivity(intentFor(job), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName?.takeIf { it != "android" && !it.endsWith("resolver") }
+    fun handler(job: Task): String? = context.packageManager.resolveActivity(intentFor(job), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName?.takeIf { it != "android" && !it.endsWith("resolver") }
     fun appName(pkg: String): String = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault("Another app")
 
     /** The address of a shared person or detail, for an app that asked for one. */
-    suspend fun addressFor(id: String, value: String?): Uri? = withContext(io) { runCatching { sync.address(id, value) }.onFailure { Trail.fault("answering a pick", it) }.getOrNull() }
+    suspend fun addressFor(id: String, value: String?): Uri? = withContext(outside) { runCatching { sync.address(id, value) }.onFailure { Trail.fault("answering a pick", it) }.getOrNull() }
 
     fun whatsApp(c: Contact): String? = c.phones.firstNotNullOfOrNull { phones.whatsAppLink(it.value) }
 
@@ -554,3 +616,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     init { open() } // last, so everything above is ready
 }
+
+/** Short answers for a call you can't take. */
+fun replies(context: Context): List<String> = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("replies", null)?.lines()?.filter { it.isNotBlank() }?.ifEmpty { null }
+    ?: listOf("I'll call you back.", "Can't talk now. What's up?", "On my way.")

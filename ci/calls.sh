@@ -50,6 +50,10 @@ adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/nul
 # the list
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 5; tap "Calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
 
+# swiping a line in the list calls
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4; tap "Calls"; sleep 1; look; read -r _ Y < <(python3 ci/tap.py /tmp/c.xml "Meera Nair"); adb shell input swipe 200 $Y 900 $Y 300; sleep 4; sees "End call" "swiping right calls"; tap "End call"; quiet 9848000005
+adb shell am start -W -a android.intent.action.DIAL > /dev/null; sleep 3; look; read -r X Y < <(python3 ci/tap.py /tmp/c.xml "4"); adb shell input swipe $X $Y $X $Y 1200; sleep 2; sees "Speed dial" "holding a free key sets up speed dial"; shot 61-speed 0; tap "4"; sleep 1; shot 62-speed-pick 0; tap "Meera Nair"; adb shell input keyevent 4; sleep 1; adb shell input swipe $X $Y $X $Y 1200; sleep 4; sees "Meera Nair" "holding it again calls"; tap "End call"; quiet 9848000005
+
 # if this app dies while the phone rings, the call must carry on elsewhere
 adb shell am force-stop com.google.android.dialer; adb shell input keyevent HOME; adb logcat -c -b all; adb emu gsm call 9848000002; sleep 6; adb shell am force-stop $PKG; n=0; until adb shell dumpsys notification --noredact | grep -q 'NotificationRecord.*pkg=com.google.android.dialer' || [ $n -ge 30 ]; do sleep 1; n=$((n+1)); done; shot 60-rescued 0
 [ $n -lt 30 ] && echo "ok    the built-in dialer takes over, after about ${n}s" | tee -a $OUT || echo "FAIL  the built-in dialer takes over" | tee -a $OUT; adb logcat -d | grep -E 'InCallController' | cut -c1-240 > smoke/rescue.txt; quiet 9848000002
@@ -58,7 +62,7 @@ adb shell cmd role get-role-holders android.app.role.DIALER | grep -q $PKG || ec
 # a song shared by another app
 adb push app/src/androidTest/assets/tone.mp3 /sdcard/Music/shared.mp3 > /dev/null; adb shell content call --method scan_file --uri content://media --arg /storage/emulated/0/Music/shared.mp3 > /dev/null 2>&1; sleep 2
 SONG=$(adb shell content query --uri content://media/external/audio/media --projection _id:_display_name | grep shared.mp3 | grep -oE "_id=[0-9]+" | head -1 | cut -d= -f2); echo "      song id: $SONG" >> $OUT
-adb shell am start -W -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM content://media/external/audio/media/$SONG --grant-read-uri-permission -n $PKG/.MainActivity > /dev/null; sleep 4; sees "Starts at" "a shared song opens"; tap "Next"; sees "Who is it for" "and asks who it is for"; shot 73-whose 0
+adb shell am start -W -a android.intent.action.SEND -d content://media/external/audio/media/$SONG -t audio/mpeg --eu android.intent.extra.STREAM content://media/external/audio/media/$SONG --grant-read-uri-permission -n $PKG/.MainActivity > /dev/null; sleep 4; sees "Starts at" "a shared song opens"; tap "Next"; sees "Who is it for" "and asks who it is for"; shot 73-whose 0
 
 # an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)
 adb logcat -c -b all; adb shell am start -W -a android.intent.action.DIAL -d tel:911 > /dev/null; sleep 3; tap "Call"; for n in 1 2 3 4; do adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity' >> $OUT; done; shot 59-emergency 0; dialer 14
