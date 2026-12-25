@@ -111,9 +111,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun startNewBook() = viewModelScope.launch { withContext(io) { Vault.setAside(context) }; open() }
 
     // ---------- moving around ----------
-    fun go(s: Screen) { stack += s }
-    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    private fun trace(w: String) { android.util.Log.i("Parichayalu", w + " " + stack.map { it::class.java.simpleName } + " " + Throwable().stackTrace.drop(2).take(7).joinToString(" < ") { it.fileName + ":" + it.lineNumber }) }
+    fun go(s: Screen) { trace("go"); stack += s }
+    fun back() { trace("back"); if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun home() { trace("home"); while (stack.size > 1) stack.removeAt(stack.lastIndex) }
     fun person(id: String?) = people.firstOrNull { it.id == id }
 
     // ---------- running work ----------
