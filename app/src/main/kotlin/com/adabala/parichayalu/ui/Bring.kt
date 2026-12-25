@@ -107,7 +107,7 @@ fun PickScreen(m: AppModel) {
             }
             items(shown, key = { it.key }) { p ->
                 val on = p.key !in off
-                ListItem({ Text(p.name) }, Modifier.toggleable(on, role = Role.Checkbox) { off = if (it) off - p.key else off + p.key }, trailingContent = { Checkbox(on, null) })
+                ListItem({ Text(p.name.ifEmpty { "No name" }) }, Modifier.toggleable(on, role = Role.Checkbox) { off = if (it) off - p.key else off + p.key }, trailingContent = { Checkbox(on, null) })
             }
         }
     }

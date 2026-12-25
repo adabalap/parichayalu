@@ -38,7 +38,7 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
     fun history(contactId: String? = null) = store.changes().filter { contactId == null || contactId in it.before || contactId in it.after }
 
     private fun commit(action: String, save: List<Contact>, delete: List<String> = emptyList()): Long? {
-        val tidy = save.map { it.tidy() }.filter { store.get(it.id) != it }
+        val tidy = save.map { it.tidy() }.filter { it.hasContent && store.get(it.id) != it }
         val ids = tidy.map { it.id } + delete
         val before = ids.mapNotNull { store.get(it) }.associateBy { it.id }
         if (tidy.isEmpty() && delete.none { it in before }) return null

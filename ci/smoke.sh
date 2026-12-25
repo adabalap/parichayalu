@@ -9,7 +9,7 @@ yes | sdkmanager "$IMG" emulator platform-tools > /dev/null
 echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 --force > /dev/null
 emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > smoke/emulator.log 2>&1 &
 timeout 420 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { echo "emulator did not boot"; exit 1; }
-sleep 15; adb shell input keyevent 82; adb shell settings put secure show_ime_with_hard_keyboard 0
+sleep 15; adb shell input keyevent 82; adb shell pm disable-user --user 0 com.google.android.apps.messaging > /dev/null; adb shell settings put secure show_ime_with_hard_keyboard 0
 adb install "$(find apks -name '*debug.apk' | head -1)" || exit 1
 adb install -t "$(find apks -name '*androidTest.apk' | head -1)" || exit 1
 adb logcat -c
@@ -17,8 +17,10 @@ adb shell am instrument -w $PKG.test/androidx.test.runner.AndroidJUnitRunner | t
 shot() { sleep "${2:-5}"; adb exec-out screencap -p > "smoke/$1.png"; }
 adb shell am start -W -n $PKG/.MainActivity; shot 20-relaunch
 adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact --es phone 9848011111 --es name Caller -p $PKG; shot 21-create-contact
+adb shell cmd package query-activities --brief -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2 | tee smoke/pickers.txt
+adb shell am start -W -n $PKG/.PickActivity -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2; shot 23-pick
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home
 adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
 adb logcat -d > /tmp/logcat.txt
-grep -E 'Parichayalu|AndroidRuntime|TestRunner' /tmp/logcat.txt | tail -300 > smoke/log.txt
+grep -E 'Parichayalu|AndroidRuntime|TestRunner' /tmp/logcat.txt | tail -900 > smoke/log.txt
 grep -q '^OK (1 test)' smoke/journey.txt && ! grep -q 'FATAL EXCEPTION' /tmp/logcat.txt && echo "SMOKE OK" | tee smoke/result.txt

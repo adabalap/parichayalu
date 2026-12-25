@@ -36,6 +36,7 @@ import com.adabala.parichayalu.core.card
 import com.adabala.parichayalu.data.PhoneContacts
 import com.adabala.parichayalu.data.PhonePerson
 import com.adabala.parichayalu.data.PhoneSync
+import com.adabala.parichayalu.data.Trail
 import com.adabala.parichayalu.data.Vault
 import com.adabala.parichayalu.ui.Look
 import com.adabala.parichayalu.ui.Mode
@@ -58,6 +59,8 @@ sealed interface Screen {
     data object History : Screen
     data object Settings : Screen
     data object Organise : Screen
+    data object Log : Screen
+    data object Default : Screen
     data class Problems(val list: List<ImportProblem>) : Screen
 }
 
@@ -111,10 +114,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun open() = viewModelScope.launch {
         locked = false
         try {
-            withContext(io) { vault = Vault.open(context).also { book = ContactBook(it) } }
+            withContext(io) { vault = Vault.shared(context).also { book = ContactBook(it) } }
             refresh()
         } catch (e: Exception) {
-            android.util.Log.e("Parichayalu", "open", e)
+            Trail.fault("opening the book", e.cause ?: e)
             locked = true
         }
         ready = true
@@ -143,8 +146,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         try { block() } catch (e: BackupException) {
             notice = Notice(e.message!!)
         } catch (e: Exception) {
-            android.util.Log.e("Parichayalu", "work", e)
-            notice = Notice("That didn't work. Nothing was changed.")
+            Trail.fault(label ?: "saving", e)
+            notice = Notice("That didn't work. Nothing was changed.", "Details") { go(Screen.Log) }
         } finally { if (label != null) { running -= label; showBusy() } }
     }
 
@@ -234,13 +237,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun copyFromPhone(chosen: List<PhonePerson>) = work("Copying ${chosen.size} people") {
         val from = stack.last()
-        val (contacts, failed) = withContext(Dispatchers.IO) {
+        val (contacts, missed) = withContext(Dispatchers.IO) {
             phone.copy(chosen) { n -> if (n % 10 == 0 && n < chosen.size) viewModelScope.launch { if (running.isNotEmpty()) busy = "Copied $n of ${chosen.size}" } }
         }
         busy = "Saving"
         val id = withContext(io) { book!!.import(contacts) }
         refresh(); homeFrom(from)
-        undoable(if (failed.isEmpty()) "Copied ${contacts.size} people" else "Copied ${contacts.size}. Could not read ${failed.size}: ${failed.take(3).joinToString()}", id)
+        Trail.note("Copy saved: book now has ${people.size}")
+        if (missed.isNotEmpty()) go(Screen.Problems(missed.mapIndexed { i, (name, why) -> ImportProblem(i + 1, why, name, skipped = true) }))
+        undoable("Copied ${contacts.size} of ${chosen.size} people", id)
     }
 
     fun openFile(uri: Uri) = work("Opening the file") {
@@ -250,6 +255,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val result = withContext(Dispatchers.Default) {
             val head = com.adabala.parichayalu.core.decodeText(bytes).take(2000)
             val r = if (head.contains("BEGIN:VCARD", true)) VCard.read(bytes) else ContactsCsv.read(bytes)
+            Trail.note("File: read ${r.contacts.size}, problems ${r.problems.size}")
             ImportResult(r.contacts.map { it.copy(photo = it.photo?.let(PhoneContacts::shrink)) }, r.problems)
         }
         addAll(result, from)
@@ -313,6 +319,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         sharing = on; prefs.edit().putBoolean("sharing", on).apply()
         work(if (on) "Sharing names" else null) { if (on) share() else { sharedCount = null; if (allowed(Manifest.permission.WRITE_CONTACTS)) withContext(io) { sync.withdraw() } } }
     }
+
+    // ---------- being the contacts app ----------
+    enum class Job(val title: String, val detail: String) {
+        ADD("Saving a new number", "When an app says \"Add to contacts\""),
+        OPEN("Opening a contact", "When you tap a person in another app"),
+        PICK("Choosing a contact", "When an app asks you to pick someone"),
+    }
+
+    fun intentFor(job: Job): Intent = when (job) {
+        Job.ADD -> Intent(Intent.ACTION_INSERT).setType(ContactsContract.Contacts.CONTENT_TYPE)
+        Job.OPEN -> Intent(Intent.ACTION_VIEW).setDataAndType(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_URI, "1"), ContactsContract.Contacts.CONTENT_ITEM_TYPE)
+        Job.PICK -> Intent(Intent.ACTION_PICK).setType(ContactsContract.CommonDataKinds.Phone.CONTENT_TYPE)
+    }
+
+    /** The app that does [job] now: our own package, another one, or null when Android will ask. */
+    fun handler(job: Job): String? = context.packageManager.resolveActivity(intentFor(job), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName?.takeIf { it != "android" && !it.endsWith("resolver") }
+    fun appName(pkg: String): String = runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault("Another app")
+
+    /** The address of a shared person or detail, for an app that asked for one. */
+    suspend fun addressFor(id: String, value: String?): Uri? = withContext(io) { runCatching { sync.address(id, value) }.onFailure { Trail.fault("answering a pick", it) }.getOrNull() }
 
     fun whatsApp(c: Contact): String? = c.phones.firstNotNullOfOrNull { phones.whatsAppLink(it.value) }
 

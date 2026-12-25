@@ -80,6 +80,15 @@ class PhoneSync(private val context: Context) {
         return now.size + plan.insert.size - plan.delete.size
     }
 
+    /** Where another app can read one shared detail, or the whole person when [value] is null. Null if it isn't shared. */
+    fun address(id: String, value: String?): Uri? {
+        val raw = current()[id]?.first ?: return null
+        if (value != null) return resolver.query(Data.CONTENT_URI, arrayOf(Data._ID), "${Data.RAW_CONTACT_ID} = ? AND ${Data.DATA1} = ?", arrayOf(raw.toString(), value), null)
+            ?.use { if (it.moveToFirst()) android.content.ContentUris.withAppendedId(Data.CONTENT_URI, it.getLong(0)) else null }
+        return resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.CONTACT_ID), "${RawContacts._ID} = ?", arrayOf(raw.toString()), null)
+            ?.use { if (it.moveToFirst()) ContactsContract.Contacts.getLookupUri(resolver, android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, it.getLong(0))) else null }
+    }
+
     /** Takes back everything this app shared. Contacts from Google, Samsung and others are left alone. */
     fun withdraw() {
         resolver.delete(RawContacts.CONTENT_URI.asOwner(), "${RawContacts.ACCOUNT_TYPE} = ?", arrayOf(TYPE))

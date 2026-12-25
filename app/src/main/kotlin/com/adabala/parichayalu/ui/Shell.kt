@@ -71,6 +71,8 @@ fun AppUi(m: AppModel) {
                 Screen.History -> HistoryScreen(m)
                 Screen.Settings -> SettingsScreen(m)
                 Screen.Organise -> OrganiseScreen(m)
+                Screen.Log -> LogScreen(m)
+                Screen.Default -> DefaultScreen(m)
                 is Screen.Problems -> ProblemsScreen(m, s.list)
             }
         }
@@ -183,9 +185,9 @@ private fun HistoryScreen(m: AppModel) {
 }
 
 @Composable
-private fun ProblemsScreen(m: AppModel, list: List<ImportProblem>) = Scaffold(topBar = { TopBar("${list.size} ${if (list.size == 1) "thing" else "things"} to check", m::back) }) { pad ->
+private fun ProblemsScreen(m: AppModel, list: List<ImportProblem>) = Scaffold(topBar = { TopBar("${list.size} ${if (list.size == 1) "thing" else "things"} to check", m::back) { Link("Log", { m.go(Screen.Log) }) } }) { pad ->
     LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-        itemsIndexed(list) { _, p -> ListItem({ Text(p.reason) }, overlineContent = { Text("Record ${p.record}" + if (p.skipped) ", not added" else ", added") }, supportingContent = { Text(p.raw.take(160), maxLines = 3, overflow = TextOverflow.Ellipsis) }) }
+        itemsIndexed(list) { _, p -> ListItem({ Text(if (p.raw.length < 60) p.raw else p.reason) }, overlineContent = { Text(if (p.skipped) "Not added" else "Added") }, supportingContent = { Text(if (p.raw.length < 60) p.reason else p.raw.take(160), maxLines = 3, overflow = TextOverflow.Ellipsis) }) }
     }
 }
 
@@ -237,12 +239,66 @@ private fun SettingsScreen(m: AppModel) {
             Section("Caller ID and WhatsApp") {
                 Toggle("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
             }
+            Section("On this phone") {
+                Go("Make this my contacts app", "Use Parichayalu when other apps need contacts", Glyph.CHECK, { m.go(Screen.Default) })
+                Go("Problem log", "Read or send it if something goes wrong", Glyph.LIST, { m.go(Screen.Log) })
+            }
             Section("Letters") { Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu) }
             Text("Parichayalu has no internet permission, so it can't send your people anywhere. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))
         }
     }
     if (explain) Ask("Share names with other apps?", "Parichayalu will add names and numbers to the phone's own contacts, except for anyone set to Nothing. Any app with contacts access can read them, not only the dialer and WhatsApp. People still saved in Google or Samsung Contacts will appear there too.", "Share", { explain = false
         if (m.allowed(Manifest.permission.WRITE_CONTACTS) && m.allowed(Manifest.permission.READ_CONTACTS)) m.shareNames(true) else allow.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }) { explain = false }
+}
+
+@Composable
+private fun DefaultScreen(m: AppModel) {
+    val c = LocalPalette.current
+    val ctx = LocalContext.current
+    var look by remember { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { look++; onPauseOrDispose { } } // check again after a visit to Settings
+    Scaffold(topBar = { TopBar("My contacts app", m::back) }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+            Text("Android has no single switch for this, so each job is set on its own.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp))
+            Section("Names on calls and in WhatsApp") {
+                ListItem({ Text(if (m.sharing) "On" else "Off") }, supportingContent = { Text(if (m.sharing) "The dialer, WhatsApp and the car can show the people you share." else "Calls show only the people in the phone's own contacts.") },
+                    trailingContent = { if (m.sharing) Icon(Glyph.CHECK.icon, "Done", tint = c.primary) else Pill("Turn on", { m.go(Screen.Settings) }) }, colors = Clear)
+            }
+            key(look) {
+                AppModel.Job.entries.forEach { job ->
+                    val now = remember(look) { m.handler(job) }
+                    Section(job.title) {
+                        ListItem({ Text(when (now) { ctx.packageName -> "Parichayalu"; null -> "Android asks each time"; else -> m.appName(now) }) }, supportingContent = { Text(job.detail) },
+                            trailingContent = if (now == ctx.packageName) ({ Icon(Glyph.CHECK.icon, "Done", tint = c.primary) }) else null, colors = Clear)
+                        if (now == null) {
+                            Text("Tap Choose, pick Parichayalu, then Always.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
+                            Pill("Choose", { runCatching { ctx.startActivity(m.intentFor(job)) }.onFailure { m.notice = Notice("No app on this phone can do that") } }, Modifier.padding(16.dp))
+                        } else if (now != ctx.packageName) {
+                            Text("Open its settings and look for \"Set as default\", then \"Clear defaults\". Then come back here. Some phones don't allow this for their own app.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
+                            Pill("Open ${m.appName(now)} settings", { runCatching { ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", now, null))) } }, Modifier.padding(16.dp), solid = false)
+                        }
+                    }
+                }
+            }
+            Section("The dialer") { Text("The Contacts tab inside your phone's dialer belongs to the phone maker and can't be replaced. It does show everyone you share from here.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun LogScreen(m: AppModel) {
+    val c = LocalPalette.current
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf(com.adabala.parichayalu.data.Trail.read()) }
+    Scaffold(topBar = { TopBar("Problem log", m::back) {
+        IconTap(Glyph.SHARE, "Send the log", { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text.takeLast(60_000)), null)) })
+        IconTap(Glyph.DELETE, "Clear the log", { com.adabala.parichayalu.data.Trail.clear(); text = "" })
+    } }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState(), reverseScrolling = true).padding(16.dp)) {
+            Text("It never holds names, numbers or notes. It does name this phone's model, and the kinds of account your contacts came from.", style = Type.small, color = c.soft)
+            androidx.compose.foundation.text.selection.SelectionContainer { Text(text.ifEmpty { "Nothing logged yet." }, style = Type.small, color = c.ink, modifier = Modifier.padding(top = 12.dp)) }
+        }
+    }
 }
 
 @Composable

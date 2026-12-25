@@ -49,6 +49,32 @@ class JourneyTest {
     private fun callerId(number: String): String? = app.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null }
 
+    /** A big, messy phone: several accounts per person, no names, other apps' private rows, broken dates. */
+    private fun crowd(count: Int) {
+        val ops = ArrayList<ContentProviderOperation>()
+        fun raw(type: String?, vararg rows: Pair<String, Map<String, Any?>>) {
+            val at = ops.size
+            ops += ContentProviderOperation.newInsert(RawContacts.CONTENT_URI).withValue(RawContacts.ACCOUNT_TYPE, type).withValue(RawContacts.ACCOUNT_NAME, type?.let { "test" }).build()
+            rows.forEach { (mime, v) -> ops += ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, at).withValue(Data.MIMETYPE, mime).apply { v.forEach { (k, x) -> withValue(k, x) } }.build() }
+            if (ops.size > 200) { app.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops); ops.clear() }
+        }
+        val name = StructuredName.CONTENT_ITEM_TYPE; val tel = Phone.CONTENT_ITEM_TYPE
+        for (i in 0 until count) {
+            val n = "+9170000%05d".format(i)
+            when (i % 8) {
+                0 -> { raw(null, name to mapOf("data1" to "Crowd $i"), tel to mapOf("data1" to n, "data2" to 2)); raw(null, name to mapOf("data1" to "Crowd $i"), tel to mapOf("data1" to n, "data2" to 7), "vnd.android.cursor.item/vnd.com.whatsapp.profile" to mapOf("data1" to "x")) }
+                1 -> raw(null, tel to mapOf("data1" to n)) // no name
+                2 -> raw(null, name to mapOf("data1" to "Crowd $i")) // no number
+                3 -> raw(null, "vnd.android.cursor.item/email_v2" to mapOf("data1" to "crowd$i@example.com")) // only an email
+                4 -> raw(null, name to mapOf("data1" to "క్రౌడ్ $i; \"x\" %2F"), tel to mapOf("data1" to n, "data2" to 0, "data3" to "పొలం"), "vnd.android.cursor.item/contact_event" to mapOf("data1" to "not a date", "data2" to 3))
+                5 -> raw(null, "vnd.android.cursor.item/organization" to mapOf("data1" to "Company $i"), tel to mapOf("data1" to n, "data2" to 3))
+                6 -> raw(null, name to mapOf("data1" to "BEGIN:VCARD $i"), "vnd.android.cursor.item/note" to mapOf("data1" to "END:VCARD\nnext"), tel to mapOf("data1" to "*12${i}#", "data2" to 99))
+                else -> raw(null, name to mapOf("data1" to "Crowd $i"), tel to mapOf("data1" to n, "data2" to 2), "vnd.android.cursor.item/postal-address_v2" to mapOf("data1" to "Somewhere, Hyderabad"))
+            }
+        }
+        if (ops.isNotEmpty()) app.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
+    }
+
     @Test fun firstDay() {
         // 1. Nothing is read from the phone before the person chooses
         sees("Your book is empty"); assertFalse(m.allowed(android.Manifest.permission.READ_CONTACTS)); shot("01-first-open")
@@ -115,6 +141,17 @@ class JourneyTest {
         ui { m.tab(Screen.Organise) }; shot("15-organise"); tap("History and undo"); sees("Deleted"); shot("14-history")
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery"); m.home(); m.go(Screen.People()) } // moving on while it works
         until("second restore") { m.busy == null && m.sealed == null }; assertEquals(Screen.People(), m.stack.last()); assertEquals(all.size, m.people.size)
+
+        // 8b. Copying hundreds of awkward entries loses nobody
+        val had = m.people.size; crowd(400)
+        val source = com.adabala.parichayalu.data.PhoneContacts(app); val fresh = source.list().filter { p -> m.people.none { it.id == p.bookId } && p.name != "Not this one" }
+        assertTrue("${fresh.size}", fresh.size >= 390)
+        val oldWay = fresh.groupingBy { p -> runCatching { app.contentResolver.openAssetFileDescriptor(Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_VCARD_URI, Uri.encode(p.key)), "r")!!.createInputStream().use { it.readBytes() }.let { VCard.read(it).contacts.size.toString() } }.getOrElse { it.javaClass.simpleName } }.eachCount()
+        android.util.Log.i("Parichayalu", "OLD WAY would have read (cards per person -> people): $oldWay")
+        ui { m.home(); m.go(Screen.Bring); m.copyFromPhone(fresh) }; until("the crowd") { m.busy == null && m.people.size > had }
+        assertEquals(m.stack.toString().take(600), had + fresh.size, m.people.size)
+        val log = com.adabala.parichayalu.data.Trail.read(); assertTrue(log, "missed 0" in log); listOf("Crowd", "70000", "Yadagiri", "98480", "example.com").forEach { assertFalse(it, it in log) }
+        ui { m.home(); m.go(Screen.Log) }; shot("16-log"); ui { m.home(); m.go(Screen.Default) }; shot("17-default"); ui { m.home() }
 
         // 9. The file on disk is unreadable without the key, and opens again with it
         val raw = app.getDatabasePath("book.db").readBytes(); val text = String(raw, Charsets.ISO_8859_1)

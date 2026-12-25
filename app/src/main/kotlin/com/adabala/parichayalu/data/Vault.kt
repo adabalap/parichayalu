@@ -36,7 +36,7 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
     }
 
     private fun write(c: Contact) = VCard.write(listOf(c), complete = true)
-    private fun read(card: String?): Contact? = card?.let { VCard.read(it).contacts.single() }
+    private fun read(card: String?): Contact? = card?.let { VCard.read(it).contacts.singleOrNull().also { c -> if (c == null) Trail.note("A stored record could not be read") } }
 
     @Synchronized override fun all() = contacts.values.toList()
     @Synchronized override fun get(id: String) = contacts[id]
@@ -96,6 +96,11 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         private const val ALIAS = "parichayalu-book"
         private const val DB = "book.db"
 
+        @Volatile private var live: Vault? = null
+
+        /** Everything in the app shares one open book. */
+        @Synchronized fun shared(context: Context): Vault = live ?: open(context.applicationContext).also { live = it }
+
         fun open(context: Context): Vault {
             val dbFile = context.getDatabasePath(DB).apply { parentFile?.mkdirs() }
             val keyFile = AtomicFile(File(context.noBackupFilesDir, "book.key"))
@@ -117,7 +122,8 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         }
 
         /** Starts a new book and keeps the locked one beside it, in case it can be recovered. */
-        fun setAside(context: Context) {
+        @Synchronized fun setAside(context: Context) {
+            live = null
             val stamp = System.currentTimeMillis()
             context.getDatabasePath(DB).let { if (it.exists()) it.renameTo(File(it.path + ".locked-$stamp")) }
             File(context.noBackupFilesDir, "book.key").let { if (it.exists()) it.renameTo(File(it.path + ".locked-$stamp")) }
