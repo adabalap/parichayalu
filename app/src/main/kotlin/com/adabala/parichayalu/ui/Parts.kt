@@ -32,7 +32,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -67,8 +66,13 @@ import androidx.compose.ui.unit.sp
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Telugu
 
+/** Material's "star border". The core icon set only has the filled one. */
+private val HollowStar = ImageVector.Builder("HollowStar", 24.dp, 24.dp, 24f, 24f).addPath(
+    androidx.compose.ui.graphics.vector.PathParser().parsePathString("M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z").toNodes(),
+    fill = androidx.compose.ui.graphics.SolidColor(Color.Black)).build()
+
 enum class Glyph(val icon: ImageVector) {
-    BACK(Icons.AutoMirrored.Outlined.ArrowBack), STAR(Icons.Outlined.Star), STAR_ON(Icons.Filled.Star), SEARCH(Icons.Outlined.Search), GEAR(Icons.Outlined.Settings), CLOSE(Icons.Outlined.Close),
+    BACK(Icons.AutoMirrored.Outlined.ArrowBack), STAR(HollowStar), STAR_ON(Icons.Filled.Star), SEARCH(Icons.Outlined.Search), GEAR(Icons.Outlined.Settings), CLOSE(Icons.Outlined.Close),
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check),
 }

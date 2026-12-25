@@ -258,7 +258,7 @@ private fun Colours(m: AppModel) {
             val on = m.look == look
             Column(Modifier.weight(1f).clip(MaterialTheme.shapes.large).background(p.surface).border(if (on) 3.dp else 1.dp, if (on) c.primary else c.line, MaterialTheme.shapes.large)
                 .selectable(on, role = Role.RadioButton) { m.dress(look) }.padding(horizontal = 4.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { listOf(p.primary, p.tertiary, p.primaryContainer).forEach { Box(Modifier.size(28.dp).clip(CircleShape).background(it).border(2.dp, p.surface, CircleShape)) } }
+                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { listOf(p.primary, p.inversePrimary, p.tertiaryContainer).forEach { Box(Modifier.size(28.dp).clip(CircleShape).background(it).border(2.dp, p.surface, CircleShape)) } }
                 Text(name, style = Type.label, color = p.onSurface, modifier = Modifier.padding(top = 8.dp))
             }
         }

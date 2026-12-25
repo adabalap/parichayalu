@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** Where the colours come from. MEDHA is the default; PHONE follows the wallpaper colours on Android 12 and later. */
 enum class Look { MEDHA, PHONE, OWN }
@@ -52,7 +53,10 @@ data class Palette(val scheme: ColorScheme, val dark: Boolean, val seats: Map<St
     fun of(id: String) = Rainbow[seats[id] ?: ((id.hashCode() and 0x7fffffff) % Rainbow.size)]
 }
 
-fun seatsFor(close: List<String>) = close.mapIndexed { i, id -> id to i * Rainbow.size / maxOf(close.size, 1) }.toMap()
+/** Which colours to use for one to eight petals. Always in rainbow order, favouring the clearest ones. */
+private val Seats = listOf(listOf(5), listOf(0, 5), listOf(0, 3, 5), listOf(0, 2, 3, 5), listOf(0, 2, 3, 5, 6), listOf(0, 1, 2, 3, 5, 6), listOf(0, 1, 2, 3, 4, 5, 6), listOf(0, 1, 2, 3, 4, 5, 6, 7))
+
+fun seatsFor(close: List<String>): Map<String, Int> = if (close.isEmpty()) emptyMap() else close.zip(Seats[close.size.coerceAtMost(8) - 1]).toMap()
 
 private fun hex(v: Long) = Color(v)
 
@@ -126,7 +130,7 @@ private val PhoneFont: FontFamily = runCatching {
 
 /** Material's type scale, in the phone's font. */
 private val Scale = Typography().run {
-    fun TextStyle.f() = copy(fontFamily = PhoneFont)
+    fun TextStyle.f() = copy(fontFamily = PhoneFont, letterSpacing = 0.sp)
     Typography(displayLarge.f(), displayMedium.f(), displaySmall.f(), headlineLarge.f(), headlineMedium.f(), headlineSmall.f(), titleLarge.f(), titleMedium.f(), titleSmall.f(),
         bodyLarge.f(), bodyMedium.f(), bodySmall.f(), labelLarge.f(), labelMedium.f(), labelSmall.f())
 }
