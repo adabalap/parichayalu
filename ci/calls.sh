@@ -64,10 +64,5 @@ adb push app/src/androidTest/assets/tone.mp3 /sdcard/Music/shared.mp3 > /dev/nul
 SONG=$(adb shell content query --uri content://media/external/audio/media --projection _id:_display_name | grep shared.mp3 | grep -oE "_id=[0-9]+" | head -1 | cut -d= -f2); echo "      song id: $SONG" >> $OUT
 adb shell am start -W -a android.intent.action.SEND -d content://media/external/audio/media/$SONG -t audio/mpeg --eu android.intent.extra.STREAM content://media/external/audio/media/$SONG --grant-read-uri-permission -n $PKG/.MainActivity > /dev/null; sleep 4; sees "Starts at" "a shared song opens"; tap "Next"; sees "Who is it for" "and asks who it is for"; shot 73-whose 0
 
-# an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)
-adb logcat -c -b all; adb shell am start -W -a android.intent.action.DIAL -d tel:911 > /dev/null; sleep 3; tap "Call"; for n in 1 2 3 4; do adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity' >> $OUT; done; shot 59-emergency 0; dialer 14
-adb logcat -d | grep -iE 'emergency|InCallController|placeCall' | grep -E 'Telecom|Parichayalu' | cut -c1-240 > smoke/emergency.txt
-adb shell dumpsys activity activities | grep topResumed | grep -q com.google.android.dialer && echo "ok    911 went to the dialer that came with the phone" | tee -a $OUT || echo "FAIL  911 did not reach the built-in dialer" | tee -a $OUT; adb emu gsm cancel 911; adb shell input keyevent 6; sleep 4; adb shell am force-stop com.google.android.dialer
-
 # and back again
 adb shell cmd role remove-role-holder android.app.role.DIALER $PKG; sleep 1; adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 5; hides 'text="Calls"' "switching off removes the calls tab"

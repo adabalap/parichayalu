@@ -1,6 +1,5 @@
 # The shrunk release build, as people get it. Sourced by smoke.sh after calls.sh.
-adb shell cmd connectivity airplane-mode enable; sleep 5; adb shell cmd connectivity airplane-mode disable; sleep 10; quiet 9848000002 # the only way to end the test 911 call
-adb logcat -c -b all; adb uninstall $PKG.test > /dev/null; adb uninstall $PKG > /dev/null
+quiet 9848000002; adb logcat -c -b all; adb uninstall $PKG.test > /dev/null; adb uninstall $PKG > /dev/null
 adb install "$(find apks -name '*trial*.apk' | head -1)" | tee -a $OUT
 for p in READ_CONTACTS WRITE_CONTACTS; do adb shell pm grant $PKG android.permission.$p; done
 adb shell cmd package compile -m speed-profile -f $PKG > /dev/null
@@ -8,3 +7,9 @@ adb shell am start -W -n $PKG/.MainActivity | grep TotalTime | sed 's/^/      fi
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity | grep TotalTime | sed 's/^/      opening again: /' >> $OUT; sleep 5; sees "Worth a look" "release build opens its book again"; tap "People"; sleep 2; shot 80-release-people 0
 adb shell cmd role add-role-holder android.app.role.DIALER $PKG; adb shell input keyevent HOME; adb emu gsm call 9848000002; note "Ravi Teja" "release build names a caller"; sleep 1; press 75; sees "End call" "release build answers"; tap "End call"; quiet 9848000002
 adb logcat -d | grep -E ' Parichayalu:|FATAL' | cut -c1-200 | tail -20 >> $OUT; adb logcat -d | grep -q 'FATAL EXCEPTION' && echo "FAIL  the release build crashed" | tee -a $OUT
+
+# an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)
+adb logcat -c -b all; adb shell am start -W -a android.intent.action.DIAL -d tel:911 > /dev/null; sleep 3; tap "Call"; for n in 1 2 3 4; do adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity' >> $OUT; done; shot 59-emergency 0; dialer 14
+adb logcat -d | grep -iE 'emergency|InCallController|placeCall' | grep -E 'Telecom|Parichayalu' | cut -c1-240 > smoke/emergency.txt
+adb shell dumpsys activity activities | grep topResumed | grep -q com.google.android.dialer && echo "ok    911 went to the dialer that came with the phone" | tee -a $OUT || echo "FAIL  911 did not reach the built-in dialer" | tee -a $OUT; adb emu gsm cancel 911; adb shell input keyevent 6; sleep 4; adb shell am force-stop com.google.android.dialer
+

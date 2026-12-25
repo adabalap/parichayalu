@@ -43,7 +43,7 @@ object VCard {
         }
 
         for (line in text.split("\r\n", "\n", "\r")) {
-            val mark = line.trimEnd().uppercase() // a leading space means folded text, not a marker
+            val mark = if (line.startsWith(" ")) "" else line.trimEnd().uppercase() // a leading space means folded text, not a marker
             when {
                 mark == "BEGIN:VCARD" -> { finish(false); card = ArrayList() }
                 mark == "END:VCARD" -> finish(true)
@@ -61,25 +61,25 @@ object VCard {
         fun raw() = RawProperty(name, params, value, group)
     }
 
+    /** Joins folded lines. A photo is hundreds of them, so they are gathered in one buffer and not re-copied line by line. */
     private fun unfold(lines: List<String>): List<String> {
-        val out = ArrayList<String>()
+        val out = ArrayList<StringBuilder>()
         var quoted = false
         for (line in lines) {
             when {
                 quoted -> { // quoted-printable soft break: drop the "=" and join
-                    out[out.size - 1] = out.last().dropLast(1) + line
+                    out.last().run { setLength(length - 1); append(line) }
                     quoted = line.endsWith("=")
                 }
-                line.isNotEmpty() && (line[0] == ' ' || line[0] == '\t') && out.isNotEmpty() ->
-                    out[out.size - 1] = out.last() + line.drop(1)
+                line.isNotEmpty() && (line[0] == ' ' || line[0] == '\t') && out.isNotEmpty() -> out.last().append(line, 1, line.length)
                 line.isBlank() -> Unit
                 else -> {
-                    out += line
+                    out += StringBuilder(line)
                     quoted = line.endsWith("=") && line.substringBefore(':').uppercase().contains("QUOTED-PRINTABLE")
                 }
             }
         }
-        return out
+        return out.map { it.toString() }
     }
 
     private fun parseLine(line: String): Prop? {

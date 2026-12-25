@@ -132,4 +132,12 @@ class ImportExportTest {
         val b = ByteArray(rnd.nextInt(200)).also(rnd::nextBytes)
         VCard.read("BEGIN:VCARD\nFN:x\n".toByteArray() + b); ContactsCsv.read("Given Name,Birthday\n".toByteArray() + b)
     }
+
+    @Test fun aBookFullOfPhotosOpensQuickly() {
+        val photo = java.util.Base64.getEncoder().encodeToString(ByteArray(60_000) { (it * 31 % 251).toByte() })
+        val card = VCard.write(listOf(Contact(id = "p", displayName = "Photo", photo = Photo(photo))), complete = true)
+        repeat(20) { VCard.read(card) }
+        val t = System.nanoTime(); repeat(500) { assertEquals(photo, VCard.read(card).contacts.single().photo!!.base64) }; val ms = (System.nanoTime() - t) / 1_000_000
+        println("500 people with photos read in $ms ms"); assertTrue("$ms ms", ms < 6000)
+    }
 }

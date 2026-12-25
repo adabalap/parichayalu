@@ -32,7 +32,10 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         db.execSQL("CREATE TABLE IF NOT EXISTS change (id INTEGER PRIMARY KEY NOT NULL, at INTEGER NOT NULL, action TEXT NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS change_item (change_id INTEGER NOT NULL, contact_id TEXT NOT NULL, before TEXT, after TEXT, PRIMARY KEY (change_id, contact_id))")
         db.version = 1
-        db.rawQuery("SELECT card FROM contact", null).use { while (it.moveToNext()) read(it.getString(0))?.let { c -> contacts[c.id] = c } }
+        val cards = ArrayList<String>()
+        db.rawQuery("SELECT card FROM contact", null).use { while (it.moveToNext()) cards += it.getString(0) }
+        // reading a card is the slow part, so every core helps
+        cards.parallelStream().map { java.util.Optional.ofNullable(read(it)) }.collect(java.util.stream.Collectors.toList()).forEach { o -> o.ifPresent { c -> contacts[c.id] = c } }
     }
 
     private fun write(c: Contact) = VCard.write(listOf(c), complete = true)

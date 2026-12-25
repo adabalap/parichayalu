@@ -191,14 +191,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private val order = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, String>>()
     /** People without a name go last. Working out a name's place is slow, so it is remembered. */
-    private val byName = Comparator<Contact> { a, b -> fun k(c: Contact) = order.getOrPut(c.label) { (Telugu.section(c.label) == '#') to Telugu.sortKey(c.label) }
-        compareValuesBy(k(a), k(b), { it.first }, { it.second }) }
+    private fun place(c: Contact) = order.getOrPut(c.label) { (Telugu.section(c.label) == '#') to Telugu.sortKey(c.label) }
+    private val byName = Comparator<Contact> { a, b -> compareValuesBy(place(a), place(b), { it.first }, { it.second }) }
 
     /** Reads the book again. Quick, because everything slow happens afterwards in [settle]. */
     private suspend fun refresh() {
         val b = book ?: return
         val all = withContext(io) { b.all() }
-        put(withContext(Dispatchers.Default) { all.sortedWith(byName) })
+        put(withContext(Dispatchers.Default) { all.parallelStream().forEach { place(it) }; all.sortedWith(byName) })
     }
 
     /** Shows [list] at once. */
