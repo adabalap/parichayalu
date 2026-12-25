@@ -182,7 +182,7 @@ class JourneyTest {
 
         // 6. Join a double, then undo it
         ui { m.home(); m.go(Screen.Same) }; tap("Suresh K and Suresh".takeIf { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } ?: "Suresh and Suresh K")
-        sees("Is this the same person?"); shot("10-compare"); tap("Join them"); until("one fewer") { m.people.size == 7 }
+        sees("They're different people"); shot("10-compare"); tap("Join"); until("one fewer") { m.people.size == 7 }
         val one = m.people.single { it.label.startsWith("Suresh") }; assertEquals(1, one.phones.size); assertEquals("Acme", one.company)
         tap("Undo"); until("both back") { m.people.size == 8 }
 
@@ -202,7 +202,7 @@ class JourneyTest {
         // sort, filter, select everyone who is left, and change them together
         ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)) }; rule.onNodeWithContentDescription("Sort and filter").performClick(); tap("Company"); tap("No number"); shot("96-filter"); tap("Done"); sees("1 person"); shot("97-filtered"); tap("Select all"); sees("1 selected"); tap("Change"); shot("98-change"); tap("Set their area"); rule.onNode(hasSetTextAction() and hasText("Area")).performTextInput("Miyapur"); tap("Next"); sees("Area: Miyapur"); tap("Change 1"); until("the area") { m.person("none")!!.area == "Miyapur" }
         // several into one, choosing what stays
-        ui { m.home(); m.notice = null; m.go(Screen.Compare(Duplicate(listOf("x1", "x2"), Match.LIKELY, "You chose them"))) }; sees("Join into one"); shot("99-choose"); tap("Latha"); tap("98480 11101".replace(" ", "")); tap("Join them"); until("one") { listOf("x1", "x2").mapNotNull(m::person).singleOrNull()?.label == "Latha" }
+        ui { m.home(); m.notice = null; m.go(Screen.Compare(Duplicate(listOf("x1", "x2"), Match.LIKELY, "You chose them"))) }; sees("Join into one"); shot("99-choose"); tap("Latha"); tap("98480 11101".replace(" ", "")); tap("Join"); until("one") { listOf("x1", "x2").mapNotNull(m::person).singleOrNull()?.label == "Latha" }
         m.people.single { it.label == "Latha" }.let { assertEquals("9848011102", it.phones.single().value); assertEquals(listOf("Kiran"), it.nicknames) }
         // and the whole book back to where it was
         ui { m.home(); m.notice = null; m.go(Screen.History) }; sees("Before tidying"); shot("99b-history"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Before tidying")); val mark = m.history!!.first { it.action == "Point: Before tidying" }.id

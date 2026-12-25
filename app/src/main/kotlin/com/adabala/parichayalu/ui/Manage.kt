@@ -266,10 +266,11 @@ fun CompareScreen(m: AppModel, d: Duplicate) {
     val mine = d.reason == "You chose them"
     fun nice(field: String, v: String) = if (field == "Birthday") niceDate(v) else v
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        TopBar(if (mine) "Join into one" else "Is this the same person?", m::back)
+        TopBar(if (mine) "Join into one" else "Same person?", m::back, close = true) { Button({ m.merge(d, Merger.Picks(name, photo, single, dropped, others)); m.back() }, Modifier.padding(end = 8.dp)) { Text("Join") } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy((-14).dp, Alignment.CenterHorizontally)) { people.take(5).forEach { p -> Box(Modifier.clip(CircleShape).background(c.ground).padding(3.dp)) { Face(p, 88.dp, m.teluguLetters) } } }
             Text((if (mine) "" else "${d.reason}. ") + "Choose what to keep. You can undo this.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
+            if (!mine) Pill("They're different people", { m.notSame(d); m.back() }, Modifier.padding(start = 16.dp, top = 12.dp), solid = false)
             Section("Name") {
                 all.names.forEach { p -> Choose(p.label, name == p.id) { name = p.id } }
                 if (all.names.size > 1) Tick("Keep the other as a nickname", others) { others = it }
@@ -278,10 +279,6 @@ fun CompareScreen(m: AppModel, d: Duplicate) {
                 Box(Modifier.clip(CircleShape).background(if (on) c.primary else Color.Transparent).selectable(on, role = Role.RadioButton) { photo = p.id }.semantics { contentDescription = "Photo ${i + 1}" }.padding(4.dp)) { Face(p, 72.dp, m.teluguLetters) } } } }
             all.singles.forEach { s -> Section(s.field) { s.options.forEach { v -> Choose(nice(s.field, v), (single[s.field] ?: s.options.first()) == v) { single = single + (s.field to v) } } } }
             all.many.forEach { s -> val out = dropped[s.field].orEmpty(); Section(s.field) { s.options.forEach { v -> Tick(v, v !in out) { on -> dropped = dropped + (s.field to if (on) out - v else out + v) } } } }
-        }
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-            Pill("Join them", { m.merge(d, Merger.Picks(name, photo, single, dropped, others)); m.back() }, Modifier.fillMaxWidth())
-            if (!mine) Link("They're different people", { m.notSame(d); m.back() }, Modifier.fillMaxWidth())
         }
     }
 }

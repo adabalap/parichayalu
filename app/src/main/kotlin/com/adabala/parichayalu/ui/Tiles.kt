@@ -122,18 +122,17 @@ private fun Tile(p: Contact, telugu: Boolean, across: Int, modifier: Modifier) {
 fun Swipe(onCall: (() -> Unit)?, onWrite: (() -> Unit)?, content: @Composable () -> Unit) {
     if (onCall == null && onWrite == null) { content(); return }
     val c = LocalPalette.current
-    val x = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    var x by remember { mutableFloatStateOf(0f) } // moved directly, so where the finger let go is always known
     val far = with(LocalDensity.current) { 96.dp.toPx() }
     Box(Modifier.semantics { customActions = listOfNotNull(onCall?.let { CustomAccessibilityAction("Call") { it(); true } }, onWrite?.let { CustomAccessibilityAction("Message") { it(); true } }) }) {
-        val v = x.value
+        val v = x
         if (v != 0f) Row(Modifier.matchParentSize().background(if (v > 0) Color(0xFF1E8E3E) else Color(0xFF1A73E8)).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (v > 0) Arrangement.Start else Arrangement.End) {
             Icon((if (v > 0) Glyph.CALL else Glyph.CHAT).icon, null, tint = Color.White.copy(alpha = (abs(v) / far).coerceIn(0.3f, 1f)))
         }
-        Box(Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.background(c.ground).draggable(rememberDraggableState { d -> val to = (x.value + d).coerceIn(if (onWrite == null) 0f else -far * 1.3f, if (onCall == null) 0f else far * 1.3f); scope.launch { x.snapTo(to) } }, Orientation.Horizontal, onDragStopped = {
-            val end = x.value
+        Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.background(c.ground).draggable(rememberDraggableState { d -> x = (x + d).coerceIn(if (onWrite == null) 0f else -far * 1.3f, if (onCall == null) 0f else far * 1.3f) }, Orientation.Horizontal, onDragStopped = {
+            val end = x
             if (end >= far) onCall?.invoke() else if (end <= -far) onWrite?.invoke()
-            x.animateTo(0f, spring(0.9f, 700f))
+            androidx.compose.animation.core.animate(end, 0f, animationSpec = spring(0.9f, 700f)) { now, _ -> x = now }
         })) { content() }
     }
 }
