@@ -232,13 +232,13 @@ private fun SettingsScreen(m: AppModel) {
     }
     val exports = Export.entries.associateWith { k -> rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(k.mime)) { it?.let { uri -> m.export(uri, k) } } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::openFile) }
-    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.all { it }) m.setSharing(true) else m.notice = Notice("Sharing needs that permission to add names to the phone") }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.all { it }) m.shareNames(true) else m.notice = Notice("Sharing needs that permission to add names to the phone") }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         TopBar(m::back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 40.dp)) {
             Text("Settings", style = Type.title, color = c.ink)
             Section("Caller ID and WhatsApp") {
-                Switch("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.setSharing(false) }
+                Switch("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
             }
             Section("Backup") {
                 Text(m.lastBackup?.let { "Last backup: ${niceDate(it)}" } ?: "No backup yet. If you lose this phone or uninstall the app, the book is gone.", style = Type.body, color = c.ink)
@@ -260,7 +260,7 @@ private fun SettingsScreen(m: AppModel) {
     }
     if (asking) PassphraseDialog("Choose a passphrase", "You'll need it to open this backup. Write it down somewhere safe.", confirm = true, action = "Next", { p -> asking = false; passphrase = p; saveBackup.launch("Parichayalu-${LocalDate.now()}.prchbk") }) { asking = false }
     if (explain) Ask("Share names with other apps?", "Parichayalu will add names and numbers to the phone's own contacts, except for anyone set to Nothing. Any app with contacts access can read them, not only the dialer and WhatsApp. People still saved in Google or Samsung Contacts will appear there too.", "Share", { explain = false
-        if (m.allowed(Manifest.permission.WRITE_CONTACTS) && m.allowed(Manifest.permission.READ_CONTACTS)) m.setSharing(true) else allow.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }) { explain = false }
+        if (m.allowed(Manifest.permission.WRITE_CONTACTS) && m.allowed(Manifest.permission.READ_CONTACTS)) m.shareNames(true) else allow.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }) { explain = false }
 }
 
 @Composable

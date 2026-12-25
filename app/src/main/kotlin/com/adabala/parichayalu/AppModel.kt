@@ -141,7 +141,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun share() {
-        if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) { setSharing(false); return }
+        if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) { shareNames(false); return }
         sharedCount = withContext(io) { sync.publish(book!!.all()) }
     }
 
@@ -259,7 +259,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------- settings ----------
     fun setTelugu(on: Boolean) { teluguLetters = on; prefs.edit().putBoolean("telugu", on).apply() }
 
-    fun setSharing(on: Boolean) {
+    fun shareNames(on: Boolean) {
         if (on == sharing) return
         sharing = on; prefs.edit().putBoolean("sharing", on).apply()
         work(if (on) "Sharing names" else null) { if (on) share() else { sharedCount = null; if (allowed(Manifest.permission.WRITE_CONTACTS)) withContext(io) { sync.withdraw() } } }

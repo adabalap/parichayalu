@@ -99,7 +99,7 @@ class JourneyTest {
         until("caller ID") { callerId("9848000006") == "Anu" }; ui { m.notice = null }; shot("11-settings")
         ui { m.go(Screen.Person("anu")) }; tap("Nothing"); until("Anu hidden") { callerId("9848000006") == null }; rule.onNodeWithText("Nothing").performScrollTo(); shot("12-visibility")
         assertEquals("a name the app shared must not be offered for copying", 6, com.adabala.parichayalu.data.PhoneContacts(app).list().size)
-        ui { m.setSharing(false) }; until("withdrawn") { callerId("9848000077".replace("98480000", "98480000")) == null }
+        ui { m.shareNames(false) }; until("withdrawn") { callerId("9848000077".replace("98480000", "98480000")) == null }
         assertEquals("the phone's own contacts are untouched", "Ravi Teja", callerId("9848000002"))
 
         // 8. Backup, wrong passphrase, restore, export
