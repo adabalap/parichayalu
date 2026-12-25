@@ -80,7 +80,7 @@ object Hub {
  */
 class CallService : InCallService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val phones = Phones()
+    private val phones get() = Phones()
     private val known = HashMap<String, Contact?>()
     private var ear: PowerManager.WakeLock? = null
 

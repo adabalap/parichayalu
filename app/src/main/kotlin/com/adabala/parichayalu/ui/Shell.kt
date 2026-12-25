@@ -75,7 +75,7 @@ fun AppUi(m: AppModel) {
             CompositionLocalProvider(LocalZoom provides (shared to this)) {
             when (s) {
                 Screen.Home -> if (m.people.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
-                is Screen.People -> PeopleScreen(m, s.focus, s.group)
+                is Screen.People -> PeopleScreen(m)
                 is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it, s.noting) } ?: Gone(m)
                 is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo)
                 Screen.Bring -> BringScreen(m, first = false)
@@ -91,6 +91,8 @@ fun AppUi(m: AppModel) {
                 is Screen.Qr -> m.person(s.id)?.let { QrScreen(m, it) } ?: LaunchedEffect(Unit) { m.back() }
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
+                is Screen.Preview -> PreviewScreen(m, s)
+                Screen.Tidy -> TidyScreen(m)
                 is Screen.Review -> ReviewScreen(m, s.plan)
                 Screen.Fonts -> FontsScreen(m)
                 Screen.Calls -> CallsScreen(m)
@@ -137,8 +139,10 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Icon(Glyph.ADD.icon, null) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
+            Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.duplicates.size).takeIf { it > 0 }) { m.go(Screen.Tidy) }
             Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
             Item(Glyph.CHECK, "My contacts and phone app") { m.go(Screen.Default) }
+            Item(Glyph.PAINT, "Colours and font") { m.go(Screen.Fonts) }
             Item(Glyph.GEAR, "Settings") { m.go(Screen.Settings) }
         }
     }
@@ -180,69 +184,6 @@ fun PassphraseDialog(title: String, text: String, confirm: Boolean, action: Stri
 }
 
 @Composable
-private fun SameScreen(m: AppModel) = Scaffold(topBar = { TopBar("Same person?", m::back) }) { pad ->
-    LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-        items(m.duplicates, key = { it.ids.joinToString() }) { d ->
-            val people = d.ids.mapNotNull(m::person)
-            if (people.size > 1) ListItem({ Text(people.map { it.label }.distinct().joinToString(" and "), maxLines = 2, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.go(Screen.Compare(d)) },
-                supportingContent = { Text(if (people.size > 2) "${d.reason}, ${people.size} entries" else d.reason) },
-                leadingContent = { Box(Modifier.width(68.dp)) { Face(people[1], 44.dp, m.teluguLetters, Modifier.offset(x = 24.dp)); Face(people[0], 44.dp, m.teluguLetters) } })
-        }
-        if (m.duplicates.isEmpty()) item { Text("No doubles left.", style = Type.body, modifier = Modifier.padding(16.dp)) }
-    }
-}
-
-@Composable
-private fun CompareScreen(m: AppModel, d: Duplicate) {
-    val c = LocalPalette.current
-    val people = remember { d.ids.mapNotNull(m::person) }
-    var joining by remember { mutableStateOf(false) }
-    val gap by animateDpAsState(if (joining) 0.dp else 58.dp, tween(380), label = "join") { if (joining) { m.merge(d); m.back() } }
-    if (people.size < 2) { LaunchedEffect(Unit) { m.back() }; return }
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        TopBar("Is this the same person?", m::back)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-            Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) { Face(people[0], 130.dp, m.teluguLetters, Modifier.offset(x = -gap)); Face(people[1], 130.dp, m.teluguLetters, Modifier.offset(x = gap).border(4.dp, c.ground, CircleShape)) }
-            people.chunked(2).forEach { pair ->
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), modifier = Modifier.padding(bottom = 14.dp)) {
-                    pair.forEach { p -> Column(Modifier.weight(1f)) {
-                        Text(p.label, style = Type.head, color = c.ink)
-                        (p.phones.map { it.value } + p.emails.map { it.value } + listOf(p.jobTitle, p.company) + p.dates.map { niceDate(it.value) } + p.notes).filter { it.isNotEmpty() }.take(6).forEach { Text(it, style = Type.small, color = c.soft, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                    } }
-                }
-            }
-            HorizontalDivider(color = c.line)
-            val conflicts = remember { runCatching { m.conflicts(d).conflicts }.getOrDefault(emptyList()) }
-            Text("${d.reason}. Joining keeps every detail from both, and you can undo it.", style = Type.body, color = c.ink, modifier = Modifier.padding(vertical = 12.dp))
-            conflicts.forEach { Text(it, style = Type.small, color = c.soft, modifier = Modifier.padding(bottom = 4.dp)) }
-        }
-        Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-            Pill("Join them", { joining = true }, Modifier.fillMaxWidth(), enabled = !joining)
-            Link("They're different people", { m.notSame(d); m.back() }, Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-private fun HistoryScreen(m: AppModel) {
-    val c = LocalPalette.current
-    var sure by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { m.loadHistory() }
-    val list = m.history
-    Scaffold(topBar = { TopBar("History", m::back) { if (!list.isNullOrEmpty()) Link("Clear", { sure = true }) } }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            items(list.orEmpty(), key = { it.id }) { h ->
-                val names = (h.after.values + h.before.values.filter { it.id !in h.after }).map { it.label }.distinct()
-                ListItem({ Text("${h.action} ${names.take(2).joinToString(" and ")}" + if (names.size > 2) " and ${names.size - 2} more" else "") },
-                    supportingContent = { Text(Instant.ofEpochMilli(h.at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM, h:mm a"))) }, trailingContent = { Link("Undo", { m.undo(h.id) }) })
-            }
-            if (list != null && list.isEmpty()) item { Text("Changes you make will be listed here, so you can undo them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
-        }
-    }
-    if (sure) Ask("Clear history?", "People you deleted and older versions are removed for good. Your book doesn't change.", "Clear", { sure = false; m.clearHistory() }) { sure = false }
-}
-
-@Composable
 private fun ProblemsScreen(m: AppModel, list: List<ImportProblem>) = Scaffold(topBar = { TopBar("${list.size} ${if (list.size == 1) "thing" else "things"} to check", m::back) { Link("Log", { m.go(Screen.Log) }) } }) { pad ->
     LazyColumn(Modifier.padding(pad).fillMaxSize()) {
         itemsIndexed(list) { _, p -> ListItem({ Text(if (p.raw.length < 60) p.raw else p.reason) }, overlineContent = { Text(if (p.skipped) "Not added" else "Added") }, supportingContent = { Text(if (p.raw.length < 60) p.reason else p.raw.take(160), maxLines = 3, overflow = TextOverflow.Ellipsis) }) }
@@ -250,7 +191,7 @@ private fun ProblemsScreen(m: AppModel, list: List<ImportProblem>) = Scaffold(to
 }
 
 @Composable
-private fun Go(title: String, detail: String, glyph: Glyph, onClick: () -> Unit, badge: Int = 0) = ListItem({ Text(title) }, Modifier.clickable(role = Role.Button, onClick = onClick), supportingContent = { Text(detail) }, leadingContent = { Icon(glyph.icon, null) },
+fun Go(title: String, detail: String, glyph: Glyph, onClick: () -> Unit, badge: Int = 0) = ListItem({ Text(title) }, Modifier.clickable(role = Role.Button, onClick = onClick), supportingContent = { Text(detail) }, leadingContent = { Mark(glyph, Rainbow[glyph.ordinal * 3 % Rainbow.size].fill) },
     trailingContent = if (badge > 0) ({ Badge { Text("$badge") } }) else null, colors = Clear)
 
 /** Everything about the book as a whole: tidying, safety, and moving people in and out. */
@@ -276,8 +217,9 @@ private fun OrganiseScreen(m: AppModel) {
                 Go("My card", if (me == null) "Open yourself in People, then choose \"This is me\" from the menu" else "Show a QR code others can scan", Glyph.PERSON, { if (me == null) m.tab(Screen.People()) else m.go(Screen.Qr(me.id)) })
             }
             Section("Tidy up") {
+                Go("Tidy my contacts", if (m.untidy.isEmpty()) "Nothing to put right" else "Fix many at once, and see each change first", Glyph.SPARK, { m.go(Screen.Tidy) }, m.untidy.size)
                 Go("Same person?", if (m.duplicates.isEmpty()) "No doubles found" else "Compare and join doubles", Glyph.CROWD, { m.go(Screen.Same) }, m.duplicates.size)
-                Go("History and undo", "Every change you've made", Glyph.HISTORY, { m.go(Screen.History) })
+                Go("History and undo", "Undo one change, or go back to any point", Glyph.HISTORY, { m.go(Screen.History) })
             }
             Section("Backup") {
                 Text(m.lastBackup?.let { "Last backup: ${niceDate(it)}" } ?: "No backup yet. If you lose this phone or uninstall the app, the book is gone.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -317,12 +259,16 @@ private fun SettingsScreen(m: AppModel) {
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.all { it }) m.shareNames(true) else m.notice = Notice("Sharing needs that permission to add names to the phone") }
     Scaffold(topBar = { TopBar("Settings", m::back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
-            Section("Colours") { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Colours(m) } }
-            Section("Font") { Go(Letters.now.title, Letters.now.note, Glyph.EDIT, { m.go(Screen.Fonts) }) }
+            Section("Colours and font") { Go("Colours and font", "Now in ${Letters.now.title}", Glyph.PAINT, { m.go(Screen.Fonts) }) }
             Section("Home screen") {
                 val looks = listOf(3 to "Big tiles", 4 to "Small tiles", 0 to "Flower")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { looks.forEachIndexed { i, (n, name) -> SegmentedButton(m.across == n, { m.layOut(n) }, SegmentedButtonDefaults.itemShape(i, looks.size), icon = {}) { Text(name, maxLines = 1) } } }
                 Text(if (m.across == 0) "The flower holds $PETALS people." else "Hold a tile and drag it to move it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+            Section("Countries") {
+                Pick("Where you live", "Numbers without a country code belong here", m.home.name, Countries.all.map { it.name }) { i -> m.liveIn(Countries.all[i]) }
+                val ways = Way.entries.filter { m.hasApp(it) }
+                Pick("Call people abroad by", if (ways.size == 1) "WhatsApp, Telegram, Signal and Meet appear here when they're on this phone" else "For numbers from other countries. You can choose for each person too.", (m.whenAbroad.takeIf { it in ways } ?: Way.PHONE).title, ways.map { it.title }) { i -> m.callAbroad(ways[i]) }
             }
             if (m.phoneApp) Section("Calls") {
                 Go("Speed dial", "Hold a key to call someone", Glyph.KEYS, { m.go(Screen.Speed()) })
@@ -448,8 +394,10 @@ private fun ReviewScreen(m: AppModel, plan: SheetPlan) {
 private fun FontsScreen(m: AppModel) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
-    Scaffold(topBar = { TopBar("Font", m::back) }) { pad ->
+    Scaffold(topBar = { TopBar("Colours and font", m::back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Section("Colours") { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Colours(m) } }
+            Text("Font", style = Type.strong, color = c.primary, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
             Lettering.entries.forEach { l ->
                 val on = Letters.now == l; val f = remember(l) { Letters.family(l) }
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(if (on) c.scheme.secondaryContainer else c.scheme.surfaceContainer).selectable(on, role = Role.RadioButton) { Letters.choose(ctx, l) }.padding(20.dp)) {
@@ -516,7 +464,7 @@ private fun LogScreen(m: AppModel) {
 }
 
 @Composable
-private fun Toggle(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) =
+fun Toggle(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) =
     ListItem({ Text(title) }, Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange), supportingContent = { Text(detail) }, trailingContent = { Switch(on, null) }, colors = Clear)
 
 @Composable

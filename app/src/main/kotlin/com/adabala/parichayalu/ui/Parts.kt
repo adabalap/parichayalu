@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,12 +95,19 @@ private val Grid = drawn("Sheet", "M20 2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1
 private val Note = drawn("Song", "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z")
 private val Clock = drawn("History", "M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z")
 
+private val Paint = drawn("Colours", "M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5 0-4.42-4.03-8-9-8zm-5.5 9c-.83 0-1.5-.67-1.5-1.5S5.67 9 6.5 9 8 9.67 8 10.5 7.33 12 6.5 12zm3-4C8.67 8 8 7.33 8 6.5S8.67 5 9.5 5s1.5.67 1.5 1.5S10.33 8 9.5 8zm5 0c-.83 0-1.5-.67-1.5-1.5S13.67 5 14.5 5s1.5.67 1.5 1.5S15.33 8 14.5 8zm3 4c-.83 0-1.5-.67-1.5-1.5S16.67 9 17.5 9s1.5.67 1.5 1.5-.67 1.5-1.5 1.5z")
+private val Spark = drawn("Tidy", "M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z")
+private val Funnel = drawn("Filter", "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z")
+private val Pennant = drawn("Point", "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z")
+private val Ticks = drawn("All", "M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z")
+private val Camera = drawn("Video", "M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z")
+
 enum class Glyph(val icon: ImageVector) {
     BACK(Icons.AutoMirrored.Outlined.ArrowBack), STAR(HollowStar), STAR_ON(Icons.Filled.Star), SEARCH(Icons.Outlined.Search), GEAR(Icons.Outlined.Settings), CLOSE(Icons.Outlined.Close),
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check), MORE(Icons.Outlined.MoreVert), LOCK(Icons.Outlined.Lock),
     MENU(Icons.Outlined.Menu), DATE(Icons.Outlined.DateRange), PLACE(Icons.Outlined.Place), DOWN(Icons.Outlined.ArrowDropDown), CROWD(Crowd), CHAT(Bubble), WORK(Case), TAG(Tag), LINK(Chain), HISTORY(Clock),
-    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow),
+    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera),
 }
 
 private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
@@ -156,7 +164,7 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 /** A titled panel, the building block of the longer screens. */
 @Composable
 fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().padding(top = 20.dp)) {
-    Text(title, style = Type.label, color = LocalPalette.current.soft, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+    Text(title, style = Type.strong, color = LocalPalette.current.primary, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
     Panel(content = content)
 }
 
@@ -200,3 +208,21 @@ val LocalMenu = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { 
 @Composable
 fun Ask(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton(onYes) { Text(yes) } }, dismissButton = { TextButton(onNo) { Text("Cancel") } })
+
+/** An icon on its own soft colour, so a long page can be read by colour as well as words. */
+@Composable
+fun Mark(glyph: Glyph, colour: Color, size: Dp = 40.dp) {
+    val t = LocalPalette.current.wash(colour)
+    Box(Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.32f)).background(t.fill).clearAndSetSemantics { }, contentAlignment = Alignment.Center) { Icon(glyph.icon, null, Modifier.size(size * 0.55f), tint = t.on) }
+}
+
+/** Soft light from the top corners, in the theme's own colours. It sits behind everything and fades before the content begins. */
+@Composable
+fun Modifier.glow(first: Color = LocalPalette.current.primary, second: Color = Rainbow[4].fill, third: Color = Rainbow[7].fill, reach: Dp = 340.dp): Modifier {
+    val c = LocalPalette.current; val s = if (c.dark) 0.30f else 0.20f
+    return background(c.ground).drawBehind {
+        val far = reach.toPx()
+        fun light(at: androidx.compose.ui.geometry.Offset, colour: Color, a: Float) = drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(colour.copy(alpha = a), Color.Transparent), at, far), far, at)
+        light(androidx.compose.ui.geometry.Offset(0f, 0f), first, s); light(androidx.compose.ui.geometry.Offset(size.width, 0f), second, s * 0.9f); light(androidx.compose.ui.geometry.Offset(size.width * 0.55f, -far * 0.35f), third, s * 0.7f)
+    }
+}

@@ -85,7 +85,7 @@ fun KeypadScreen(m: AppModel, start: String, asked: Long = 0, names: Boolean = t
     }
 }
 
-private val phones = Phones()
+private val phones get() = Phones() // home can change
 private fun phonesSame(a: String, b: String) = phones.same(a, b)
 
 /** Recent calls, with names from the book. */

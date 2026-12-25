@@ -60,6 +60,7 @@ import kotlin.math.sin
 /** The top-level screens share Material's navigation bar and an add button. */
 @Composable
 fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) = Scaffold(
+    modifier = if (here is Screen.People || here == Screen.Calls) Modifier else Modifier.glow(), containerColor = if (here is Screen.People || here == Screen.Calls) LocalPalette.current.ground else Color.Transparent,
     topBar = top,
     bottomBar = {
         NavigationBar(containerColor = LocalPalette.current.ground) {
@@ -67,7 +68,7 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
             NavigationBarItem(here is Screen.People, { m.tab(Screen.People()) }, { Icon(Glyph.CROWD.icon, null) }, label = { Text("People") })
             if (m.phoneApp) NavigationBarItem(here == Screen.Calls, { m.tab(Screen.Calls) }, { Icon(Glyph.CALL.icon, null) }, label = { Text("Calls") })
             NavigationBarItem(here == Screen.Organise, { m.tab(Screen.Organise) }, {
-                BadgedBox({ if (m.duplicates.isNotEmpty()) Badge { Text("${m.duplicates.size}") } }) { Icon(Glyph.LIST.icon, null) }
+                BadgedBox({ val n = m.duplicates.size + m.untidy.size; if (n > 0) Badge { Text("$n") } }) { Icon(Glyph.LIST.icon, null) }
             }, label = { Text("Organise") })
         }
     },
@@ -113,13 +114,14 @@ fun HomeScreen(m: AppModel) {
 @Composable
 private fun Groups(m: AppModel, onNew: () -> Unit) {
     val c = LocalPalette.current
-    Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 32.dp, top = 20.dp, bottom = 8.dp))
+    Text("Groups", style = Type.strong, color = c.primary, modifier = Modifier.padding(start = 32.dp, top = 20.dp, bottom = 8.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         m.groups.forEach { g ->
             val inside = remember(m.people, g) { m.people.filter { g in it.groups } }
-            Surface({ m.tab(Screen.People(group = g)) }, Modifier.width(148.dp), shape = RoundedCornerShape(24.dp), color = c.scheme.surfaceContainer) {
-                Column(Modifier.padding(16.dp)) {
-                    Row(Modifier.height(36.dp), horizontalArrangement = Arrangement.spacedBy((-10).dp)) { inside.take(4).forEach { p -> Box(Modifier.size(36.dp).clip(CircleShape).background(c.scheme.surfaceContainer), contentAlignment = Alignment.Center) { Face(p, 32.dp, m.teluguLetters) } } }
+            val tint = c.wash(c.hue(g))
+            Surface({ m.tab(Screen.People(group = g)) }, Modifier.width(148.dp), shape = RoundedCornerShape(24.dp), color = tint.fill) {
+                Column(Modifier.background(Brush.linearGradient(listOf(c.hue(g).copy(alpha = if (c.dark) 0.22f else 0.16f), Color.Transparent))).padding(16.dp)) {
+                    Row(Modifier.height(36.dp), horizontalArrangement = Arrangement.spacedBy((-10).dp)) { inside.take(4).forEach { p -> Box(Modifier.size(36.dp).clip(CircleShape).background(tint.fill), contentAlignment = Alignment.Center) { Face(p, 32.dp, m.teluguLetters) } } }
                     Text(g, style = Type.strong, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
                     Text(if (inside.size == 1) "1 person" else "${inside.size} people", style = Type.small, color = c.soft)
                 }
@@ -281,12 +283,13 @@ private fun Today(m: AppModel) {
         m.insights.forEach { i -> val aside = { m.putAside(i) }; when (i) {
             is Insight.Due -> add(Row(i.what.what, "Done", i.contact, name(i.contact) + when (i.late) { 0 -> ", today"; 1 -> ", since yesterday"; else -> ", ${i.late} days ago" }) { m.done(i.contact, i.what) })
             is Insight.Missed -> add(Row(i.contact?.let(::name) ?: i.number, "Call back", i.contact, (if (i.times == 1) "Missed call" else "${i.times} missed calls") + ", " + whenCalled(i.at), aside) { com.adabala.parichayalu.calls.Line.call(ctx, i.number) })
-            is Insight.Quiet -> add(Row("You haven't spoken to ${name(i.contact)} for ${i.days} days", "Call", i.contact, if (i.usually <= 1) "You usually talk every day" else "You usually talk every ${i.usually} days", aside) { i.contact.phones.firstOrNull()?.let { com.adabala.parichayalu.calls.Line.call(ctx, it.value) } })
+            is Insight.Quiet -> add(Row("You haven't spoken to ${name(i.contact)} for ${i.days} days", "Call", i.contact, if (i.usually <= 1) "You usually talk every day" else "You usually talk every ${i.usually} days", aside) { m.call(ctx, i.contact) })
             is Insight.Unsaved -> add(Row(i.number, "Save", null, "${i.times} calls this month, not in your book", aside) { m.go(Screen.Edit(Contact(phones = listOf(com.adabala.parichayalu.core.Entry(i.number, "mobile"))), isNew = true)) })
         } }
         m.upcoming.take(4).forEach { u -> add(Row(describe(u), "Open", u.contact) { m.go(Screen.Person(u.contact.id)) }) }
         m.lapsed.take(2).forEach { p -> add(Row("${p.label} was temporary", "Decide", p) { m.go(Screen.Person(p.id)) }) }
         if (m.duplicates.isNotEmpty()) add(Row(if (m.duplicates.size == 1) "One pair may be the same person" else "${m.duplicates.size} pairs may be the same person", "Compare", null) { m.go(Screen.Same) })
+        if (m.untidy.size > m.tidySeen) add(Row(if (m.untidy.size == 1) "One thing to tidy in your contacts" else "${m.untidy.size} things to tidy in your contacts", "Tidy up", null, aside = m::sawTidy) { m.go(Screen.Tidy) })
         if (m.arrivals.isNotEmpty()) add(0, Row(if (m.arrivals.size == 1) "Someone new on your phone" else "${m.arrivals.size} new people on your phone", "Look", null) { m.go(Screen.Arrivals) })
         if (m.autoFailing) add(0, Row("Your last automatic backup didn't work", "Fix", null) { m.tab(Screen.Organise) })
         if (m.lastBackup == null && !m.autoOn) add(Row("Your book has no backup yet", "Back up", null) { m.tab(Screen.Organise) })

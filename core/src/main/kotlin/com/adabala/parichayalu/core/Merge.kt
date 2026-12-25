@@ -111,6 +111,37 @@ class Merger(private val phones: Phones = Phones()) {
         return MergePreview(m.tidy(), others.map { it.id }, conflicts)
     }
 
+    /** Everything the person can decide when joining [people]. One value is right for a [single]; the rest can all stay. */
+    data class Choice(val field: String, val options: List<String>)
+    data class Choices(val names: List<Contact>, val photos: List<Contact>, val singles: List<Choice>, val many: List<Choice>)
+    /** What they decided. A field that is missing keeps the usual rule. */
+    data class Picks(val name: String? = null, val photo: String? = null, val single: Map<String, String> = emptyMap(), val dropped: Map<String, Set<String>> = emptyMap(), val otherNames: Boolean = true)
+
+    fun choices(people: List<Contact>): Choices {
+        val all = preview(people.first(), people.drop(1)).result
+        fun single(field: String, read: (Contact) -> String) = Choice(field, people.map(read).filter { it.isNotEmpty() }.distinctBy { it.lowercase() })
+        fun places(c: Contact) = c.addresses.map(::line)
+        return Choices(people.filter { it.label.isNotBlank() }.distinctBy { it.label }, people.filter { it.photo != null }.distinctBy { it.photo },
+            listOf(single("Company") { it.company }, single("Work") { it.jobTitle }, single("Birthday") { c -> c.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty() }).filter { it.options.size > 1 },
+            listOf(Choice("Numbers", all.phones.map { it.value }), Choice("Emails", all.emails.map { it.value }), Choice("Addresses", places(all)), Choice("Groups", all.groups), Choice("Notes", people.flatMap { it.notes }.distinct())).filter { it.options.isNotEmpty() })
+    }
+    private fun line(a: Address) = listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ")
+
+    /** One person made from [people] the way [p] says. [people] starts with the one whose place in the book is kept. */
+    fun combine(people: List<Contact>, p: Picks): Contact {
+        val all = preview(people.first(), people.drop(1)).result
+        fun off(field: String, v: String) = v in p.dropped[field].orEmpty()
+        fun one(field: String, read: (Contact) -> String) = p.single[field] ?: people.map(read).firstOrNull { it.isNotEmpty() }.orEmpty()
+        val named = people.firstOrNull { it.id == p.name } ?: people.firstOrNull { it.name.full.isNotEmpty() || it.displayName.isNotEmpty() } ?: people.first()
+        val nicknames = people.flatMap { it.nicknames } + if (p.otherNames) people.map { it.name.full.ifEmpty { it.displayName } } else emptyList()
+        val born = one("Birthday") { c -> c.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty() }
+        return all.copy(name = named.name, displayName = named.displayName, nicknames = nicknames.filter { it.isNotEmpty() && !it.equals(named.label, true) && !it.equals(named.name.full, true) }.distinctBy { it.lowercase() },
+            photo = people.firstOrNull { it.id == p.photo }?.photo ?: all.photo, company = one("Company") { it.company }, jobTitle = one("Work") { it.jobTitle },
+            dates = (if (born.isEmpty()) emptyList() else listOf(Entry(born, "birthday"))) + people.flatMap { it.dates }.filter { it.label != "birthday" }.distinct(),
+            phones = all.phones.filter { !off("Numbers", it.value) }, emails = all.emails.filter { !off("Emails", it.value) }, addresses = all.addresses.filter { !off("Addresses", line(it)) },
+            groups = all.groups.filter { !off("Groups", it) }, notes = people.flatMap { it.notes }.distinct().filter { !off("Notes", it) }).tidy()
+    }
+
     private fun union(a: List<Entry>, b: List<Entry>, key: (String) -> String): List<Entry> {
         val out = LinkedHashMap<String, Entry>()
         for (e in a + b.map { it.copy(primary = it.primary && a.none { x -> x.primary }) }) {

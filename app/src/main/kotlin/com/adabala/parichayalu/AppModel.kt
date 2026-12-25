@@ -14,7 +14,21 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.adabala.parichayalu.calls.Ways
 import com.adabala.parichayalu.core.Backup
+import com.adabala.parichayalu.core.Countries
+import com.adabala.parichayalu.core.Country
+import com.adabala.parichayalu.core.Edit
+import com.adabala.parichayalu.core.Finding
+import com.adabala.parichayalu.core.Lessons
+import com.adabala.parichayalu.core.Talks
+import com.adabala.parichayalu.core.Tidy
+import com.adabala.parichayalu.core.Trait
+import com.adabala.parichayalu.core.Way
+import com.adabala.parichayalu.core.Wish
+import com.adabala.parichayalu.core.Wishes
+import com.adabala.parichayalu.core.has
+import com.adabala.parichayalu.core.main
 import com.adabala.parichayalu.core.By
 import com.adabala.parichayalu.core.FollowUp
 import com.adabala.parichayalu.core.Insight
@@ -86,6 +100,9 @@ sealed interface Screen {
     data object Arrivals : Screen
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
+    /** Changes to many people, each one shown before it happens. */
+    data class Preview(val title: String, val edits: List<com.adabala.parichayalu.core.Edit>) : Screen
+    data object Tidy : Screen
     data class Review(val plan: com.adabala.parichayalu.core.SheetPlan) : Screen
     data object Fonts : Screen
     data object Calls : Screen
@@ -129,7 +146,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val sync = PhoneSync(app)
     private var vault: Vault? = null
     private var book: ContactBook? = null
-    private val phones = Phones()
+    private var phones = Phones()
 
     val stack = mutableStateListOf<Screen>(Screen.Home)
     var ready by mutableStateOf(false); private set
@@ -177,7 +194,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun startNewBook() = viewModelScope.launch { withContext(io) { Vault.setAside(context) }; open() }
 
     // ---------- moving around ----------
-    fun go(s: Screen) { stack += s }
+    fun go(s: Screen) { if (s is Screen.People) browse = Browse(if (s.group == com.adabala.parichayalu.ui.EVERYONE) null else s.group ?: family.takeIf { f -> !s.focus && people.any { f in it.groups } }, s.focus); stack += s }
+    /** What People is showing. */
+    var browse by mutableStateOf(Browse(null)); private set
+    /** Opens People on a particular few. */
+    fun look(title: String, ids: Set<String>) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse = Browse(null, only = title to ids) }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     /** Top-level screens sit directly on Home, so Back always leads there. */
     fun tab(s: Screen) { home(); if (s != Screen.Home) go(s) }
@@ -191,6 +212,66 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** "Ravi plumber KPHB 98480 00077" as a person. Nothing is saved. */
     fun read(line: String): Contact = reader.read(line).let { d -> Contact(name = Name(given = d.given, family = d.family), phones = d.phones.map { Entry(it, "mobile") }, emails = listOf(d.email).filter { it.isNotEmpty() }.map { Entry(it) },
         jobTitle = d.work, company = d.company, addresses = if (d.area.isEmpty()) emptyList() else listOf(com.adabala.parichayalu.core.Address(extended = d.area)), groups = d.groups, notes = listOf(d.note).filter { it.isNotEmpty() }) }
+
+    // ---------- keeping a large book tidy ----------
+    /** What could be put right, most useful first. */
+    var untidy by mutableStateOf<List<Finding>>(emptyList()); private set
+    /** Things the person said are fine as they are. */
+    private var fine: Set<String>
+        get() = prefs.getStringSet("fine", null).orEmpty()
+        set(v) { prefs.edit().putStringSet("fine", v).apply() }
+    fun fine(f: Finding) { fine = fine + f.key.substringBeforeLast(' ', f.key); untidy = untidy - f }
+    var tidySeen by mutableStateOf(prefs.getInt("tidySeen", 0)); private set
+    /** Home mentions tidying only when there is more to do than last time. */
+    fun sawTidy() { tidySeen = untidy.size; prefs.edit().putInt("tidySeen", tidySeen).apply() }
+
+    var talks by mutableStateOf(Talks(emptyList(), emptyList(), phones)); private set
+    private var wishes: Wishes? = null
+    private suspend fun listen() {
+        val list = people; val log = calls.orEmpty(); val s = search
+        talks = withContext(Dispatchers.Default) { Talks(list, log, phones) }; wishes = Wishes(s, log, phones, System.currentTimeMillis(), java.time.ZoneId.systemDefault())
+    }
+    /** A plain request such as "not called in 6 months", or null when the words are just a search. */
+    fun wish(text: String): Wish? = wishes?.read(text)
+    fun fits(c: Contact, traits: Set<Trait>) = traits.all { c.has(it, phones, talks) }
+
+    /** Makes a change to many people at once. One undo takes it all back. */
+    fun change(edits: List<Edit>, done: String) { if (edits.isNotEmpty()) saveAll(edits.map { it.after }, done) }
+    fun coded(list: List<Contact>): List<Edit> = list.mapNotNull { c -> com.adabala.parichayalu.core.edit(c, c.copy(phones = c.phones.map { e -> com.adabala.parichayalu.core.withCode(e.value, phones)?.let { e.copy(value = it) } ?: e })) }
+
+    /** Saves an edit, then offers the same change for everyone else it fits. */
+    fun saveEdit(before: Contact, now: Contact, then: () -> Unit) {
+        val others = people
+        save(now) { then() }
+        viewModelScope.launch {
+            val l = withContext(Dispatchers.Default) { runCatching { Lessons.learn(before, now, others, phones) }.getOrNull() } ?: return@launch
+            notice = Notice(l.title, "Fix too") { go(Screen.Preview(l.title, l.edits)) }
+        }
+    }
+
+    // ---------- where people are, and how they like to be called ----------
+    var home by mutableStateOf(Countries.home); private set
+    fun liveIn(c: Country) { Countries.home = c; home = c; phones = Phones(); prefs.edit().putString("country", c.iso).apply(); work(null) { withContext(io) { vault?.let { book = ContactBook(it) } } }; settle() }
+    /** How to call people whose number is from another country, unless they have a way of their own. */
+    var whenAbroad by mutableStateOf(Way.entries.firstOrNull { it.name == prefs.getString("abroad", null) } ?: Way.WHATSAPP); private set
+    fun callAbroad(w: Way) { whenAbroad = w; prefs.edit().putString("abroad", w.name).apply() }
+    fun abroad(c: Contact): Country? = com.adabala.parichayalu.core.abroad(c, phones)
+    fun hasApp(w: Way) = Ways.installed(context, w)
+    /** An app that isn't on this phone can't be anyone's way. */
+    fun wayFor(c: Contact): Way = com.adabala.parichayalu.core.wayFor(c, whenAbroad, phones).takeIf(::hasApp) ?: Way.PHONE
+
+    /** Calls someone their own way. */
+    fun call(from: Context, c: Contact, way: Way = wayFor(c), number: String? = c.main) {
+        if (number == null) return
+        if (way == Way.PHONE) { if (!Line.call(from, number)) notice = Notice("This device can't make calls"); return }
+        work(null) {
+            val full = phones.normalize(number)
+            val i = withContext(Dispatchers.IO) { runCatching { Ways.direct(context, way, full) }.onFailure { Trail.fault("looking for ${way.title}", it) }.getOrNull() }
+            if (i != null && Ways.start(from, i)) return@work
+            if (full.startsWith("+") && Ways.chat(context, way, full).any { Ways.start(from, it) }) notice = Notice(if (sharing) "${way.title.substringBefore(' ')} doesn't have ${c.label} yet, so their chat opened. Tap the call button there." else "To start the call at once, let ${way.title.substringBefore(' ')} see this person.", if (sharing) null else "Settings") { go(Screen.Settings) }
+            else notice = Notice("${way.title} can't call this number")
+        }
+    }
 
     // ---------- running work ----------
     private val running = ArrayList<String>()
@@ -242,13 +323,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val list = people; val b = book ?: return@launch
             val index = withContext(Dispatchers.Default) { Search(list, search) }
             val calling = withContext(Dispatchers.Default) { list.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.filter { it.first.isNotEmpty() }.toMap() }
-            search = index; numbers = calling
+            search = index; numbers = calling; listen()
             reader = withContext(Dispatchers.Default) { com.adabala.parichayalu.core.OneLine(list) }; think()
             withContext(Dispatchers.Default) { com.adabala.parichayalu.data.Reminder.plan(context, list) }
             val today = LocalDate.now()
             val soon = withContext(Dispatchers.Default) { Calendar.upcoming(list, today) to Calendar.lapsed(list, today) }
-            val pairs = withContext(Dispatchers.Default) { Merger().findDuplicates(list).filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
+            val pairs = withContext(Dispatchers.Default) { Merger(phones).findDuplicates(list).filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
             upcoming = soon.first; lapsed = soon.second; duplicates = pairs
+            untidy = withContext(Dispatchers.Default) { Tidy.find(list, phones) }.filter { it.key.substringBeforeLast(' ', it.key) !in fine }
             if (settled) kotlinx.coroutines.delay(600)
             settled = true
             try { auto.changed(withContext(io) { vault!!.lastChangeId() }); if (sharing) share() }
@@ -336,7 +418,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         insights = withContext(Dispatchers.Default) { Insights.find(list, home, log, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), phones, limit = 40).filter { it.key !in aside }.take(4) }
     }
     fun putAside(i: Insight) { insights = insights - i; prefs.edit().putStringSet("aside", (prefs.getStringSet("aside", null).orEmpty().toList().takeLast(200) + i.key).toSet()).apply() }
-    private fun glance() = work(null) { if (phoneApp && allowed(Manifest.permission.READ_CALL_LOG)) { calls = withContext(Dispatchers.IO) { log.read() }; if (ready) think() } }
+    private fun glance() = work(null) { if (phoneApp && allowed(Manifest.permission.READ_CALL_LOG)) { calls = withContext(Dispatchers.IO) { log.read() }; if (ready) { think(); listen() } } }
 
     var mornings by mutableStateOf(prefs.getBoolean("mornings", true)); private set
     fun remindInMornings(on: Boolean) { mornings = on; prefs.edit().putBoolean("mornings", on).apply(); com.adabala.parichayalu.data.Reminder.plan(context, people) }
@@ -411,14 +493,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun unrelate(c: Contact, index: Int) = save(c.copy(relations = c.relations.filterIndexed { i, _ -> i != index }), "Link removed")
 
-    fun conflicts(d: Duplicate) = book!!.previewMerge(d.ids.first(), d.ids.drop(1))
+    /** Joins the doubles that share a number or email and a name. */
+    val certain get() = duplicates.filter { it.match == com.adabala.parichayalu.core.Match.LIKELY && it.ids.size <= 4 }
+    fun mergeCertain() = work("Joining") {
+        val sets = certain.map { d -> val main = fullest(d.ids); listOf(main) + (d.ids - main) }
+        val id = withContext(io) { book!!.mergeAll(sets) }
+        sets.forEach { s -> moved(s[0], s) }
+        refresh(); undoable("${sets.size} doubles joined", id)
+    }
+    private fun fullest(ids: List<String>) = ids.maxBy { id -> person(id)?.let { it.label.length + it.phones.size * 5 + it.emails.size * 5 + (if (it.photo != null) 20 else 0) } ?: 0 }
+    /** Ringtones and places on Home follow the one who stays. */
+    private fun moved(main: String, ids: List<String>) {
+        keepTones(tones.joined(main, ids - main))
+        seats?.takeIf { s -> s.any { it in ids } }?.let { s -> keepSeats(s.map { if (it in ids) main else it }) }
+    }
+    /** The one whose details lead, first. */
+    fun toMerge(d: Duplicate): List<Contact> = fullest(d.ids).let { main -> (listOf(main) + (d.ids - main)).mapNotNull(::person) }
+    fun choices(list: List<Contact>) = Merger(phones).choices(list)
 
-    fun merge(d: Duplicate) = work(null) {
+    fun merge(d: Duplicate, picks: Merger.Picks) = work(null) {
         // the fuller record leads, so its name and details stay on top
-        val main = d.ids.maxBy { id -> person(id)?.let { it.label.length + it.phones.size * 5 + it.emails.size * 5 + (if (it.photo != null) 20 else 0) } ?: 0 }
-        val id = withContext(io) { book!!.merge(main, d.ids - main) }
-        keepTones(tones.joined(main, d.ids - main))
-        seats?.takeIf { s -> s.any { it in d.ids } }?.let { s -> keepSeats(s.map { if (it in d.ids) main else it }) }
+        val main = fullest(d.ids)
+        val id = withContext(io) { book!!.merge(main, d.ids - main, picks) }
+        moved(main, d.ids)
         refresh(); undoable("Now one ${person(main)?.label}", id)
     }
 
@@ -432,6 +529,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val r = withContext(io) { book!!.undo(change) }
         refresh(); if (history != null) loadHistory()
         notice = Notice(if (r is UndoResult.Done) "Undone" else "Someone in this change was edited later. Undo the later change first.")
+    }
+
+    /** Marks this moment in the history. */
+    fun mark(name: String) = work(null) { withContext(io) { book!!.mark(name) }; loadHistory(); notice = Notice("Marked. You can come back here from History.") }
+    /** Who would change, and who would go, by going back to before [change]. */
+    suspend fun before(change: Long) = withContext(io) { book!!.before(change) }
+    fun goBack(change: Long) = work("Going back") {
+        val id = withContext(io) { book!!.goBack(change) }
+        refresh(); loadHistory(); undoable(if (id == null) "Your book is already as it was then" else "Your book is as it was then", id)
     }
 
     fun loadHistory() = viewModelScope.launch { history = withContext(io) { book!!.history() } }

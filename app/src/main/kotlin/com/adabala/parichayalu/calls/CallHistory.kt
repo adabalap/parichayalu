@@ -11,7 +11,7 @@ import com.adabala.parichayalu.core.CallKind
 class CallHistory(private val context: Context) {
     private val resolver = context.contentResolver
 
-    fun read(limit: Int = 500): List<CallEntry> {
+    fun read(limit: Int = 3000): List<CallEntry> {
         val out = ArrayList<CallEntry>()
         resolver.query(Calls.CONTENT_URI.buildUpon().appendQueryParameter(Calls.LIMIT_PARAM_KEY, "$limit").build(), arrayOf(Calls._ID, Calls.NUMBER, Calls.DATE, Calls.TYPE, Calls.DURATION), null, null, Calls.DEFAULT_SORT_ORDER)?.use {
             while (it.moveToNext()) out += CallEntry(it.getLong(0), it.getString(1).orEmpty(), it.getLong(2), when (it.getInt(3)) {

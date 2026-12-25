@@ -45,7 +45,7 @@ class Keypad(people: List<Contact>) {
     fun find(typed: String, limit: Int = 20): List<Match> {
         val q = only(typed)
         if (q.length < 2 || typed.any { it == '*' || it == '#' }) return emptyList()
-        val local = if (typed.startsWith("+91")) q.drop(2) else q.trimStart('0').ifEmpty { q } // 098480… and +91 98480… both find 98480…
+        val local = if (typed.startsWith("+" + Countries.home.code)) q.drop(Countries.home.code.length) else q.trimStart('0').ifEmpty { q } // 098480… and +91 98480… both find 98480…
         val byName = if (typed.startsWith("+")) emptyList() else rows.filter { r -> r.names.any { it.startsWith(q) } }.map { r -> Match(r.contact, r.numbers.first().first) }
         val byNumber = if (local.isEmpty()) emptyList() else rows.flatMap { r -> r.numbers.filter { local in it.second }.map { n -> (n.second.indexOf(local)) to Match(r.contact, n.first) } }.sortedBy { it.first }.map { it.second }
         return (byName + byNumber).distinctBy { it.contact.id to it.number }.take(limit)

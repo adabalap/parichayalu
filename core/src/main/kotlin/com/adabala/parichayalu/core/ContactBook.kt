@@ -87,8 +87,37 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
     fun previewMerge(mainId: String, otherIds: List<String>) =
         merger.preview(requireNotNull(store.get(mainId)), otherIds.filter { it != mainId }.distinct().map { requireNotNull(store.get(it)) })
 
-    fun merge(mainId: String, otherIds: List<String>): Long? {
-        val p = previewMerge(mainId, otherIds)
+    fun merge(mainId: String, otherIds: List<String>): Long? = merge(previewMerge(mainId, otherIds), mainId)
+
+    /** Joins people the way the person chose. */
+    fun merge(mainId: String, otherIds: List<String>, picks: Merger.Picks): Long? {
+        val others = otherIds.filter { it != mainId }.distinct()
+        return merge(MergePreview(merger.combine((listOf(mainId) + others).map { requireNotNull(store.get(it)) }, picks), others, emptyList()), mainId)
+    }
+
+    /** Joins several sets of people as one step. The first id of each set stays. */
+    fun mergeAll(sets: List<List<String>>): Long? {
+        val into = HashMap<String, String>(); val out = LinkedHashMap<String, Contact>()
+        sets.forEach { ids -> if (ids.none { it in into || it in out }) { val p = previewMerge(ids.first(), ids.drop(1)); out[ids.first()] = p.result; p.mergedIds.forEach { into[it] = ids.first() } } }
+        if (into.isEmpty()) return null
+        fun Contact.repoint() = if (relations.none { it.targetId in into }) this else copy(relations = relations.map { r -> into[r.targetId]?.let { r.copy(targetId = it) } ?: r }.filter { it.targetId != id }.distinctBy { it.targetId ?: it.name to it.type })
+        val rest = store.all().filter { it.id !in into && it.id !in out }.mapNotNull { c -> c.repoint().takeIf { it != c } }
+        return commit("Merged", out.values.map { it.repoint() } + rest, into.keys.toList())
+    }
+
+    /** What going back to just before [changeId] would do: who changes, and who goes. */
+    fun before(changeId: Long): Pair<List<Contact>, List<String>> {
+        val was = LinkedHashMap<String, Contact?>()
+        store.changes().filter { it.id >= changeId }.sortedByDescending { it.id }.forEach { c -> (c.before.keys + c.after.keys).forEach { was[it] = c.before[it] } }
+        return was.values.filterNotNull().filter { store.get(it.id) != it } to was.filter { (id, c) -> c == null && store.get(id) != null }.keys.toList()
+    }
+    /** Takes the book back to just before [changeId]. This is a change like any other, so it can be undone too. */
+    fun goBack(changeId: Long): Long? = before(changeId).let { (save, delete) -> commit("Went back", save, delete) }
+
+    /** Marks this moment, so it's easy to find again. */
+    fun mark(name: String): Long { val c = Change(store.lastChangeId() + 1, now(), MARK + name, emptyMap(), emptyMap()); store.apply(emptyList(), emptyList(), c); return c.id }
+
+    private fun merge(p: MergePreview, mainId: String): Long? {
         if (p.mergedIds.isEmpty()) return null
         // people related to a merged contact now point at the one that stays
         val repointed = store.all().filter { it.id != mainId && it.id !in p.mergedIds && it.relations.any { r -> r.targetId in p.mergedIds } }
@@ -112,8 +141,9 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
         return UndoResult.Done
     }
 
-    private companion object {
-        val INVERSE = mapOf("parent" to "child", "father" to "child", "mother" to "child", "child" to "parent",
+    companion object {
+        const val MARK = "Point: "
+        private val INVERSE = mapOf("parent" to "child", "father" to "child", "mother" to "child", "child" to "parent",
             "manager" to "team member", "team member" to "manager", "assistant" to "manager", "referred by" to "referred")
     }
 }

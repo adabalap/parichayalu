@@ -119,7 +119,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     BackHandler { leave() }
 
     Scaffold(topBar = {
-        TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ m.save(now) { m.back(); if (isNew) m.go(Screen.Person(now.id)) } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
+        TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ if (isNew) m.save(now) { m.back(); m.go(Screen.Person(now.id)) } else m.saveEdit(start, now) { m.back() } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
     }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val choose = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }

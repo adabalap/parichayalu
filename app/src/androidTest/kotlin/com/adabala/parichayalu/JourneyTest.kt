@@ -86,7 +86,7 @@ class JourneyTest {
     }
 
     @Test fun firstDay() {
-        ui { m.layOut(0) } // the flower first; tiles are tried further down
+        ui { m.liveIn(Countries.all[0]); m.layOut(0) } // the emulator's SIM is American, and the people here are not. The flower first; tiles are tried further down
         // 1. Nothing is read from the phone before the person chooses
         sees("Your book is empty"); assertFalse(m.allowed(android.Manifest.permission.READ_CONTACTS)); shot("01-first-open"); Thread.sleep(4000); shot("01b-first-open")
 
@@ -126,7 +126,7 @@ class JourneyTest {
         rule.onNode(hasSetTextAction()).performTextReplacement("plumber kompally"); sees("Yadagiri"); shot("08-search")
         rule.onNode(hasSetTextAction()).performTextReplacement(""); rule.onNodeWithText("Yadagiri").performTouchInput { longClick() }; tap("Dr. Prasad"); sees("2 selected"); shot("08b-select")
         rule.onNodeWithContentDescription("Add to a group").performClick(); rule.onNodeWithText("New group").performTextInput("Useful"); tap("Add"); until("a group of two") { m.groups == listOf("Useful") && m.people.count { "Useful" in it.groups } == 2 }
-        ui { m.notice = null }; tap("Useful"); sees("2 people"); shot("08c-group"); tap("Everyone")
+        ui { m.notice = null }; tap("Everyone"); sees("New group"); shot("08d-groups"); tap("Useful"); sees("2 people"); shot("08c-group"); tap("Useful"); tap("Everyone")
 
         // 5b. The side menu, a group from start to finish, and the flower
         ui { m.home() }; rule.onNodeWithContentDescription("Menu").performClick(); sees("My contacts and phone app"); shot("40-menu"); rule.onAllNodesWithText("New group").onLast().performClick(); sees("Group name"); shot("40b-new-group"); tap("High school")
@@ -177,7 +177,7 @@ class JourneyTest {
         ui { val k = m.people.first { it.label == "Kiran" }; m.save(k.withFollowUps(listOf(FollowUp(LocalDate.now().toString(), "Pay for the fan")))) }; until("due today") { m.insights.any { it is Insight.Due } }; com.adabala.parichayalu.data.Reminder.ring(app); ui { m.home() }; sees("Pay for the fan"); shot("63-insights")
         assertTrue("the morning note shows", app.getSystemService(android.app.NotificationManager::class.java).run { !areNotificationsEnabled() || activeNotifications.any { it.id == 2 } })
         ui { m.saveAll(listOf("Ravi" to "Plumber" to "KPHB", "Yadagiri" to "Plumber" to "Kompally", "Kiran" to "Electrician" to "Miyapur").map { (a, area) -> val p = m.people.first { it.label.startsWith(a.first) }; p.copy(jobTitle = a.second, addresses = listOf(Address(extended = area)), groups = p.groups + "Helpers") }, "x"); m.notice = null }
-        ui { m.tab(Screen.People(group = "Helpers")) }; sees("Plumber 2"); shot("64-helpers"); tap("Plumber 2"); sees("Kompally 1"); shot("65-plumbers"); ui { m.home() }; ui { m.delete(m.people.filter { p -> earlier.none { it.id == p.id } }.map { it.id }, "x"); m.saveAll(earlier, "x"); }
+        ui { m.tab(Screen.People(group = "Helpers")) }; sees("Electrician"); shot("64-helpers"); tap("Work"); shot("64b-work"); rule.onAllNodesWithText("Plumber").onLast().performClick(); sees("Kompally"); shot("65-plumbers"); ui { m.home() }; ui { m.delete(m.people.filter { p -> earlier.none { it.id == p.id } }.map { it.id }, "x"); m.saveAll(earlier, "x"); }
         until("as before") { m.people.size == earlier.size && "Helpers" !in m.groups }; ui { m.notice = null }
 
         // 6. Join a double, then undo it
@@ -185,6 +185,34 @@ class JourneyTest {
         sees("Is this the same person?"); shot("10-compare"); tap("Join them"); until("one fewer") { m.people.size == 7 }
         val one = m.people.single { it.label.startsWith("Suresh") }; assertEquals(1, one.phones.size); assertEquals("Acme", one.company)
         tap("Undo"); until("both back") { m.people.size == 8 }
+
+        // 6b. A messy pile, put right a screen at a time
+        ui { m.notice = null; m.mark("Before tidying") }; until("the mark") { m.history?.firstOrNull()?.action == "Point: Before tidying" }; val calm = m.people.toList()
+        ui { m.saveAll((1..4).map { Contact(id = "x$it", name = Name(given = listOf("Kiran", "Latha", "Vamsi", "Sneha")[it - 1], family = "Infotech"), phones = listOf(Entry("984801110$it", "mobile"))) } + Contact(id = "loud", name = Name(given = "BHASKAR", family = "RAO"), phones = listOf(Entry("+91 98480 22200", "mobile"))) +
+            Contact(id = "us", name = Name(given = "Priya", family = "Menon"), phones = listOf(Entry("+1 415 555 0132", "mobile")), notes = listOf("Cousin in San Jose")) + Contact(id = "none", name = Name(given = "Old entry")), "x"); m.notice = null }
+        until("the findings") { m.untidy.any { it.word == "Infotech" } && m.untidy.any { it.key == "capitals" } }; ui { m.home() }; sees("to tidy in your contacts"); ui { m.go(Screen.Tidy) }; sees("\"Infotech\" is in 4 names"); shot("90-tidy")
+        rule.onAllNodesWithText("Choose")[0].performClick(); sees("What is \"Infotech\"?"); shot("91-word"); tap("Their company"); sees("Check the changes"); tap("Sneha Infotech"); sees("Change 3"); shot("92-preview"); tap("Change 3")
+        until("three moved") { m.people.count { it.company == "Infotech" && it.name.family.isEmpty() } == 3 }; tap("Undo"); until("moved back") { m.people.none { it.company == "Infotech" } }
+        // the same thing, taught by one edit
+        ui { val k = m.person("x1")!!; m.saveEdit(k, k.copy(name = Name(given = "Kiran"), company = "Infotech")) { } }; sees("3 more names have \"Infotech\" in them"); shot("93-lesson"); tap("Fix too"); tap("Change 3"); until("all four") { m.people.count { it.company == "Infotech" } == 4 }; ui { m.notice = null }
+        // asked for in plain words
+        ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)) }; until("the ears") { m.wish("from other countries")?.people?.size == 1 }
+        rule.onNode(hasSetTextAction()).performTextInput("from other countries"); sees("1 person: other countries"); shot("94-wish"); rule.onNode(hasSetTextAction()).performTextReplacement("add everyone at infotech to colleagues"); tap("Add 4 people to Colleagues"); until("the group") { m.people.count { "Colleagues" in it.groups } == 4 }; ui { m.notice = null }
+        ui { m.go(Screen.Person("us")) }; sees("there now, US or Canada"); shot("95-abroad"); ui { m.save(m.person("us")!!.withCallBy(Way.SIGNAL)) }; assertEquals("no such app here, so an ordinary call", Way.PHONE, m.wayFor(m.person("us")!!))
+        // sort, filter, select everyone who is left, and change them together
+        ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)) }; rule.onNodeWithContentDescription("Sort and filter").performClick(); tap("Company"); tap("No number"); shot("96-filter"); tap("Done"); sees("1 person"); shot("97-filtered"); tap("Select all"); sees("1 selected"); tap("Change"); shot("98-change"); tap("Set their area"); rule.onNode(hasSetTextAction() and hasText("Area")).performTextInput("Miyapur"); tap("Next"); sees("Area: Miyapur"); tap("Change 1"); until("the area") { m.person("none")!!.area == "Miyapur" }
+        // several into one, choosing what stays
+        ui { m.home(); m.notice = null; m.go(Screen.Compare(Duplicate(listOf("x1", "x2"), Match.LIKELY, "You chose them"))) }; sees("Join into one"); shot("99-choose"); tap("Latha"); tap("98480 11101".replace(" ", "")); tap("Join them"); until("one") { m.person("x1")?.label == "Latha" || m.person("x2")?.label == "Latha" }
+        m.people.single { it.label == "Latha" }.let { assertEquals("9848011102", it.phones.single().value); assertEquals(listOf("Kiran"), it.nicknames) }
+        // and the whole book back to where it was
+        ui { m.home(); m.notice = null; m.go(Screen.History) }; sees("Before tidying"); shot("99b-history"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Before tidying")); val mark = m.history!!.first { it.action == "Point: Before tidying" }.id
+        ui { m.goBack(mark) }; until("as it was") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() && calm.all { m.person(it.id) == it } }; ui { m.dropGroup("Colleagues"); m.notice = null; m.home() }
+        // someone WhatsApp knows: the row it leaves is what starts the call
+        val known = app.contentResolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(
+            ContentProviderOperation.newInsert(RawContacts.CONTENT_URI).withValue(RawContacts.ACCOUNT_TYPE, null).withValue(RawContacts.ACCOUNT_NAME, null).build(),
+            ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, "+919848000777").withValue(Phone.TYPE, Phone.TYPE_MOBILE).build(),
+            ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, "vnd.android.cursor.item/vnd.com.whatsapp.voip.call").withValue(Data.DATA1, "919848000777@s.whatsapp.net").withValue(Data.DATA3, "Voice call +91 98480 00777").build()))
+        com.adabala.parichayalu.calls.Ways.direct(app, Way.WHATSAPP, "+919848000777")!!.let { assertEquals("com.whatsapp", it.`package`); assertEquals("vnd.android.cursor.item/vnd.com.whatsapp.voip.call", it.type) }; assertNull(com.adabala.parichayalu.calls.Ways.direct(app, Way.WHATSAPP, "+919848000001")); app.contentResolver.delete(known[0].uri!!, null, null)
 
         // 7. Caller ID: off, on, private, off again
         assertNull(callerId("+919848000006")); ui { m.home(); m.go(Screen.Settings) }; tap("Share names with other apps"); tap("Share")

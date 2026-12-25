@@ -1,7 +1,7 @@
 package com.adabala.parichayalu.core
 
-/** Compares and formats phone numbers. Defaults to India; no lookup tables, so it stays small. */
-class Phones(private val countryCode: String = "91", private val nationalLength: Int = 10) {
+/** Compares and formats phone numbers. A number without a country code belongs to [Countries.home]. */
+class Phones(private val countryCode: String = Countries.home.code, private val nationalLength: Int = Countries.home.length) {
 
     /** International form for matching (+919876543210). Short codes and unrecognised numbers keep their digits only. */
     fun normalize(raw: String): String {
