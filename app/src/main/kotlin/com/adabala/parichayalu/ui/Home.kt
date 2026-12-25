@@ -59,6 +59,7 @@ fun HomeScreen(m: AppModel) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Glyph.SEARCH.icon, null, tint = c.soft)
                 Text("Search పరిచయాలు", style = Type.body, color = c.soft, modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
+                m.person(m.me)?.let { me -> Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Show my card") { m.go(Screen.Qr(me.id)) }, contentAlignment = Alignment.Center) { Face(me, 34.dp, m.teluguLetters) } }
                 IconTap(Glyph.GEAR, "Settings", { m.go(Screen.Settings) }, tint = c.soft)
             }
         }
@@ -143,7 +144,9 @@ private fun Today(m: AppModel) {
         m.upcoming.take(4).forEach { u -> add(Row(describe(u), "Open", u.contact) { m.go(Screen.Person(u.contact.id)) }) }
         m.lapsed.take(2).forEach { p -> add(Row("${p.label} was temporary", "Decide", p) { m.go(Screen.Person(p.id)) }) }
         if (m.duplicates.isNotEmpty()) add(Row(if (m.duplicates.size == 1) "One pair may be the same person" else "${m.duplicates.size} pairs may be the same person", "Compare", null) { m.go(Screen.Same) })
-        if (m.lastBackup == null) add(Row("Your book has no backup yet", "Back up", null) { m.tab(Screen.Organise) })
+        if (m.arrivals.isNotEmpty()) add(0, Row(if (m.arrivals.size == 1) "Someone new on your phone" else "${m.arrivals.size} new people on your phone", "Look", null) { m.go(Screen.Arrivals) })
+        if (m.autoFailing) add(0, Row("Your last automatic backup didn't work", "Fix", null) { m.tab(Screen.Organise) })
+        if (m.lastBackup == null && !m.autoOn) add(Row("Your book has no backup yet", "Back up", null) { m.tab(Screen.Organise) })
     }
     if (rows.isNotEmpty()) Section("Worth a look") {
         rows.forEach { r ->

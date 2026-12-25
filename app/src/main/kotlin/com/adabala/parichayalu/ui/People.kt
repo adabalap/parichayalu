@@ -45,6 +45,12 @@ import com.adabala.parichayalu.*
 import com.adabala.parichayalu.R
 import com.adabala.parichayalu.core.*
 import java.time.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
 private const val CLOSE = "\u0000close"
@@ -80,7 +86,13 @@ fun PeopleScreen(m: AppModel, focus: Boolean) {
             }
         }
     }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+        val state = rememberLazyListState()
+        val letters = query.isBlank() && found.size > 25
+        // position of each letter's first person; the count line is item 0
+        val starts = remember(found, letters) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { found.forEachIndexed { i, p -> putIfAbsent(Telugu.section(p.label), i + 1) } } }
+        val scope = rememberCoroutineScope()
+        Box(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().padding(end = if (letters) 20.dp else 0.dp), state, contentPadding = PaddingValues(bottom = 88.dp)) {
             item { Text(if (query.isBlank()) (if (found.size == 1) "1 person" else "${found.size} people") else "${found.size} found", style = Type.label, color = c.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
             items(found, key = { it.id }) { p ->
                 val on = p.id in picked
@@ -97,9 +109,32 @@ fun PeopleScreen(m: AppModel, focus: Boolean) {
             }
             if (found.isEmpty()) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
         }
+        if (letters) LetterRail(starts.keys.toList(), Modifier.align(Alignment.TopEnd).padding(bottom = 88.dp)) { l -> scope.launch { state.scrollToItem(starts.getValue(l)) } }
+        }
     }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> m.saveAll(chosen.map { it.copy(groups = it.groups + g) }, "Added to $g"); picked = emptySet() }
     if (deleting) Ask("Delete ${if (chosen.size == 1) chosen[0].label else "${chosen.size} people"}?", "You can bring them back from History.", "Delete", { deleting = false; m.delete(chosen.map { it.id }, "${chosen.size} deleted"); picked = emptySet() }) { deleting = false }
+}
+
+/** Slide a finger along the letters to jump through a long list. */
+@Composable
+private fun LetterRail(letters: List<Char>, modifier: Modifier, onLetter: (Char) -> Unit) {
+    val c = LocalPalette.current
+    var height by remember { mutableIntStateOf(1) }
+    var at by remember { mutableStateOf<Char?>(null) }
+    fun pick(y: Float) { val l = letters[(y / height * letters.size).toInt().coerceIn(0, letters.lastIndex)]; if (l != at) { at = l; onLetter(l) } }
+    Row(modifier.fillMaxHeight()) {
+        at?.let { Box(Modifier.padding(top = 80.dp, end = 20.dp).size(64.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Text("$it", style = Type.title, color = c.scheme.onPrimary) } }
+        Column(Modifier.width(30.dp).fillMaxHeight().onSizeChanged { height = maxOf(1, it.height) }.pointerInput(letters) {
+            awaitEachGesture {
+                val down = awaitFirstDown(); pick(down.position.y); down.consume()
+                do { val e = awaitPointerEvent(); e.changes.forEach { pick(it.position.y); it.consume() } } while (e.changes.any { it.pressed })
+                at = null
+            }
+        }.clearAndSetSemantics { contentDescription = "Letters" }, horizontalAlignment = Alignment.CenterHorizontally) {
+            letters.forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Text("$it", style = MaterialTheme.typography.labelSmall, color = if (it == at) c.primary else c.soft) } }
+        }
+    }
 }
 
 @Composable
@@ -136,6 +171,16 @@ fun PersonScreen(m: AppModel, p: Contact) {
         TopBar("", m::back) {
             IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove from close people" else "Add to close people", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.primary else c.soft)
             IconTap(Glyph.SHARE, "Share contact card", { m.send(listOf(p), ctx) }); IconTap(Glyph.EDIT, "Edit", { m.go(Screen.Edit(p, false)) })
+            Box {
+                var open by remember { mutableStateOf(false) }
+                val tint = c.of(p.id)
+                IconTap(Glyph.MORE, "More", { open = true })
+                DropdownMenu(open, { open = false }) {
+                    DropdownMenuItem({ Text("Show QR code") }, { open = false; m.go(Screen.Qr(p.id)) })
+                    DropdownMenuItem({ Text("Add to home screen") }, { open = false; if (!com.adabala.parichayalu.data.HomeScreen.pin(ctx, p, tint.fill.toArgb(), tint.on.toArgb(), m.teluguLetters)) m.notice = Notice("This phone's home screen doesn't take shortcuts") })
+                    DropdownMenuItem({ Text(if (m.me == p.id) "This isn't me" else "This is me") }, { open = false; m.thisIsMe(if (m.me == p.id) null else p.id) })
+                }
+            }
         }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

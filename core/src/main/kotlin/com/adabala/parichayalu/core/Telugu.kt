@@ -36,6 +36,12 @@ object Telugu {
             .replace(Regex("([kgcjtdbs])h"), "$1").replace(Regex("(\\p{L})\\1+"), "$1")
     }
 
+    /** Puts names in both scripts into one A to Z order: లక్ష్మి sits between Kiran and Meera. */
+    fun sortKey(name: String): String = toEnglish(name).trim().lowercase()
+
+    /** The heading a name is listed under: A to Z, or # for numbers and other scripts. */
+    fun section(name: String): Char = Normalizer.normalize(sortKey(name), Normalizer.Form.NFD).firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' } ?: '#'
+
     // ---------- the letter shown in a person's circle ----------
 
     private val LATIN_CONSONANTS = listOf("ksh" to "క్ష", "chh" to "ఛ", "ch" to "చ", "sh" to "శ", "th" to "త", "dh" to "ధ", "bh" to "భ", "ph" to "ఫ",

@@ -22,6 +22,10 @@ class SearchTest {
             .forEach { (n, i) -> assertEquals(n, i, Telugu.initial(n)) }
         assertEquals("S", Telugu.initial("suresh", telugu = false))
     }
+    @Test fun oneAlphabetForBothScripts() {
+        assertEquals(listOf("98480", "అను", "Kiran", "లక్ష్మి", "Meera"), listOf("Meera", "లక్ష్మి", "98480", "Kiran", "అను").sortedBy(Telugu::sortKey))
+        assertEquals("#AKL", listOf("98480", "అను", "Kiran", "లక్ష్మి").map(Telugu::section).joinToString("")); assertEquals('E', Telugu.section("Élan")); assertEquals('#', Telugu.section("日本")); assertEquals('#', Telugu.section(""))
+    }
     @Test fun upcomingDates() {
         val today = LocalDate.of(2026, 12, 25)
         fun d(v: String) = Contact(name = Name(given = v), dates = listOf(Entry(v, "birthday")))

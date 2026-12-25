@@ -22,6 +22,12 @@ class BookTest {
         assertThrows(BackupException::class.java) { Backup.create(emptyList(), "short".toCharArray()) }
     }
 
+    @Test fun automaticBackupsOpenWithThePassphraseButDoNotHoldIt() {
+        val saved = Backup.keyFor(pass).toBytes(); assertEquals(48, saved.size)
+        val list = listOf(person("1", "Ravi", "1234567")); val a = Backup.create(list, Backup.Key(saved)); val b = Backup.create(list, Backup.Key(saved))
+        assertEquals(list, Backup.open(a, pass)); assertEquals(list, Backup.open(b, pass)); assertFalse("every backup must differ", a.contentEquals(b)); fails(a, "wrong passphrase".toCharArray())
+    }
+
     // ---------- phones ----------
     @Test fun phoneNumbersMatchHoweverTheyAreWritten() {
         val p = Phones()

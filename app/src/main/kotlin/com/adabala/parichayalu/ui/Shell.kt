@@ -73,6 +73,8 @@ fun AppUi(m: AppModel) {
                 Screen.Organise -> OrganiseScreen(m)
                 Screen.Log -> LogScreen(m)
                 Screen.Default -> DefaultScreen(m)
+                Screen.Arrivals -> ArrivalsScreen(m)
+                is Screen.Qr -> m.person(s.id)?.let { QrScreen(m, it) } ?: LaunchedEffect(Unit) { m.back() }
                 is Screen.Problems -> ProblemsScreen(m, s.list)
             }
         }
@@ -201,6 +203,9 @@ private fun OrganiseScreen(m: AppModel) {
     val c = LocalPalette.current
     var passphrase by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf(false) }
+    var autoAsking by remember { mutableStateOf(false) }
+    var autoPass by remember { mutableStateOf<String?>(null) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> val p = autoPass; autoPass = null; if (uri != null && p != null) m.autoBackUp(uri, p) }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> val p = passphrase; passphrase = null
         if (uri != null) { if (p != null) m.backUp(uri, p) else m.notice = Notice("The backup was interrupted. Please start it again.") }
     }
@@ -208,6 +213,10 @@ private fun OrganiseScreen(m: AppModel) {
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::openFile) }
     Tabs(m, Screen.Organise, top = { TopBar("Organise", null) { IconTap(Glyph.GEAR, "Settings", { m.go(Screen.Settings) }) } }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+            Section("You") {
+                val me = m.person(m.me)
+                Go("My card", if (me == null) "Open yourself in People, then choose \"This is me\" from the menu" else "Show a QR code others can scan", Glyph.PERSON, { if (me == null) m.tab(Screen.People()) else m.go(Screen.Qr(me.id)) })
+            }
             Section("Tidy up") {
                 Go("Same person?", if (m.duplicates.isEmpty()) "No doubles found" else "Compare and join doubles", Glyph.PERSON, { m.go(Screen.Same) }, m.duplicates.size)
                 Go("History and undo", "Every change you've made", Glyph.LIST, { m.go(Screen.History) })
@@ -215,7 +224,13 @@ private fun OrganiseScreen(m: AppModel) {
             Section("Backup") {
                 Text(m.lastBackup?.let { "Last backup: ${niceDate(it)}" } ?: "No backup yet. If you lose this phone or uninstall the app, the book is gone.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 Text("Backups are encrypted with a passphrase only you know. Nobody can reset it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Back up", { asking = true }, Modifier.weight(1f), enabled = m.people.isNotEmpty()); Pill("Restore", { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), solid = false) }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = c.line)
+                Toggle("Back up by itself", when {
+                    m.autoFailing -> "The last one didn't work. Turn this off and on again to choose another folder."
+                    m.autoOn -> "Soon after you make changes. " + (m.autoLast?.let { "Last one: ${niceDate(it.toString())}. " } ?: "") + "The newest 7 are kept."
+                    else -> "Saves an encrypted copy to a folder you choose, soon after you make changes."
+                }, m.autoOn) { on -> if (on) autoAsking = true else m.stopAutoBackUp() }
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Back up now", { asking = true }, Modifier.weight(1.3f), enabled = m.people.isNotEmpty()); Pill("Restore", { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), solid = false) }
             }
             Section("Move people") {
                 Go("Bring people in", "From this phone, Google, Outlook or Samsung", Glyph.ADD, { m.go(Screen.Bring) })
@@ -225,12 +240,14 @@ private fun OrganiseScreen(m: AppModel) {
             }
         }
     }
+    if (autoAsking) PassphraseDialog("Choose a passphrase", "It opens every automatic backup. Write it down somewhere safe, away from this phone. Next, choose a folder. One that syncs elsewhere protects you if the phone is lost.", confirm = true, action = "Next", { p -> autoAsking = false; autoPass = p; folder.launch(null) }) { autoAsking = false }
     if (asking) PassphraseDialog("Choose a passphrase", "You'll need it to open this backup. Write it down somewhere safe.", confirm = true, action = "Next", { p -> asking = false; passphrase = p; saveBackup.launch("Parichayalu-${LocalDate.now()}.prchbk") }) { asking = false }
 }
 
 @Composable
 private fun SettingsScreen(m: AppModel) {
     val c = LocalPalette.current
+    val ctx = LocalContext.current
     var explain by remember { mutableStateOf(false) }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.all { it }) m.shareNames(true) else m.notice = Notice("Sharing needs that permission to add names to the phone") }
     Scaffold(topBar = { TopBar("Settings", m::back) }) { pad ->
@@ -238,6 +255,11 @@ private fun SettingsScreen(m: AppModel) {
             Section("Colours") { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Colours(m) } }
             Section("Caller ID and WhatsApp") {
                 Toggle("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
+            }
+            Section("Privacy") {
+                Toggle("Lock with fingerprint or PIN", "Asks when you open the app, or come back after a minute. Also hides it from the recent apps view.", m.lockOn) { on ->
+                    if (!on) m.setLock(false) else if (ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure) m.setLock(true) else m.notice = Notice("Set a screen lock on this phone first")
+                }
             }
             Section("On this phone") {
                 Go("Make this my contacts app", "Use Parichayalu when other apps need contacts", Glyph.CHECK, { m.go(Screen.Default) })
@@ -282,6 +304,42 @@ private fun DefaultScreen(m: AppModel) {
             }
             Section("The dialer") { Text("The Contacts tab inside your phone's dialer belongs to the phone maker and can't be replaced. It does show everyone you share from here.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
         }
+    }
+}
+
+@Composable
+private fun ArrivalsScreen(m: AppModel) = Scaffold(topBar = { TopBar("New on your phone", m::back) { if (m.arrivals.size > 1) Link("Add all", { m.settle(m.arrivals, bringIn = true) }) } }) { pad ->
+    LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        item { Text("Other apps saved these to the phone's own contacts. They stay there either way.", style = Type.body, color = LocalPalette.current.soft, modifier = Modifier.padding(16.dp)) }
+        items(m.arrivals, key = { it.bookId }) { p -> ListItem({ Text(p.name.ifEmpty { "No name" }) }, trailingContent = { Row { Link("Skip", { m.settle(listOf(p), bringIn = false) }); Pill("Add", { m.settle(listOf(p), bringIn = true) }, enabled = m.busy == null) } }) }
+        if (m.arrivals.isEmpty()) item { Text("Nobody new.", style = Type.body, modifier = Modifier.padding(16.dp)) }
+    }
+}
+
+/** A contact card as a QR code. Any phone's camera can read it. Null if the details don't fit. */
+fun qrFor(p: Contact): com.google.zxing.common.BitMatrix? {
+    val card = p.card().copy(photo = null)
+    for (c in listOf(card, card.copy(addresses = emptyList(), websites = emptyList(), departments = emptyList()), Contact(name = p.name, displayName = p.displayName, phones = p.phones.take(3)))) {
+        val text = VCard.write(listOf(c)).replace("\r\n ", "")
+        if (text.toByteArray().size > 900) continue
+        return com.google.zxing.qrcode.QRCodeWriter().encode(text, com.google.zxing.BarcodeFormat.QR_CODE, 0, 0, mapOf(com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8", com.google.zxing.EncodeHintType.MARGIN to 0,
+            com.google.zxing.EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M))
+    }
+    return null
+}
+
+@Composable
+private fun QrScreen(m: AppModel, p: Contact) = Scaffold(topBar = { TopBar(if (m.me == p.id) "My card" else p.label, m::back) }) { pad ->
+    val c = LocalPalette.current
+    val code = remember(p) { runCatching { qrFor(p) }.getOrNull() }
+    Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Face(p, 72.dp, m.teluguLetters); Text(p.label, style = Type.title, color = c.ink, textAlign = TextAlign.Center)
+        if (code == null) Text("There is too much here for a QR code. Use Share instead.", style = Type.body, color = c.soft)
+        else Canvas(Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.extraLarge).background(Color.White).padding(24.dp).semantics { contentDescription = "QR code for ${p.label}" }) {
+            val step = size.width / code.width
+            for (y in 0 until code.height) for (x in 0 until code.width) if (code[x, y]) drawRect(Color.Black, androidx.compose.ui.geometry.Offset(x * step, y * step), androidx.compose.ui.geometry.Size(step + 0.6f, step + 0.6f))
+        }
+        Text("Scan with any phone's camera to save this contact. It holds only ways to reach them. Your notes, links and groups are not in it.", style = Type.small, color = c.soft, textAlign = TextAlign.Center)
     }
 }
 

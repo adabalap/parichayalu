@@ -28,6 +28,7 @@ import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Publisher
 import com.adabala.parichayalu.ui.Face
 import com.adabala.parichayalu.ui.Field
+import com.adabala.parichayalu.ui.LockGate
 import com.adabala.parichayalu.ui.ParichayaluTheme
 import com.adabala.parichayalu.ui.TopBar
 import kotlinx.coroutines.launch
@@ -56,7 +57,7 @@ class PickActivity : ComponentActivity() {
             ParichayaluTheme(model.look, model.hue, model.mode, model.close.map { it.id }) {
                 var query by remember { mutableStateOf("") }
                 val rows = remember(model.people, query) { if (!model.sharing) emptyList() else model.find(query).flatMap { c -> choices(c).map { c to it } } }
-                Scaffold(topBar = { TopBar("Choose someone", ::finish, close = true) }) { pad ->
+                LockGate(model) { Scaffold(topBar = { TopBar("Choose someone", ::finish, close = true) }) { pad ->
                     Column(Modifier.padding(pad).fillMaxSize()) {
                         if (model.sharing) Field("Find anyone", query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         LazyColumn(Modifier.weight(1f)) {
@@ -64,7 +65,7 @@ class PickActivity : ComponentActivity() {
                             items(rows) { (c, choice) -> ListItem({ Text(c.label) }, Modifier.clickable { answer(c.id, choice.first) }, supportingContent = { Text(choice.second) }, leadingContent = { Face(c, 40.dp, model.teluguLetters) }) }
                         }
                     }
-                }
+                } }
             }
         }
     }

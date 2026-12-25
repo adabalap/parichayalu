@@ -17,6 +17,13 @@ adb shell am instrument -w $PKG.test/androidx.test.runner.AndroidJUnitRunner | t
 shot() { sleep "${2:-5}"; adb exec-out screencap -p > "smoke/$1.png"; }
 adb shell am start -W -n $PKG/.MainActivity; shot 20-relaunch
 adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact --es phone 9848011111 --es name Caller -p $PKG; shot 21-create-contact
+# the lock, with a real PIN on the device: nothing of the book may show before it is entered
+adb shell locksettings set-pin 1234; adb shell am force-stop $PKG
+adb shell "run-as $PKG sed -i 's#</map>#<boolean name=\"lock\" value=\"true\" /></map>#' shared_prefs/settings.xml"
+adb shell am start -W -n $PKG/.MainActivity; sleep 6; adb shell uiautomator dump /sdcard/l.xml > /dev/null; adb pull /sdcard/l.xml smoke/locked.xml > /dev/null
+adb shell input text 1234; adb shell input keyevent 66; sleep 6; adb shell uiautomator dump /sdcard/o.xml > /dev/null; adb pull /sdcard/o.xml smoke/opened.xml > /dev/null
+grep -qE 'Anu|Worth a look' smoke/locked.xml && echo "LOCK LEAKS" | tee -a smoke/lock.txt; grep -q 'Worth a look' smoke/opened.xml && echo "LOCK OPENS WITH PIN" | tee -a smoke/lock.txt
+adb shell am force-stop $PKG; adb shell "run-as $PKG sed -i 's#<boolean name=\"lock\" value=\"true\" />##' shared_prefs/settings.xml"; adb shell locksettings clear --old 1234
 adb shell cmd package query-activities --brief -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2 | tee smoke/pickers.txt
 adb shell am start -W -n $PKG/.PickActivity -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2; shot 23-pick
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home

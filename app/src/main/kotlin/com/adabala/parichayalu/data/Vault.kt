@@ -105,11 +105,11 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
             val dbFile = context.getDatabasePath(DB).apply { parentFile?.mkdirs() }
             val keyFile = AtomicFile(File(context.noBackupFilesDir, "book.key"))
             try {
-                val key = if (keyFile.baseFile.exists()) unwrap(keyFile.readFully())
+                val key = if (keyFile.baseFile.exists()) unseal(keyFile.readFully())
                 else {
                     check(!dbFile.exists()) { "The key is missing" }
                     ByteArray(32).also(SecureRandom()::nextBytes).also { fresh ->
-                        val out = keyFile.startWrite(); out.write(wrap(fresh)); keyFile.finishWrite(out)
+                        val out = keyFile.startWrite(); out.write(seal(fresh)); keyFile.finishWrite(out)
                     }
                 }
                 val pass = "x'" + key.joinToString("") { "%02x".format(it) } + "'"
@@ -138,12 +138,12 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
             }.generateKey()
         }
 
-        private fun wrap(key: ByteArray): ByteArray {
+        fun seal(key: ByteArray): ByteArray {
             val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, keystoreKey()) }
             return c.iv + c.doFinal(key)
         }
 
-        private fun unwrap(data: ByteArray): ByteArray =
+        fun unseal(data: ByteArray): ByteArray =
             Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, keystoreKey(), GCMParameterSpec(128, data, 0, 12)) }
                 .doFinal(data, 12, data.size - 12)
     }

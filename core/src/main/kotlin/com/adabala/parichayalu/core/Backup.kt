@@ -25,15 +25,30 @@ object Backup {
     const val ITERATIONS = 600_000
     const val MIN_PASSPHRASE = 10
 
-    fun create(contacts: List<Contact>, passphrase: CharArray): ByteArray {
+    /**
+     * What automatic backups keep instead of the passphrase. It can make backups the passphrase opens,
+     * but the passphrase cannot be worked out from it.
+     */
+    class Key internal constructor(internal val salt: ByteArray, internal val key: ByteArray) {
+        constructor(saved: ByteArray) : this(saved.copyOf(16), saved.copyOfRange(16, 48)) { require(saved.size == 48) }
+        fun toBytes() = salt + key
+    }
+
+    fun keyFor(passphrase: CharArray): Key {
         if (passphrase.size < MIN_PASSPHRASE) throw BackupException("Use a passphrase of at least $MIN_PASSPHRASE characters")
+        val salt = ByteArray(16).also(SecureRandom()::nextBytes)
+        return Key(salt, key(passphrase, salt, ITERATIONS).encoded)
+    }
+
+    fun create(contacts: List<Contact>, passphrase: CharArray): ByteArray = create(contacts, keyFor(passphrase))
+
+    fun create(contacts: List<Contact>, with: Key): ByteArray {
         val tidy = contacts.map { it.tidy() }
-        val random = SecureRandom()
-        val salt = ByteArray(16).also(random::nextBytes)
-        val nonce = ByteArray(12).also(random::nextBytes)
+        val salt = with.salt
+        val nonce = ByteArray(12).also(SecureRandom()::nextBytes)
         val header = ByteBuffer.allocate(HEADER).put(MAGIC).putInt(ITERATIONS).put(salt).put(nonce).put(0).array()
         val body = ("COUNT:${contacts.size}\r\n" + VCard.write(tidy, complete = true)).toByteArray()
-        val key = key(passphrase, salt, ITERATIONS)
+        val key = SecretKeySpec(with.key, "AES")
         val cipher = cipher(Cipher.ENCRYPT_MODE, key, nonce, header)
         val file = ByteArrayOutputStream().apply { write(header); write(cipher.doFinal(body)) }.toByteArray()
         // A backup nobody has opened is a guess, so open it before saying it worked.

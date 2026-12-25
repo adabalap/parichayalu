@@ -6,6 +6,7 @@
     <!-- Asked for only when the person chooses to copy people from the phone, or to share names with other apps. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -99,6 +100,8 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
         </provider>
+
+        <service android:name=".data.BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Lets Android hold this app's names separately from Google's and Samsung's -->
         <service android:name=".data.AccountService" android:exported="false">

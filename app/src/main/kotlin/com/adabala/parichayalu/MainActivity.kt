@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.adabala.parichayalu.ui.AppUi
+import com.adabala.parichayalu.ui.LockGate
 import com.adabala.parichayalu.ui.ParichayaluTheme
 
 class MainActivity : ComponentActivity() {
@@ -16,8 +17,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) model.handle(intent)
-        setContent { ParichayaluTheme(model.look, model.hue, model.mode, model.close.map { it.id }) { AppUi(model) } }
+        setContent { ParichayaluTheme(model.look, model.hue, model.mode, model.close.map { it.id }) { LockGate(model) { AppUi(model) } } }
     }
+
+    override fun onStart() { super.onStart(); model.returned() }
+    override fun onStop() { super.onStop(); if (!isChangingConfigurations) model.left() }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

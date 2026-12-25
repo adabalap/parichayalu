@@ -112,6 +112,14 @@ class PhoneContacts(private val context: Context) {
 
     private fun photo(id: Long): Photo? = Contacts.openContactPhotoInputStream(resolver, ContentUris.withAppendedId(Contacts.CONTENT_URI, id), true)?.use { it.readBytes() }?.let { shrink(it, side = 256) }
 
+    fun numbers(ids: List<Long>): Map<Long, List<String>> {
+        val out = HashMap<Long, MutableList<String>>()
+        ids.chunked(200).forEach { batch ->
+            resolver.query(Phone.CONTENT_URI, arrayOf(Phone.CONTACT_ID, Phone.NUMBER), "${Phone.CONTACT_ID} IN (${batch.joinToString(",")})", null, null)?.use { while (it.moveToNext()) it.getString(1)?.let { n -> out.getOrPut(it.getLong(0)) { ArrayList() } += n } }
+        }
+        return out
+    }
+
     /** What another app asked us to open: a contact's name and numbers, or the id of one we shared ourselves. */
     fun resolve(uri: Uri): Pair<String?, List<String>> {
         var id: String? = null

@@ -151,6 +151,30 @@ class JourneyTest {
         ui { m.home(); m.go(Screen.Bring); m.copyFromPhone(fresh) }; until("the crowd") { m.busy == null && m.people.size > had }
         assertEquals(m.stack.toString().take(600), had + fresh.size, m.people.size)
         val log = com.adabala.parichayalu.data.Trail.read(); assertTrue(log, "missed 0" in log); listOf("Crowd", "70000", "Yadagiri", "98480", "example.com").forEach { assertFalse(it, it in log) }
+        // 8c. Letters, arrivals, automatic backup, QR, fuller editing, lock
+        ui { m.notice = null; m.tab(Screen.People()) }; shot("18-letters")
+        ui { m.home(); m.checkPhone() }; until("a starting point") { app.getSharedPreferences("settings", 0).contains("seen") }; assertTrue(m.arrivals.isEmpty())
+        addToPhone("New Electrician", "9848000123"); addToPhone("Ravi again", "+91 98480 00002"); ui { m.checkPhone() }
+        until("one arrival, as the other number is known") { m.arrivals.map { it.name } == listOf("New Electrician") }; sees("Someone new on your phone"); tap("Look"); shot("19-arrivals"); tap("Add"); until("the electrician") { m.people.any { it.label == "New Electrician" } && m.busy == null }
+
+        val shelf = File(app.cacheDir, "shelf").apply { deleteRecursively(); mkdirs() }; repeat(9) { File(shelf, "Parichayalu-auto-2020-01-0$it-000000.prchbk").writeText("old") }; File(shelf, "mine.prchbk").writeText("not ours to delete")
+        ui { m.autoBackUp(Uri.fromFile(shelf), "correct horse battery") }; until("automatic backup") { m.busy == null && m.autoLast != null }; assertFalse(m.autoFailing)
+        assertEquals(7, shelf.list()!!.count { it.startsWith("Parichayalu-auto-") }); assertTrue(File(shelf, "mine.prchbk").exists())
+        val newest = shelf.listFiles()!!.filter { it.name.startsWith("Parichayalu-auto-") }.maxBy { it.name }; assertEquals(m.people.toSet(), Backup.open(newest.readBytes(), "correct horse battery".toCharArray()).toSet())
+        ui { m.notice = null; m.tab(Screen.Organise) }; shot("15b-organise")
+        File(shelf.path).deleteRecursively(); assertFalse(com.adabala.parichayalu.data.AutoBackup(app).run()); assertTrue(com.adabala.parichayalu.data.AutoBackup(app).failing); ui { m.stopAutoBackUp() }
+
+        val full = m.person("anu")!!.copy(name = Name(given = "అను", family = "Rao"), addresses = listOf(Address(street = "12 Lake Road", city = "Pune", postcode = "411001")))
+        val code = com.adabala.parichayalu.ui.qrFor(full)!!; val scale = 4; val side = (code.width + 8) * scale
+        val pixels = IntArray(side * side) { i -> val x = i % side / scale - 4; val y = i / side / scale - 4; if (x in 0 until code.width && y in 0 until code.height && code[x, y]) -0x1000000 else -1 }
+        val scanned = com.google.zxing.qrcode.QRCodeReader().decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(com.google.zxing.RGBLuminanceSource(side, side, pixels)))).text
+        VCard.read(scanned).contacts.single().let { assertEquals("అను Rao", it.label); assertEquals("9848000006", it.phones.single().value); assertEquals("Pune", it.addresses.single().city) }; assertFalse("cashews" in scanned)
+        ui { m.thisIsMe("anu"); m.home(); m.go(Screen.Qr("anu")) }; sees("My card"); shot("24-qr")
+
+        ui { m.home(); m.go(Screen.Edit(m.person("anu")!!, false)) }; tap("Address, website, other dates"); rule.onNodeWithText("City or town").performScrollTo().performTextInput("Pune"); shot("25-edit"); tap("Date"); shot("26-edit-more"); tap("Save")
+        until("the city") { m.person("anu")!!.addresses.singleOrNull()?.city == "Pune" }; assertEquals("nothing else changes", listOf("birthday"), m.person("anu")!!.dates.map { it.label }); assertEquals(1, m.person("anu")!!.relations.size)
+        ui { m.setLock(true) }; assertFalse("turning it on must not lock you out at once", m.shut); ui { m.setLock(false) }
+
         ui { m.home(); m.go(Screen.Log) }; shot("16-log"); ui { m.home(); m.go(Screen.Default) }; shot("17-default"); ui { m.home() }
 
         // 9. The file on disk is unreadable without the key, and opens again with it

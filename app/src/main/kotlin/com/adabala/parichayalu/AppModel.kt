@@ -29,10 +29,13 @@ import com.adabala.parichayalu.core.ImportResult
 import com.adabala.parichayalu.core.Name
 import com.adabala.parichayalu.core.Phones
 import com.adabala.parichayalu.core.Search
+import com.adabala.parichayalu.core.Telugu
 import com.adabala.parichayalu.core.UndoResult
 import com.adabala.parichayalu.core.Upcoming
 import com.adabala.parichayalu.core.VCard
 import com.adabala.parichayalu.core.card
+import com.adabala.parichayalu.data.AutoBackup
+import com.adabala.parichayalu.data.HomeScreen
 import com.adabala.parichayalu.data.PhoneContacts
 import com.adabala.parichayalu.data.PhonePerson
 import com.adabala.parichayalu.data.PhoneSync
@@ -61,6 +64,8 @@ sealed interface Screen {
     data object Organise : Screen
     data object Log : Screen
     data object Default : Screen
+    data object Arrivals : Screen
+    data class Qr(val id: String) : Screen
     data class Problems(val list: List<ImportProblem>) : Screen
 }
 
@@ -109,7 +114,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var lastBackup by mutableStateOf(prefs.getString("backup", null)); private set
     private val notSame = prefs.getStringSet("notSame", emptySet())!!.toMutableSet()
 
-    init { open() }
 
     fun open() = viewModelScope.launch {
         locked = false
@@ -155,13 +159,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val today = LocalDate.now()
         val b = book ?: return
         val all = withContext(io) { b.all() }
-        val byName = withContext(Dispatchers.Default) { all.sortedBy { it.label.lowercase() } }
+        val byName = withContext(Dispatchers.Default) { all.sortedBy { Telugu.sortKey(it.label) } }
         val index = withContext(Dispatchers.Default) { Search(byName) }
         val pairs = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
         // everything on screen changes together
         people = byName; search = index; duplicates = pairs
         close = byName.filter { it.starred }.take(8); groups = byName.flatMap { it.groups }.distinct().sorted()
         upcoming = Calendar.upcoming(byName, today); lapsed = Calendar.lapsed(byName, today)
+        auto.changed(withContext(io) { vault!!.lastChangeId() })
         if (sharing) share()
     }
 
@@ -201,6 +206,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(ids: List<String>, text: String) = work(null) {
         val id = withContext(io) { book!!.delete(ids) }
+        HomeScreen.forget(context, ids)
         refresh(); undoable(text, id)
     }
 
@@ -280,7 +286,47 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         addAll(ImportResult(contacts, emptyList()), from)
     }
 
+    // ---------- people other apps saved on the phone ----------
+    /** New on the phone since we last looked, and not in the book under any number. */
+    var arrivals by mutableStateOf<List<PhonePerson>>(emptyList()); private set
+    private var seen: Set<String>
+        get() = prefs.getStringSet("seen", null).orEmpty()
+        set(v) { prefs.edit().putStringSet("seen", v).apply() }
+
+    fun checkPhone() = work(null) {
+        while (!ready) kotlinx.coroutines.delay(50)
+        if (locked || !allowed(Manifest.permission.READ_CONTACTS)) return@work
+        val now = withContext(Dispatchers.IO) { phone.list() }
+        if (!prefs.contains("seen")) { seen = now.map { it.bookId }.toSet(); return@work } // the first look only sets the starting point
+        val here = people.map { it.id }.toSet()
+        val fresh = now.filter { it.bookId !in here && it.bookId !in seen }
+        if (fresh.isEmpty()) { arrivals = emptyList(); return@work }
+        val known = people.flatMap { p -> p.phones.map { phones.normalize(it.value) } }.toSet()
+        val numbers = withContext(Dispatchers.IO) { phone.numbers(fresh.map { it.id }) }
+        arrivals = fresh.filter { p -> numbers[p.id].orEmpty().none { phones.normalize(it) in known } }
+    }
+
+    fun settle(list: List<PhonePerson>, bringIn: Boolean) {
+        seen = seen + list.map { it.bookId }
+        arrivals = arrivals - list.toSet()
+        if (bringIn) copyFromPhone(list)
+    }
+
     // ---------- taking people out ----------
+    private val auto = AutoBackup(app)
+    var autoOn by mutableStateOf(auto.on); private set
+    var autoLast by mutableStateOf(auto.last); private set
+    var autoFailing by mutableStateOf(auto.failing); private set
+    private fun readAuto() { autoOn = auto.on; autoLast = auto.last; autoFailing = auto.failing }
+
+    fun autoBackUp(folder: Uri, passphrase: String) = work("Setting up backups") {
+        withContext(Dispatchers.Default) { auto.turnOn(folder, Backup.keyFor(passphrase.toCharArray())) }
+        val ok = withContext(Dispatchers.IO) { auto.run() }
+        readAuto()
+        notice = if (ok) Notice("First backup saved and checked. The rest happen by themselves.") else Notice("The first backup didn't work. Try another folder.", "Details") { go(Screen.Log) }
+    }
+    fun stopAutoBackUp() { auto.turnOff(); readAuto() }
+
     fun backUp(to: Uri, passphrase: String) = work("Making the backup") {
         val file = withContext(Dispatchers.Default) { Backup.create(people, passphrase.toCharArray()) }
         writeChecked(to, file)
@@ -320,6 +366,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         work(if (on) "Sharing names" else null) { if (on) share() else { sharedCount = null; if (allowed(Manifest.permission.WRITE_CONTACTS)) withContext(io) { sync.withdraw() } } }
     }
 
+    // ---------- lock ----------
+    var lockOn by mutableStateOf(prefs.getBoolean("lock", false)); private set
+    /** True while the person has to unlock before seeing anything. */
+    var shut by mutableStateOf(lockOn); private set
+    private var leftAt = 0L
+
+    fun setLock(on: Boolean) { lockOn = on; prefs.edit().putBoolean("lock", on).apply() }
+    fun unlocked() { shut = false }
+    fun left() { leftAt = android.os.SystemClock.elapsedRealtime() }
+    fun returned() {
+        if (lockOn && leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 60_000) shut = true
+        readAuto(); checkPhone()
+    }
+
+    // ---------- you ----------
+    var me by mutableStateOf(prefs.getString("me", null)); private set
+    fun thisIsMe(id: String?) { me = id; prefs.edit().putString("me", id).apply() }
+
     // ---------- being the contacts app ----------
     enum class Job(val title: String, val detail: String) {
         ADD("Saving a new number", "When an app says \"Add to contacts\""),
@@ -352,6 +416,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     emails = listOf(extra(ContactsContract.Intents.Insert.EMAIL)).filter { it.isNotEmpty() }.map { Entry(it) },
                     company = extra(ContactsContract.Intents.Insert.COMPANY)), isNew = true))
             }
+            HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) go(Screen.Person(id)) else notice = Notice("This person is no longer in your book") } }
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
             Intent.ACTION_VIEW -> intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }
         }
@@ -366,4 +431,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val c = person(id) ?: people.firstOrNull { p -> p.phones.any { a -> numbers.any { b -> phones.same(a.value, b) } } }
         if (c != null) go(Screen.Person(c.id)) else notice = Notice("This person is not in your book", "Add people") { go(Screen.Bring) }
     }
+
+    init { open() } // last, so everything above is ready
 }
