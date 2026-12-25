@@ -338,7 +338,7 @@ private fun SettingsScreen(m: AppModel) {
     }
     if (replying) {
         val lines = remember { mutableStateListOf<String>().apply { addAll(m.replies); while (size < 4) add("") } }
-        AlertDialog({ replying = false }, title = { Text("Decline messages") }, confirmButton = { TextButton({ m.setReplies(lines); replying = false }) { Text("Save") } }, dismissButton = { TextButton({ replying = false }) { Text("Cancel") } },
+        AlertDialog({ replying = false }, title = { Text("Decline messages") }, confirmButton = { TextButton({ m.keepReplies(lines); replying = false }) { Text("Save") } }, dismissButton = { TextButton({ replying = false }) { Text("Cancel") } },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { lines.forEachIndexed { i, t -> Field("Message ${i + 1}", t, { lines[i] = it }, caps = KeyboardCapitalization.Sentences) } } })
     }
     if (explain) Ask("Share names with other apps?", "Parichayalu will add names and numbers to the phone's own contacts, except for anyone set to Nothing. Any app with contacts access can read them, not only the dialer and WhatsApp. People still saved in Google or Samsung Contacts will appear there too.", "Share", { explain = false

@@ -542,7 +542,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun setSpeed(key: Char, number: String?) { speed = if (number == null) speed - key else speed + (key to number); prefs.edit().putString("speed", speed.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply() }
 
     var replies by mutableStateOf(replies(app)); private set
-    fun setReplies(list: List<String>) { prefs.edit().putString("replies", list.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")).apply(); replies = replies(context) }
+    fun keepReplies(list: List<String>) { prefs.edit().putString("replies", list.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")).apply(); replies = replies(context) }
 
     fun block(number: String) = work(null) {
         withContext(Dispatchers.IO) { context.contentResolver.insert(android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI, android.content.ContentValues().apply { put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number) }) }
