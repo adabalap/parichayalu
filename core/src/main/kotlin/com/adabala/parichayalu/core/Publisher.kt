@@ -4,10 +4,10 @@ import java.security.MessageDigest
 
 /** Exactly what is copied into Android's shared contacts, where the dialer, WhatsApp and other permitted apps can read it. */
 data class Published(val id: String, val name: String, val phones: List<Entry>, val emails: List<Entry> = emptyList(),
-    val company: String = "", val jobTitle: String = "", val addresses: List<Address> = emptyList(), val ringtone: String = "") {
+    val company: String = "", val jobTitle: String = "", val addresses: List<Address> = emptyList()) {
     /** Stored beside the Android record, so unchanged contacts are not rewritten. */
     val fingerprint: String by lazy {
-        MessageDigest.getInstance("SHA-256").digest((if (ringtone.isEmpty()) toString().substringBeforeLast(", ringtone=") + ")" else toString()).toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+        MessageDigest.getInstance("SHA-256").digest(toString().toByteArray()).take(12).joinToString("") { "%02x".format(it) }
     }
 }
 
@@ -27,8 +27,8 @@ object Publisher {
     }
 
     /** [current] maps contact id to the fingerprint already on the phone. */
-    fun plan(contacts: List<Contact>, current: Map<String, String>, today: String, phones: Phones = Phones(), ringtone: (Contact) -> String = { "" }): PublishPlan {
-        val wanted = contacts.mapNotNull { c -> view(c, today, phones)?.copy(ringtone = ringtone(c)) }
+    fun plan(contacts: List<Contact>, current: Map<String, String>, today: String, phones: Phones = Phones()): PublishPlan {
+        val wanted = contacts.mapNotNull { view(it, today, phones) }
         val ids = wanted.map { it.id }.toSet()
         return PublishPlan(
             insert = wanted.filter { it.id !in current },

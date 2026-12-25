@@ -16,7 +16,17 @@ data class Tones(val people: Map<String, Tone> = emptyMap(), val groups: Map<Str
 
     fun write(): String = (people.map { (k, t) -> listOf("p", k, t.uri, t.title) } + groups.map { (k, t) -> listOf("g", k, t.uri, t.title) }).joinToString("\n") { row -> row.joinToString("\t") { it.replace(Regex("[\\t\\n\\r]"), " ") } }
 
+    /** What to write on the phone's contact: the tone to set, which of them is ours, and what was there before us. */
+    data class Change(val set: String, val ours: String, val before: String)
+
     companion object {
+        /** [want] is what the book asks for, [now] what the phone has, [ours] what we last set. Null when nothing needs doing. */
+        fun next(want: String, now: String, ours: String, before: String): Change? = when {
+            want.isNotEmpty() -> if (now == want && ours == want) null else Change(want, want, if (ours.isNotEmpty() && now == ours) before else if (now == want) "" else now)
+            ours.isEmpty() -> null
+            else -> Change(if (now == ours) before else now, "", "") // changed elsewhere since: leave it
+        }
+
         fun read(s: String): Tones {
             val rows = s.lines().map { it.split('\t') }.filter { it.size == 4 }
             fun map(kind: String) = rows.filter { it[0] == kind }.associate { it[1] to Tone(it[2], it[3]) }

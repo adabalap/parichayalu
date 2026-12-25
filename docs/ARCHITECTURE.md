@@ -55,7 +55,7 @@ Off unless the person makes this their phone app. Then Android binds `CallServic
 
 ## Ringtones
 
-`Tones` decides who rings with what. `PhoneSync` writes the answer beside the shared name, and Android's own ringer plays it. So silent mode and Do Not Disturb still work, and it works with any dialer. The cost: it rings only for shared people. Tones live outside the book, because a sound's address means nothing on another phone.
+`Tones` decides who rings with what. `PhoneSync` writes the answer beside the shared name, and Android's own ringer plays it. So silent mode and Do Not Disturb still work, and it works with any dialer. The cost: it rings only for shared people. It is also the one place where something outside our own account changes: a tone set earlier in Google or Samsung Contacts is remembered, and put back when ours is removed or sharing ends. Tones live outside the book, because a sound's address means nothing on another phone.
 
 ## Promises the build checks
 

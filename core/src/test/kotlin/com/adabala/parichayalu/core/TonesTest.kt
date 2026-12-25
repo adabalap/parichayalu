@@ -17,11 +17,10 @@ class TonesTest {
         assertEquals(mapOf("m" to a), Tones().person("o", a).joined("m", listOf("o")).people); assertEquals(mapOf("m" to b), Tones().person("m", b).person("o", a).joined("m", listOf("o")).people); assertEquals(Tones(), Tones().joined("m", listOf("o")))
     }
     @Test fun survivesSaving() { val t = Tones().person("x", Tone("content://m/1?title=a%20b", "వీణ\tand\nmore")).group("High school", b); val r = Tones.read(t.write()); assertEquals("వీణ and more", r.people["x"]!!.title); assertEquals(t.groups, r.groups); assertEquals(r, Tones.read(r.write())); assertEquals(Tones(), Tones.read("")) }
-    @Test fun aToneChangeIsPublishedAndNothingElseMoves() {
-        val p = c("x"); val old = Publisher.view(p, "2026-01-01")!!.fingerprint
-        assertEquals(emptyList<Published>(), Publisher.plan(listOf(p), mapOf("x" to old), "2026-01-01").update)
-        val u = Publisher.plan(listOf(p), mapOf("x" to old), "2026-01-01", ringtone = { "content://a" }).update.single(); assertEquals("content://a", u.ringtone)
-        assertEquals("taking it off is a change too", 1, Publisher.plan(listOf(p), mapOf("x" to u.fingerprint), "2026-01-01").update.size)
-        assertEquals("private people are never published, tone or not", 0, Publisher.plan(listOf(p.copy(privacy = Privacy.PRIVATE)), emptyMap(), "2026-01-01", ringtone = { "content://a" }).insert.size)
+    @Test fun aRingtoneAlreadyOnThePhoneComesBack() {
+        fun next(want: String, now: String, ours: String = "", before: String = "") = Tones.next(want, now, ours, before)
+        assertEquals("nothing to do", null, next("", "")); assertEquals("someone else's is left alone", null, next("", "samsung")); assertEquals("already right", null, next("a", "a", "a", "samsung"))
+        assertEquals(Tones.Change("a", "a", "samsung"), next("a", "samsung")); assertEquals("a second change remembers the first owner", Tones.Change("b", "b", "samsung"), next("b", "a", "a", "samsung"))
+        assertEquals(Tones.Change("samsung", "", ""), next("", "a", "a", "samsung")); assertEquals("changed elsewhere since, so it stays", Tones.Change("other", "", ""), next("", "other", "a", "samsung"))
     }
 }

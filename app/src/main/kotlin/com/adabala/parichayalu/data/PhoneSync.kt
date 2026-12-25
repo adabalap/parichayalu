@@ -23,6 +23,7 @@ import android.provider.ContactsContract.RawContacts
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Published
 import com.adabala.parichayalu.core.Publisher
+import com.adabala.parichayalu.core.Tones
 import java.time.LocalDate
 
 /**
@@ -53,7 +54,8 @@ class PhoneSync(private val context: Context) {
             put(ContactsContract.Settings.UNGROUPED_VISIBLE, 1)
         })
         val now = current()
-        val plan = Publisher.plan(contacts, now.mapValues { it.value.second }, LocalDate.now().toString(), ringtone = ringtone)
+        val plan = Publisher.plan(contacts, now.mapValues { it.value.second }, LocalDate.now().toString())
+        ring(contacts.associateBy { it.id }.filterKeys { it !in plan.delete }.mapValues { ringtone(it.value) }) // before anyone leaves, so their old tone returns
         val ops = ArrayList<ContentProviderOperation>()
         fun flush() { if (ops.isNotEmpty()) { resolver.applyBatch(ContactsContract.AUTHORITY, ops); ops.clear() } }
 
@@ -65,19 +67,44 @@ class PhoneSync(private val context: Context) {
             val raw = now.getValue(p.id).first
             ops += ContentProviderOperation.newDelete(Data.CONTENT_URI.asOwner()).withSelection("${Data.RAW_CONTACT_ID} = ?", arrayOf(raw.toString())).build()
             ops += ContentProviderOperation.newUpdate(RawContacts.CONTENT_URI.asOwner()).withSelection("${RawContacts._ID} = ?", arrayOf(raw.toString()))
-                .withValue(RawContacts.SYNC1, p.fingerprint).withValue(RawContacts.CUSTOM_RINGTONE, p.ringtone.ifEmpty { null }).build()
+                .withValue(RawContacts.SYNC1, p.fingerprint).build()
             rows(p).forEach { ops += it.withValue(Data.RAW_CONTACT_ID, raw).build() }
             if (ops.size > 300) flush()
         }
         plan.insert.forEach { p ->
             val at = ops.size
             ops += ContentProviderOperation.newInsert(RawContacts.CONTENT_URI.asOwner()).withValue(RawContacts.ACCOUNT_NAME, NAME).withValue(RawContacts.ACCOUNT_TYPE, TYPE)
-                .withValue(RawContacts.SOURCE_ID, p.id).withValue(RawContacts.SYNC1, p.fingerprint).withValue(RawContacts.CUSTOM_RINGTONE, p.ringtone.ifEmpty { null }).build()
+                .withValue(RawContacts.SOURCE_ID, p.id).withValue(RawContacts.SYNC1, p.fingerprint).build()
             rows(p).forEach { ops += it.withValueBackReference(Data.RAW_CONTACT_ID, at).build() }
             if (ops.size > 300) flush()
         }
         flush()
+        if (plan.insert.isNotEmpty()) ring(contacts.associate { it.id to ringtone(it) })
         return now.size + plan.insert.size - plan.delete.size
+    }
+
+    private class Rung(val raw: Long, val contact: Long, val id: String, val ours: String, val before: String)
+
+    /**
+     * Sets ringtones where Android looks for them: on the phone's merged contact, which may include a Google or Samsung entry.
+     * This is the one place where something outside our account changes, so what was there before is kept and put back.
+     */
+    private fun ring(want: Map<String, String>) {
+        val rows = ArrayList<Rung>()
+        resolver.query(RawContacts.CONTENT_URI.asOwner(), arrayOf(RawContacts._ID, RawContacts.CONTACT_ID, RawContacts.SOURCE_ID, RawContacts.SYNC2, RawContacts.SYNC3), "${RawContacts.ACCOUNT_TYPE} = ? AND ${RawContacts.DELETED} = 0", arrayOf(TYPE), null)?.use {
+            while (it.moveToNext()) if (!it.isNull(1)) rows += Rung(it.getLong(0), it.getLong(1), it.getString(2).orEmpty(), it.getString(3).orEmpty(), it.getString(4).orEmpty())
+        }
+        // Android may have merged two of our people into one contact, which can hold only one tone
+        rows.groupBy { it.contact }.forEach { (contact, mine) ->
+            val wanted = mine.firstNotNullOfOrNull { want[it.id]?.ifEmpty { null } }.orEmpty()
+            val set = mine.firstOrNull { it.ours.isNotEmpty() }
+            if (wanted.isEmpty() && set == null) return@forEach
+            val uri = android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact)
+            val now = resolver.query(uri, arrayOf(ContactsContract.Contacts.CUSTOM_RINGTONE), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+            val next = Tones.next(wanted, now, set?.ours.orEmpty(), set?.before.orEmpty()) ?: return@forEach
+            resolver.update(uri, ContentValues().apply { put(ContactsContract.Contacts.CUSTOM_RINGTONE, next.set.ifEmpty { null }) }, null, null)
+            mine.forEach { r -> resolver.update(RawContacts.CONTENT_URI.asOwner(), ContentValues().apply { put(RawContacts.SYNC2, next.ours.ifEmpty { null }); put(RawContacts.SYNC3, next.before.ifEmpty { null }) }, "${RawContacts._ID} = ?", arrayOf(r.raw.toString())) }
+        }
     }
 
     /** Where another app can read one shared detail, or the whole person when [value] is null. Null if it isn't shared. */
@@ -91,6 +118,7 @@ class PhoneSync(private val context: Context) {
 
     /** Takes back everything this app shared. Contacts from Google, Samsung and others are left alone. */
     fun withdraw() {
+        ring(emptyMap())
         resolver.delete(RawContacts.CONTENT_URI.asOwner(), "${RawContacts.ACCOUNT_TYPE} = ?", arrayOf(TYPE))
         AccountManager.get(context).removeAccountExplicitly(account)
     }

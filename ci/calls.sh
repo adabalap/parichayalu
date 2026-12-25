@@ -57,7 +57,7 @@ adb shell am force-stop com.google.android.dialer; adb shell input keyevent HOME
 adb shell cmd role get-role-holders android.app.role.DIALER | grep -q $PKG || echo "FAIL  lost the role" | tee -a $OUT; adb shell am force-stop com.google.android.dialer; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4
 # a song shared by another app
 adb push app/src/androidTest/assets/tone.mp3 /sdcard/Music/shared.mp3 > /dev/null; adb shell content call --method scan_file --uri content://media --arg /storage/emulated/0/Music/shared.mp3 > /dev/null 2>&1; sleep 2
-SONG=$(adb shell content query --uri content://media/external/audio/media --projection _id --where "\"_display_name='shared.mp3'\"" | grep -oE '_id=[0-9]+' | tr -d '_id=' | head -1)
+SONG=$(adb shell content query --uri content://media/external/audio/media --projection _id:_display_name | grep shared.mp3 | grep -oE "_id=[0-9]+" | head -1 | cut -d= -f2); echo "      song id: $SONG" >> $OUT
 adb shell am start -W -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM content://media/external/audio/media/$SONG --grant-read-uri-permission -n $PKG/.MainActivity > /dev/null; sleep 4; sees "Starts at" "a shared song opens"; tap "Next"; sees "Who is it for" "and asks who it is for"; shot 73-whose 0
 
 # an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)
