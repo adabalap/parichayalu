@@ -6,6 +6,7 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **No internet permission.** It cannot send anything anywhere, and every build checks this.
 - **Remembers people, not only numbers.** Notes, family links, dates, and search in Telugu or English spelling.
 - **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Backups are encrypted with your passphrase.
+- **Looks like yours.** Medha's indigo, your phone's own colours, or any colour you pick, in the phone's own font.
 - **You decide what others see.** Share nothing, a name and number, or all details, for each person.
 
 ## Layout
@@ -30,5 +31,5 @@ Pushing to `main` does both, runs the app on an emulator, and puts an unsigned b
 
 ## Licence
 
-GPL-3.0, see `LICENSE`. The Anek Telugu font is by Ek Type under the SIL Open Font License, see `licenses/`.
+GPL-3.0, see `LICENSE`.
 Versions before 0.2.0 were based on Fossify Contacts. None of that code remains.

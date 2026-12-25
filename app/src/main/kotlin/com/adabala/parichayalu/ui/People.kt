@@ -44,7 +44,7 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Mo
     val c = LocalPalette.current
     OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, textStyle = Type.body, singleLine = lines == 1, minLines = lines, shape = RoundedCornerShape(20.dp),
         keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.rani, unfocusedBorderColor = c.soft, focusedLabelColor = c.rani, cursorColor = c.rani))
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.primary, unfocusedBorderColor = c.soft, focusedLabelColor = c.primary, cursorColor = c.primary))
 }
 
 @Composable
@@ -62,7 +62,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean) {
             items(found, key = { it.id }) { p ->
                 PersonRow(p, m.teluguLetters, { m.go(Screen.Person(p.id)) }, Modifier.animateItem()) {
                     if (p.privacy == Privacy.PRIVATE) Text("Private", style = Type.small, color = c.soft)
-                    IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove ${p.label} from close people" else "Add ${p.label} to close people", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.rani else c.soft)
+                    IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove ${p.label} from close people" else "Add ${p.label} to close people", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.primary else c.soft)
                 }
             }
             if (found.isEmpty()) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.ink, modifier = Modifier.padding(24.dp)) }
@@ -84,7 +84,7 @@ fun niceDate(iso: String): String = runCatching {
 fun PersonScreen(m: AppModel, p: Contact) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
-    val hue = powder(p.id)
+    val hue = c.of(p.id)
     var linking by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     fun missing() { m.notice = Notice("No app on this phone can do that") }
@@ -105,9 +105,9 @@ fun PersonScreen(m: AppModel, p: Contact) {
             }
         }
         Column(Modifier.padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 24.dp)) {
-            if (m.lapsed.any { it.id == p.id }) Column(Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.marigold).padding(18.dp)) {
-                Text("Temporary until ${niceDate(p.expiresOn)}. Still need them?", style = Type.strong, color = c.onMarigold)
-                Row { Link("Keep", { m.save(p.copy(expiresOn = ""), "Kept") }, color = c.onMarigold); Link("Delete", { m.back(); m.delete(listOf(p.id), "${p.label} deleted") }, color = c.onMarigold) }
+            if (m.lapsed.any { it.id == p.id }) Column(Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.spark).padding(18.dp)) {
+                Text("Temporary until ${niceDate(p.expiresOn)}. Still need them?", style = Type.strong, color = c.onSpark)
+                Row { Link("Keep", { m.save(p.copy(expiresOn = ""), "Kept") }, color = c.onSpark); Link("Delete", { m.back(); m.delete(listOf(p.id), "${p.label} deleted") }, color = c.onSpark) }
             }
             if (p.phones.isNotEmpty()) Row(Modifier.padding(top = 18.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val number = (p.phones.firstOrNull { it.primary } ?: p.phones.first()).value
@@ -164,9 +164,9 @@ private fun Visibility(m: AppModel, p: Contact) {
             Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 options.forEach { (v, label) ->
                     val on = p.privacy == v
-                    val back by animateColorAsState(if (on) c.marigold else c.ground, label = "choice")
+                    val back by animateColorAsState(if (on) c.spark else c.ground, label = "choice")
                     Box(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(16.dp)).background(back).clickable(role = Role.RadioButton) { m.save(p.copy(privacy = v)) }.padding(6.dp), contentAlignment = Alignment.Center) {
-                        Text(label, style = Type.small.copy(fontWeight = Type.strong.fontWeight), color = if (on) c.onMarigold else c.ink, textAlign = TextAlign.Center)
+                        Text(label, style = Type.small.copy(fontWeight = Type.strong.fontWeight), color = if (on) c.onSpark else c.ink, textAlign = TextAlign.Center)
                     }
                 }
             }

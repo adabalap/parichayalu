@@ -50,22 +50,22 @@ import com.adabala.parichayalu.core.Telugu
 /** A person's circle: their photo, or their first letter on their own powder. */
 @Composable
 fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier) {
-    val p = powder(c.id)
+    val p = LocalPalette.current.of(c.id)
     val photo = remember(c.photo) {
         c.photo?.base64?.takeIf { it.isNotEmpty() }?.let { b -> runCatching { Base64.decode(b, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() } }.getOrNull() }
     }
     Box(modifier.size(size).clip(CircleShape).background(p.fill).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(Telugu.initial(c.label, telugu), color = p.on, fontFamily = Anek, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.46f).sp, lineHeight = size.value.sp,
-            maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.offset(y = size * 0.05f))
+        else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontSize = (size.value * 0.46f).sp, lineHeight = size.value.sp,
+            maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, solid: Boolean = true, enabled: Boolean = true, fill: Color? = null, on: Color? = null) {
     val c = LocalPalette.current
-    val back = fill ?: if (solid) c.rani else Color.Transparent
-    val front = on ?: if (solid) c.onRani else c.ink
+    val back = fill ?: if (solid) c.primary else Color.Transparent
+    val front = on ?: if (solid) c.onPrimary else c.ink
     Box(modifier.heightIn(min = 54.dp).clip(RoundedCornerShape(27.dp)).background(if (enabled) back else c.line)
         .then(if (solid) Modifier else Modifier.border(2.dp, c.ink, RoundedCornerShape(27.dp)))
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
@@ -75,7 +75,7 @@ fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, solid
 
 /** A quiet text button. */
 @Composable
-fun Link(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = LocalPalette.current.rani) {
+fun Link(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = LocalPalette.current.primary) {
     Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
         Text(text, style = Type.strong, color = color, textAlign = TextAlign.Center)
     }

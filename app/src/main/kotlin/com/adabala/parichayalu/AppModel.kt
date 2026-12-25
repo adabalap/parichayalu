@@ -35,6 +35,8 @@ import com.adabala.parichayalu.data.PhoneContacts
 import com.adabala.parichayalu.data.PhonePerson
 import com.adabala.parichayalu.data.PhoneSync
 import com.adabala.parichayalu.data.Vault
+import com.adabala.parichayalu.ui.Look
+import com.adabala.parichayalu.ui.Mode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -267,6 +269,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- settings ----------
+    var look by mutableStateOf(Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.MEDHA); private set
+    var hue by mutableStateOf(prefs.getFloat("hue", 200f)); private set
+    var mode by mutableStateOf(Mode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: Mode.PHONE); private set
+
+    /** [keep] is false while a slider is still moving. */
+    fun dress(to: Look, colour: Float = hue, keep: Boolean = true) { look = to; hue = colour; if (keep) prefs.edit().putString("look", to.name).putFloat("hue", colour).apply() }
+    fun light(to: Mode) { mode = to; prefs.edit().putString("mode", to.name).apply() }
+
     fun setTelugu(on: Boolean) { teluguLetters = on; prefs.edit().putBoolean("telugu", on).apply() }
 
     fun shareNames(on: Boolean) {

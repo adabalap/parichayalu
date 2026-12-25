@@ -53,7 +53,7 @@ import kotlin.math.sin
 @Composable
 fun HomeScreen(m: AppModel) {
     val c = LocalPalette.current
-    val close = remember(m.people) { apart(m.people.filter { it.starred }.take(8)) }
+    val close = remember(m.people, c) { apart(m.people.filter { it.starred }.take(8), c) }
     Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("పరిచయాలు", style = Type.title.copy(fontSize = Type.head.fontSize * 1.3f), color = c.ink, modifier = Modifier.weight(1f))
@@ -70,22 +70,22 @@ fun HomeScreen(m: AppModel) {
             } else Muggu(close, m)
             Today(m)
         }
-        Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp).fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(30.dp)).background(c.ink)
+        Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp).fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(30.dp)).background(c.panel)
             .clickable(role = Role.Button) { m.go(Screen.People(focus = true)) }.padding(start = 22.dp, end = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Find anyone, or anything about them", style = Type.body.copy(fontSize = Type.strong.fontSize * 0.96f), color = c.ground, modifier = Modifier.weight(1f))
-            Box(Modifier.size(44.dp).clip(CircleShape).background(c.marigold), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.SEARCH, c.onMarigold) }
+            Text("Find anyone, or anything about them", style = Type.body, color = c.soft, modifier = Modifier.weight(1f))
+            Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.SEARCH, c.onPrimary) }
         }
     }
 }
 
 /** Seats people so that neighbours have different colours where possible. */
-private fun apart(people: List<Contact>): List<Contact> {
+private fun apart(people: List<Contact>, c: Palette): List<Contact> {
     val left = people.toMutableList()
     val out = ArrayList<Contact>()
     while (left.isNotEmpty()) {
-        val counts = left.groupingBy { powder(it.id) }.eachCount()
-        val last = out.lastOrNull()?.let { powder(it.id) }
-        val next = left.filter { powder(it.id) != last }.ifEmpty { left }.maxBy { counts.getValue(powder(it.id)) * 2 + (if (left.size == 1 && out.isNotEmpty()) 0 else if (out.isNotEmpty() && powder(it.id) == powder(out[0].id)) 1 else 0) }
+        val counts = left.groupingBy { c.of(it.id) }.eachCount()
+        val last = out.lastOrNull()?.let { c.of(it.id) }
+        val next = left.filter { c.of(it.id) != last }.ifEmpty { left }.maxBy { counts.getValue(c.of(it.id)) * 2 + (if (left.size == 1 && out.isNotEmpty()) 0 else if (out.isNotEmpty() && c.of(it.id) == c.of(out[0].id)) 1 else 0) }
         out += next; left -= next
     }
     return out
@@ -112,7 +112,7 @@ private fun Muggu(close: List<Contact>, m: AppModel) {
                     fun at(turn: Float, r: Float) = Offset(mid.x + cos(a + turn) * r, mid.y + sin(a + turn) * r)
                     val tip = at(0f, far); val l = at(-spread, far * 0.78f); val r = at(spread, far * 0.78f)
                     val petal = Path().apply { moveTo(mid.x, mid.y); quadraticTo(l.x, l.y, tip.x, tip.y); quadraticTo(r.x, r.y, mid.x, mid.y); close() }
-                    drawPath(petal, powder(p.id).fill, alpha = if (c.dark) 0.85f else 0.9f, blendMode = if (c.dark) BlendMode.Screen else BlendMode.Multiply)
+                    drawPath(petal, c.of(p.id).fill, alpha = 0.92f, blendMode = if (c.dark) BlendMode.SrcOver else BlendMode.Multiply)
                     val halfway = Math.toRadians(-90.0 + (i + 0.5) * 360.0 / n).toFloat()
                     if (n > 1) drawCircle(c.ink, size.width * 0.007f, Offset(mid.x + cos(halfway) * far * 0.92f, mid.y + sin(halfway) * far * 0.92f))
                 }
@@ -166,7 +166,7 @@ private fun Today(m: AppModel) {
         rows.forEachIndexed { i, (text, action, run) ->
             if (i > 0) HorizontalDivider(color = c.line)
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = run).heightIn(min = 54.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(text, style = Type.body, color = c.ink, modifier = Modifier.weight(1f)); Text(action, style = Type.strong, color = c.rani)
+                Text(text, style = Type.body, color = c.ink, modifier = Modifier.weight(1f)); Text(action, style = Type.strong, color = c.primary)
             }
         }
     }

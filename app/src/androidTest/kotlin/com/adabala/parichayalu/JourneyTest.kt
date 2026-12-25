@@ -117,6 +117,17 @@ class JourneyTest {
         val raw = app.getDatabasePath("book.db").readBytes(); val text = String(raw, Charsets.ISO_8859_1)
         assertFalse(text.startsWith("SQLite format")); assertFalse("Yadagiri" in text); assertFalse("CREATE TABLE" in text)
         assertEquals(m.people.toSet(), Vault.open(app).all().toSet())
-        ui { m.home() }
+        // 10. Colours: every look, light and dark, stays readable
+        val looks = listOf(com.adabala.parichayalu.ui.Look.PHONE to "phone", com.adabala.parichayalu.ui.Look.OWN to "own", com.adabala.parichayalu.ui.Look.MEDHA to "medha")
+        for ((look, name) in looks) for (mode in listOf(com.adabala.parichayalu.ui.Mode.LIGHT, com.adabala.parichayalu.ui.Mode.DARK)) {
+            ui { m.notice = null; m.home(); m.dress(look, 165f); m.light(mode) }; shot("30-$name-${mode.name.lowercase()}-home")
+        }
+        ui { m.light(com.adabala.parichayalu.ui.Mode.LIGHT); m.go(Screen.Person("anu")) }; shot("31-person")
+        ui { m.home(); m.dress(com.adabala.parichayalu.ui.Look.OWN, 165f); m.go(Screen.Settings) }; shot("32-colours")
+        for (h in 0 until 360 step 5) for (dark in listOf(false, true)) com.adabala.parichayalu.ui.fromHue(h.toFloat(), dark).run {
+            val pairs = listOf(ink to ground, soft to ground, soft to panel, primary to ground, primary to panel, onPrimary to primary, onSpark to spark, hero.on to hero.fill) + people.map { it.on to it.fill }
+            pairs.forEachIndexed { i, (a, b) -> assertTrue("hue $h dark $dark pair $i ${com.adabala.parichayalu.ui.contrast(a, b)}", com.adabala.parichayalu.ui.contrast(a, b) >= 4.5f) }
+        }
+        ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home() }
     }
 }

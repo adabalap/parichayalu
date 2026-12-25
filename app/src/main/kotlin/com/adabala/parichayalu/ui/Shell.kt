@@ -42,9 +42,12 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import android.Manifest
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
 import com.adabala.parichayalu.Export
 import java.time.Instant
@@ -58,7 +61,7 @@ fun AppUi(m: AppModel) {
     BackHandler(m.stack.size > 1) { m.back() }
     val view = LocalView.current
     val top = m.stack.last()
-    val onColour = !m.locked && (top == Screen.Bring || (top == Screen.Home && m.people.isEmpty()) || (top is Screen.Person && powder(top.id).on == Color.White))
+    val onColour = !m.locked && (((top == Screen.Bring || (top == Screen.Home && m.people.isEmpty())) && c.hero.on.luminance() > 0.5f) || (top is Screen.Person && c.of(top.id).on.luminance() > 0.5f))
     val bottomOnColour = onColour && top !is Screen.Person
     LaunchedEffect(onColour, bottomOnColour, c.dark, top) {
         (view.context as? android.app.Activity)?.window?.let { w -> WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !onColour && (!c.dark || top is Screen.Person); isAppearanceLightNavigationBars = !bottomOnColour && !c.dark } }
@@ -83,14 +86,14 @@ fun AppUi(m: AppModel) {
         }
         m.busy?.let { b ->
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(24.dp).clip(RoundedCornerShape(27.dp)).background(c.ink).padding(horizontal = 22.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = c.marigold, strokeWidth = 3.dp); Text(b, style = Type.strong, color = c.ground, modifier = Modifier.padding(start = 14.dp))
+                CircularProgressIndicator(Modifier.size(20.dp), color = c.spark, strokeWidth = 3.dp); Text(b, style = Type.strong, color = c.ground, modifier = Modifier.padding(start = 14.dp))
             }
         }
         m.notice?.takeIf { m.busy == null }?.let { n ->
             LaunchedEffect(n) { kotlinx.coroutines.delay(if (n.action == null) 5000 else 9000); if (m.notice === n) m.notice = null }
             Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.ink).padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
                 Text(n.text, style = Type.body.copy(lineHeight = Type.small.lineHeight * 1.1f), color = c.ground, modifier = Modifier.weight(1f).padding(vertical = 6.dp))
-                if (n.action != null) Link(n.action, { m.notice = null; n.run() }, color = if (c.dark) c.onRani else c.marigold)
+                if (n.action != null) Link(n.action, { m.notice = null; n.run() }, color = if (c.dark) c.hero.fill else c.spark)
                 else IconTap(Glyph.CLOSE, "Dismiss", { m.notice = null }, tint = c.ground)
             }
         }
@@ -246,6 +249,7 @@ private fun SettingsScreen(m: AppModel) {
         TopBar(m::back)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 40.dp)) {
             Text("Settings", style = Type.title, color = c.ink)
+            Section("Colours") { Colours(m) }
             Section("Caller ID and WhatsApp") {
                 Switch("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
             }
@@ -263,13 +267,46 @@ private fun SettingsScreen(m: AppModel) {
                 Switch("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu)
             }
             Section("About") {
-                Text("Parichayalu has no internet permission, so it can't send your people anywhere. Free software under GPL-3.0. Letters: Anek Telugu by Ek Type.", style = Type.small, color = c.soft)
+                Text("Parichayalu has no internet permission, so it can't send your people anywhere. Free software under GPL-3.0.", style = Type.small, color = c.soft)
             }
         }
     }
     if (asking) PassphraseDialog("Choose a passphrase", "You'll need it to open this backup. Write it down somewhere safe.", confirm = true, action = "Next", { p -> asking = false; passphrase = p; saveBackup.launch("Parichayalu-${LocalDate.now()}.prchbk") }) { asking = false }
     if (explain) Ask("Share names with other apps?", "Parichayalu will add names and numbers to the phone's own contacts, except for anyone set to Nothing. Any app with contacts access can read them, not only the dialer and WhatsApp. People still saved in Google or Samsung Contacts will appear there too.", "Share", { explain = false
         if (m.allowed(Manifest.permission.WRITE_CONTACTS) && m.allowed(Manifest.permission.READ_CONTACTS)) m.shareNames(true) else allow.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }) { explain = false }
+}
+
+@Composable
+private fun Colours(m: AppModel) {
+    val c = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(Look.MEDHA to "Medha", Look.PHONE to "My phone", Look.OWN to "My colour").filter { it.first != Look.PHONE || phoneHasColours }.forEach { (look, name) ->
+            val p = paletteFor(look, m.hue, c.dark)
+            val on = m.look == look
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(p.panel).border(if (on) 3.dp else 1.dp, if (on) c.primary else c.line, RoundedCornerShape(24.dp))
+                .selectable(on, role = Role.RadioButton) { m.dress(look) }.padding(horizontal = 6.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) { listOf(p.primary, p.spark, p.people[3].fill).forEach { Box(Modifier.size(28.dp).clip(CircleShape).background(it).border(2.dp, p.panel, CircleShape)) } }
+                Text(name, style = Type.small.copy(fontWeight = Type.strong.fontWeight), color = p.ink, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+    if (m.look == Look.OWN) {
+        var hue by remember { mutableFloatStateOf(m.hue) }
+        val rainbow = remember { androidx.compose.ui.graphics.Brush.horizontalGradient((0..12).map { Color.hsl((it * 30f).coerceAtMost(359f), 0.6f, 0.55f) }) }
+        Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(16.dp).clip(RoundedCornerShape(8.dp)).background(rainbow))
+            Slider(hue, { hue = it; m.dress(Look.OWN, it, keep = false) }, Modifier.semantics { contentDescription = "Colour" }, valueRange = 0f..359f, onValueChangeFinished = { m.dress(Look.OWN, hue) },
+                colors = SliderDefaults.colors(thumbColor = c.primary, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
+        }
+    }
+    Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(Mode.PHONE to "Like my phone", Mode.LIGHT to "Light", Mode.DARK to "Dark").forEach { (v, name) ->
+            val on = m.mode == v
+            Box(Modifier.clip(RoundedCornerShape(24.dp)).background(if (on) c.primary else c.panel).selectable(on, role = Role.RadioButton) { m.light(v) }.heightIn(min = 48.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Text(name, style = Type.small.copy(fontWeight = Type.strong.fontWeight), color = if (on) c.onPrimary else c.ink)
+            }
+        }
+    }
 }
 
 @Composable

@@ -49,25 +49,26 @@ import com.adabala.parichayalu.core.Contact
 @Composable
 fun BringScreen(m: AppModel, first: Boolean) {
     val c = LocalPalette.current
-    val ground = Color(0xFFD80E5A)
+    val ground = c.hero.fill
+    val on = c.hero.on
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::openFile) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) m.go(Screen.Pick) else m.notice = Notice("Without that permission, use a file instead: export one from your current contacts app")
     }
     Column(Modifier.fillMaxSize().background(ground).safeDrawingPadding(), verticalArrangement = Arrangement.SpaceBetween) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            if (!first) Row(Modifier.padding(start = 10.dp, top = 6.dp)) { IconTap(Glyph.BACK, "Back", m::back, tint = Color.White) }
+            if (!first) Row(Modifier.padding(start = 10.dp, top = 6.dp)) { IconTap(Glyph.BACK, "Back", m::back, tint = on) }
             Column(Modifier.padding(horizontal = 24.dp)) {
-                if (first) Image(painterResource(R.drawable.ic_front), null, Modifier.size(210.dp).offset(x = (-50).dp))
-                Text(if (first) "Your book is empty. Who goes in it?" else "Who else goes in?", style = Type.title.copy(fontSize = Type.hero.fontSize * 0.8f, lineHeight = Type.hero.lineHeight * 0.82f), color = Color.White)
+                if (first) Image(painterResource(R.drawable.ic_mark), null, Modifier.size(210.dp).offset(x = (-50).dp))
+                Text(if (first) "Your book is empty. Who goes in it?" else "Who else goes in?", style = Type.title.copy(fontSize = Type.hero.fontSize * 0.8f, lineHeight = Type.hero.lineHeight * 0.82f), color = on)
                 Text(if (first) "Parichayalu hasn't looked at your phone's contacts. Nothing comes in until you choose." else "Anyone already in your book is left as they are.",
-                    style = Type.body, color = Color.White, modifier = Modifier.padding(top = 12.dp, bottom = 20.dp))
+                    style = Type.body, color = on, modifier = Modifier.padding(top = 12.dp, bottom = 20.dp))
             }
         }
         Column(Modifier.padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Choice("Copy from this phone", "Pick everyone, or only some people", c.marigold, c.onMarigold) { if (m.allowed(Manifest.permission.READ_CONTACTS)) m.go(Screen.Pick) else ask.launch(Manifest.permission.READ_CONTACTS) }
-            Choice("Open a file", "Google, Outlook, Samsung or a backup", Color.White, Color(0xFF2A1230)) { pickFile.launch(arrayOf("*/*")) }
-            Choice("Add one person", "Type in a name and number", Color.Transparent, Color.White) { m.go(Screen.Edit(Contact(), isNew = true)) }
+            Choice("Copy from this phone", "Pick everyone, or only some people", c.spark, c.onSpark) { if (m.allowed(Manifest.permission.READ_CONTACTS)) m.go(Screen.Pick) else ask.launch(Manifest.permission.READ_CONTACTS) }
+            Choice("Open a file", "Google, Outlook, Samsung or a backup", on, ground) { pickFile.launch(arrayOf("*/*")) }
+            Choice("Add one person", "Type in a name and number", Color.Transparent, on) { m.go(Screen.Edit(Contact(), isNew = true)) }
         }
     }
 }

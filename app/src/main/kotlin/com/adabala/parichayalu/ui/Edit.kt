@@ -120,7 +120,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
                 val shown = if (options.any { it.second == expires }) options else options + ("Until ${niceDate(expires)}" to expires)
                 shown.forEach { (label, v) ->
                     val on = v == expires
-                    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(if (on) c.marigold else c.panel).clickable(role = Role.RadioButton) { expires = v }.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 11.dp)) { Text(label, style = Type.strong, color = if (on) c.onMarigold else c.ink) }
+                    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(if (on) c.spark else c.panel).clickable(role = Role.RadioButton) { expires = v }.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 11.dp)) { Text(label, style = Type.strong, color = if (on) c.onSpark else c.ink) }
                 }
             }
             if (expires.isNotEmpty()) Text("After that, other apps stop seeing them and you'll be asked whether to delete them.", style = Type.small, color = c.soft)
