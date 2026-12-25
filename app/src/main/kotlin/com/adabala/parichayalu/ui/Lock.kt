@@ -19,6 +19,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -38,6 +42,10 @@ fun LockGate(m: AppModel, content: @Composable () -> Unit) {
     else if (m.stack.last() is Screen.Edit) Box(Modifier.fillMaxSize().clearAndSetSemantics { }) { content() }
     if (!m.shut) return
 
+    var bare by remember { mutableStateOf(false) }
+    val asked = m.stack.last() as? Screen.Keypad // another app wants to dial a number
+    if (m.phoneApp && (bare || asked != null)) { androidx.activity.compose.BackHandler { bare = false; if (asked != null) m.back() }; KeypadScreen(m, asked?.number.orEmpty(), names = false) { bare = false; if (asked != null) m.back() }; return }
+
     val pin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (it.resultCode == Activity.RESULT_OK) m.unlocked() }
     fun ask() {
         val guard = activity.getSystemService(KeyguardManager::class.java)
@@ -52,6 +60,7 @@ fun LockGate(m: AppModel, content: @Composable () -> Unit) {
             Icon(Glyph.LOCK.icon, null, Modifier.size(48.dp), tint = LocalPalette.current.primary)
             Text("Your book is locked", style = Type.title, color = LocalPalette.current.ink)
             Pill("Unlock", ::ask)
+            if (m.phoneApp) Link("Keypad", { bare = true }, glyph = Glyph.KEYS)
         }
     }
 }

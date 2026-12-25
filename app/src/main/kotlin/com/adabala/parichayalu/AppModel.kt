@@ -29,6 +29,10 @@ import com.adabala.parichayalu.core.ImportResult
 import com.adabala.parichayalu.core.Name
 import com.adabala.parichayalu.core.Phones
 import com.adabala.parichayalu.core.Search
+import com.adabala.parichayalu.calls.CallHistory
+import com.adabala.parichayalu.calls.Line
+import com.adabala.parichayalu.core.CallEntry
+import com.adabala.parichayalu.core.CallKind
 import com.adabala.parichayalu.core.Telugu
 import com.adabala.parichayalu.core.UndoResult
 import com.adabala.parichayalu.core.Upcoming
@@ -67,6 +71,8 @@ sealed interface Screen {
     data object Arrivals : Screen
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
+    data object Calls : Screen
+    data class Keypad(val number: String = "") : Screen
     data class Members(val group: String) : Screen
     data class Problems(val list: List<ImportProblem>) : Screen
 }
@@ -170,6 +176,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // everything on screen changes together
         reseat(people, byName)
         people = byName; search = index; duplicates = pairs
+        numbers = byName.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.filter { it.first.isNotEmpty() }.toMap()
         gather(); regroup()
         upcoming = Calendar.upcoming(byName, today); lapsed = Calendar.lapsed(byName, today)
         auto.changed(withContext(io) { vault!!.lastChangeId() })
@@ -443,8 +450,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun left() { leftAt = android.os.SystemClock.elapsedRealtime() }
     fun returned() {
         if (lockOn && leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 60_000) shut = true
-        readAuto(); checkPhone()
+        readAuto(); checkPhone(); checkPhoneApp()
     }
+
+    // ---------- calls ----------
+    /** True while this is the phone's phone app. */
+    var phoneApp by mutableStateOf(Line.holds(app)); private set
+    var calls by mutableStateOf<List<CallEntry>?>(null); private set
+    private val log = CallHistory(app)
+    fun checkPhoneApp() { val now = Line.holds(context); if (now != phoneApp) Trail.note(if (now) "Now the phone app" else "No longer the phone app"); phoneApp = now; if (!now && stack.last() == Screen.Calls) home() }
+    fun loadCalls() = work(null) { if (allowed(Manifest.permission.READ_CALL_LOG)) calls = withContext(Dispatchers.IO) { if (phoneApp) runCatching { log.seen() }; log.read() } }
+    fun removeCalls(ids: List<Long>) = work(null) { withContext(Dispatchers.IO) { log.remove(ids) }; loadCalls() }
+    fun lastDialled(): String? = calls?.firstOrNull { it.kind == CallKind.OUTGOING }?.number
+    private var numbers: Map<String, Contact> = emptyMap()
+    fun who(number: String): Contact? = numbers[phones.normalize(number)]
 
     // ---------- you ----------
     var me by mutableStateOf(prefs.getString("me", null)); private set
@@ -482,9 +501,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     emails = listOf(extra(ContactsContract.Intents.Insert.EMAIL)).filter { it.isNotEmpty() }.map { Entry(it) },
                     company = extra(ContactsContract.Intents.Insert.COMPANY)), isNew = true))
             }
+            Intent.ACTION_DIAL -> { home(); if (phoneApp) go(Screen.Calls); go(Screen.Keypad(intent.data?.schemeSpecificPart.orEmpty())) }
             HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) go(Screen.Person(id)) else notice = Notice("This person is no longer in your book") } }
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
-            Intent.ACTION_VIEW -> intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }
+            Intent.ACTION_VIEW -> if (intent.type == android.provider.CallLog.Calls.CONTENT_TYPE) { if (phoneApp) tab(Screen.Calls) } else intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }
         }
     }
 

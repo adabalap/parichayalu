@@ -55,7 +55,7 @@ fun AppUi(m: AppModel) {
     BackHandler(m.stack.size > 1) { m.back() }
     val view = LocalView.current
     LaunchedEffect(c.dark) { (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !c.dark; isAppearanceLightNavigationBars = !c.dark } } }
-    val tabbed = m.ready && !m.locked && m.people.isNotEmpty() && m.stack.last().let { it == Screen.Home || it is Screen.People || it == Screen.Organise }
+    val tabbed = m.ready && !m.locked && m.people.isNotEmpty() && m.stack.last().let { it == Screen.Home || it is Screen.People || it == Screen.Organise || it == Screen.Calls }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val open = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
@@ -67,7 +67,7 @@ fun AppUi(m: AppModel) {
         if (m.locked) LockedScreen(m)
         else if (m.ready) androidx.compose.animation.SharedTransitionLayout { val shared = this
         AnimatedContent(m.stack.last(), contentKey = { s -> when (s) { is Screen.Person -> "p" + s.id; is Screen.Compare -> "c" + s.pair.ids; else -> s::class } },
-            transitionSpec = { fun top(x: Screen) = x == Screen.Home || x is Screen.People || x == Screen.Organise
+            transitionSpec = { fun top(x: Screen) = x == Screen.Home || x is Screen.People || x == Screen.Organise || x == Screen.Calls
                 fun zooms(x: Screen, y: Screen) = (x == Screen.Home || x is Screen.People) && y is Screen.Person
                 if (top(initialState) && top(targetState)) fadeIn(tween(150)) togetherWith fadeOut(tween(100))
                 else if (zooms(initialState, targetState) || zooms(targetState, initialState)) fadeIn(tween(280)) togetherWith fadeOut(tween(200))
@@ -91,6 +91,8 @@ fun AppUi(m: AppModel) {
                 is Screen.Qr -> m.person(s.id)?.let { QrScreen(m, it) } ?: LaunchedEffect(Unit) { m.back() }
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
+                Screen.Calls -> CallsScreen(m)
+                is Screen.Keypad -> KeypadScreen(m, s.number)
                 is Screen.Members -> MembersScreen(m, s.group)
             }
             }
@@ -132,7 +134,7 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
             Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
-            Item(Glyph.CHECK, "Make this my contacts app") { m.go(Screen.Default) }
+            Item(Glyph.CHECK, "My contacts and phone app") { m.go(Screen.Default) }
             Item(Glyph.GEAR, "Settings") { m.go(Screen.Settings) }
         }
     }
@@ -314,7 +316,7 @@ private fun SettingsScreen(m: AppModel) {
                 }
             }
             Section("On this phone") {
-                Go("Make this my contacts app", "Use Parichayalu when other apps need contacts", Glyph.CHECK, { m.go(Screen.Default) })
+                Go("My contacts and phone app", "Use Parichayalu for contacts, calls or both", Glyph.CHECK, { m.go(Screen.Default) })
                 Go("Problem log", "Read or send it if something goes wrong", Glyph.LIST, { m.go(Screen.Log) })
             }
             Section("Letters") { Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu) }
@@ -331,13 +333,14 @@ private fun DefaultScreen(m: AppModel) {
     val ctx = LocalContext.current
     var look by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { look++; onPauseOrDispose { } } // check again after a visit to Settings
-    Scaffold(topBar = { TopBar("My contacts app", m::back) }) { pad ->
+    Scaffold(topBar = { TopBar("Contacts and phone app", m::back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Text("Android has no single switch for this, so each job is set on its own.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp))
             Section("Names on calls and in WhatsApp") {
                 ListItem({ Text(if (m.sharing) "On" else "Off") }, supportingContent = { Text(if (m.sharing) "The dialer, WhatsApp and the car can show the people you share." else "Calls show only the people in the phone's own contacts.") },
                     trailingContent = { if (m.sharing) Icon(Glyph.CHECK.icon, "Done", tint = c.primary) else Pill("Turn on", { m.go(Screen.Settings) }) }, colors = Clear)
             }
+            PhoneApp(m)
             key(look) {
                 AppModel.Job.entries.forEach { job ->
                     val now = remember(look) { m.handler(job) }
@@ -354,7 +357,38 @@ private fun DefaultScreen(m: AppModel) {
                     }
                 }
             }
-            Section("The dialer") { Text("The Contacts tab inside your phone's dialer belongs to the phone maker and can't be replaced. It does show everyone you share from here.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+            if (!m.phoneApp) Section("The dialer") { Text("The Contacts tab inside your phone's own dialer can't be replaced. It does show everyone you share from here.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        }
+    }
+}
+
+/** Turning the phone app part on, and off again. */
+@Composable
+private fun PhoneApp(m: AppModel) {
+    val c = LocalPalette.current
+    val ctx = LocalContext.current
+    if (!remember { com.adabala.parichayalu.calls.Line.possible(ctx) }) return
+    var refused by remember { mutableStateOf(false) }
+    val bell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        m.checkPhoneApp(); refused = !m.phoneApp
+        if (m.phoneApp && android.os.Build.VERSION.SDK_INT >= 33 && !m.allowed(Manifest.permission.POST_NOTIFICATIONS)) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    fun visit(i: Intent) { runCatching { ctx.startActivity(i) } }
+    Section("Phone calls") {
+        if (m.phoneApp) {
+            ListItem({ Text("Parichayalu is your phone app") }, supportingContent = { Text("It rings, shows who is calling and keeps your recent calls. Emergency calls still use the dialer that came with the phone.") }, trailingContent = { Icon(Glyph.CHECK.icon, "Done", tint = c.primary) }, colors = Clear)
+            val fix = com.adabala.parichayalu.calls.Line.fullScreenFix(ctx)
+            if (fix != null) Go("Show calls on the lock screen", "Android needs your permission for this. Tap to allow it.", Glyph.LOCK, { visit(fix) })
+            Go("Blocked numbers", "Android's own list", Glyph.CLOSE, { runCatching { visit(ctx.getSystemService(android.telecom.TelecomManager::class.java).createManageBlockedNumbersIntent()) } })
+            Go("Go back to the phone's own dialer", "Opens default apps. Choose the other one under Phone app.", Glyph.BACK, { visit(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) })
+        } else {
+            Text("Parichayalu can be your phone app too, with its own keypad, call screen and recent calls. You can switch back at any time.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            if (refused) {
+                Text("Android didn't allow it. If it said \"Restricted setting\", open App info, tap the three dots at the top, then \"Allow restricted settings\". Then come back and try again.", style = Type.small, color = c.scheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                Pill("Open App info", { visit(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))) }, Modifier.padding(start = 16.dp, top = 12.dp), solid = false)
+            }
+            Pill("Make it my phone app", { runCatching { ask.launch(com.adabala.parichayalu.calls.Line.request(ctx)) }.onFailure { refused = true } }, Modifier.padding(16.dp))
         }
     }
 }

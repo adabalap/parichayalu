@@ -56,7 +56,7 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-/** The three top-level screens share Material's navigation bar and an add button. */
+/** The top-level screens share Material's navigation bar and an add button. */
 @Composable
 fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) = Scaffold(
     topBar = top,
@@ -64,12 +64,13 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
         NavigationBar(containerColor = LocalPalette.current.ground) {
             NavigationBarItem(here == Screen.Home, { m.home() }, { Icon(Glyph.HOME.icon, null) }, label = { Text("Home") })
             NavigationBarItem(here is Screen.People, { m.tab(Screen.People()) }, { Icon(Glyph.CROWD.icon, null) }, label = { Text("People") })
+            if (m.phoneApp) NavigationBarItem(here == Screen.Calls, { m.tab(Screen.Calls) }, { Icon(Glyph.CALL.icon, null) }, label = { Text("Calls") })
             NavigationBarItem(here == Screen.Organise, { m.tab(Screen.Organise) }, {
                 BadgedBox({ if (m.duplicates.isNotEmpty()) Badge { Text("${m.duplicates.size}") } }) { Icon(Glyph.LIST.icon, null) }
             }, label = { Text("Organise") })
         }
     },
-    floatingActionButton = { if (here is Screen.People) FloatingActionButton({ m.go(Screen.Edit(Contact(), isNew = true)) }) { Icon(Glyph.ADD.icon, "Add someone") } },
+    floatingActionButton = { if (here == Screen.Calls) FloatingActionButton({ m.go(Screen.Keypad()) }) { Icon(Glyph.KEYS.icon, "Keypad") } else if (here is Screen.People) FloatingActionButton({ m.go(Screen.Edit(Contact(), isNew = true)) }) { Icon(Glyph.ADD.icon, "Add someone") } },
     content = content,
 )
 
@@ -132,6 +133,16 @@ private fun Groups(m: AppModel, onNew: () -> Unit) {
     }
 }
 
+/** One petal of [n], from the middle towards [degrees], fading in from the centre. */
+fun androidx.compose.ui.graphics.drawscope.DrawScope.petal(n: Int, degrees: Float, far: Float, colour: Color, strength: Float) {
+    val mid = center; val a = Math.toRadians(degrees.toDouble()).toFloat()
+    val spread = min(Math.PI.toFloat() / n * 1.1f, 0.62f)
+    fun at(t: Float, r: Float) = Offset(mid.x + cos(a + t) * r * far, mid.y + sin(a + t) * r * far)
+    val tip = at(0f, 1f); val l1 = at(-spread * 0.9f, 0.42f); val l2 = at(-spread * 0.62f, 0.9f); val r1 = at(spread * 0.9f, 0.42f); val r2 = at(spread * 0.62f, 0.9f)
+    val shape = Path().apply { moveTo(mid.x, mid.y); cubicTo(l1.x, l1.y, l2.x, l2.y, tip.x, tip.y); cubicTo(r2.x, r2.y, r1.x, r1.y, mid.x, mid.y); close() }
+    drawPath(shape, Brush.radialGradient(0.12f to colour.copy(alpha = 0.10f), 1f to colour.copy(alpha = strength), center = mid, radius = far.coerceAtLeast(1f)))
+}
+
 /**
  * The closest people as a muggu flower in rainbow order. Turn it with a finger and it settles on a petal.
  * Names always sit outside the petals: above in the top half, below in the bottom half.
@@ -169,16 +180,7 @@ fun Flower(close: List<Contact>, m: AppModel, spins: Boolean, spare: Boolean = f
             }
         }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.matchParentSize()) {
-                val mid = center; val far = reach.toPx() * bloom.value
-                val spread = min(Math.PI.toFloat() / n * 1.1f, 0.62f)
-                for (i in 0 until n) {
-                    val a = rad(i)
-                    fun at(t: Float, r: Float) = Offset(mid.x + cos(a + t) * r * far, mid.y + sin(a + t) * r * far)
-                    val tip = at(0f, 1f); val l1 = at(-spread * 0.9f, 0.42f); val l2 = at(-spread * 0.62f, 0.9f); val r1 = at(spread * 0.9f, 0.42f); val r2 = at(spread * 0.62f, 0.9f)
-                    val petal = Path().apply { moveTo(mid.x, mid.y); cubicTo(l1.x, l1.y, l2.x, l2.y, tip.x, tip.y); cubicTo(r2.x, r2.y, r1.x, r1.y, mid.x, mid.y); close() }
-                    val colour = close.getOrNull(i)?.let { c.of(it.id).fill } ?: c.soft
-                    drawPath(petal, Brush.radialGradient(0.12f to colour.copy(alpha = 0.10f), 1f to colour.copy(alpha = if (i >= close.size) 0.18f else if (c.dark) 0.75f else 0.62f), center = mid, radius = far.coerceAtLeast(1f)))
-                }
+                for (i in 0 until n) petal(n, -90f + turn.value + i * 360f / n, reach.toPx() * bloom.value, close.getOrNull(i)?.let { c.of(it.id).fill } ?: c.soft, if (i >= close.size) 0.18f else if (c.dark) 0.75f else 0.62f)
             }
             fun spot(i: Int, down: Float, d: androidx.compose.ui.unit.Density) = with(d) { val a = rad(i); val r = reach.toPx() * bloom.value; IntOffset((cos(a) * r).roundToInt(), (sin(a) * r + down.dp.toPx()).roundToInt()) }
             for (i in 0 until n) {

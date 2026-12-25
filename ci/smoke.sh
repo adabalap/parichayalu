@@ -26,8 +26,9 @@ grep -qE 'Anu|Worth a look' smoke/locked.xml && echo "LOCK LEAKS" | tee -a smoke
 adb shell am force-stop $PKG; adb shell "run-as $PKG sed -i 's#<boolean name=\"lock\" value=\"true\" />##' shared_prefs/settings.xml"; adb shell locksettings clear --old 1234
 adb shell cmd package query-activities --brief -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2 | tee smoke/pickers.txt
 adb shell am start -W -n $PKG/.PickActivity -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2; shot 23-pick
+. ci/calls.sh
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home
 adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
 adb logcat -d > /tmp/logcat.txt
 grep -E 'Parichayalu|AndroidRuntime|TestRunner' /tmp/logcat.txt | tail -900 > smoke/log.txt
-grep -q '^OK (1 test)' smoke/journey.txt && ! grep -q 'FATAL EXCEPTION' /tmp/logcat.txt && echo "SMOKE OK" | tee smoke/result.txt
+grep -q '^OK (1 test)' smoke/journey.txt && ! grep -q 'FATAL EXCEPTION' /tmp/logcat.txt && ! grep -q '^FAIL' smoke/calls.txt && echo "SMOKE OK" | tee smoke/result.txt

@@ -128,7 +128,7 @@ class JourneyTest {
         ui { m.notice = null }; tap("Useful"); sees("2 people"); shot("08c-group"); tap("Everyone")
 
         // 5b. The side menu, a group from start to finish, and the flower
-        ui { m.home() }; rule.onNodeWithContentDescription("Menu").performClick(); sees("Make this my contacts app"); shot("40-menu"); rule.onAllNodesWithText("New group").onLast().performClick(); sees("Group name"); shot("40b-new-group"); tap("High school")
+        ui { m.home() }; rule.onNodeWithContentDescription("Menu").performClick(); sees("My contacts and phone app"); shot("40-menu"); rule.onAllNodesWithText("New group").onLast().performClick(); sees("Group name"); shot("40b-new-group"); tap("High school")
         tap("Ravi Teja"); tap("Meera Nair"); shot("41-members"); tap("Save 2"); until("two in the group") { m.people.count { "High school" in it.groups } == 2 }; assertEquals(Screen.People(group = "High school"), m.stack.last())
         ui { m.notice = null }; sees("2 people"); shot("41b-group"); rule.onNodeWithContentDescription("Group options").performClick(); tap("Rename group"); rule.onNodeWithText("Group name").performTextReplacement("School"); tap("Rename"); until("the new name") { m.people.count { "School" in it.groups } == 2 && m.groups == listOf("School", "Useful") }
         sees("2 people"); ui { m.notice = null }; rule.onNodeWithContentDescription("Group options").performClick(); tap("Remove group"); tap("Remove"); until("the group gone") { m.groups == listOf("Useful") }; assertEquals("only the group goes", 8, m.people.size); tap("Undo"); until("the group back") { m.people.count { "School" in it.groups } == 2 }

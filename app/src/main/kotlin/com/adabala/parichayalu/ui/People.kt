@@ -258,7 +258,7 @@ fun PersonScreen(m: AppModel, p: Contact) {
                 Row(Modifier.padding(start = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Keep", { m.save(p.copy(expiresOn = ""), "Kept") }); Pill("Delete", { m.back(); m.delete(listOf(p.id), "${p.label} deleted") }, solid = false) }
             }
             val number = (p.phones.firstOrNull { it.primary } ?: p.phones.firstOrNull())?.value
-            fun dial(n: String) { if (!ctx.open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null)))) missing() }
+            fun dial(n: String) { if (!com.adabala.parichayalu.calls.Line.call(ctx, n)) missing() }
             fun text(n: String) { if (!ctx.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", n, null)))) missing() }
             fun mail(a: String) { if (!ctx.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", a, null)))) missing() }
             if (number != null || p.emails.isNotEmpty()) Row(Modifier.padding(top = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {

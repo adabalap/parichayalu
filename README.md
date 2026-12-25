@@ -8,6 +8,7 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Backups are encrypted with your passphrase, and can make themselves in a folder you choose.
 - **A flower of your closest people.** Turn it with a finger, and choose who sits on each petal.
 - **Groups you name.** Relatives, colleagues, high school. They live in the side menu.
+- **Your phone app too, if you want.** Its own keypad, call screen and recent calls. Off until you turn it on.
 - **Can lock itself.** With your fingerprint, face or PIN.
 - **QR cards and home screen shortcuts.** A code holds only ways to reach someone, never your notes.
 - **Looks like yours.** Medha's indigo, your phone's own colours, or any colour you pick, in the phone's own font.

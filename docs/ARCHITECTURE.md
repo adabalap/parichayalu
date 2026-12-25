@@ -43,6 +43,16 @@ that permission and should not gain it. The connection should be a bound service
 
 `LockGate` wraps both the app and the picker other apps open. Until the phone's own check passes, no screen of the book is built, except an unfinished edit, which stays underneath a cover so it isn't lost. The lock guards the screen. Encryption guards the file.
 
+## Calls
+
+Off unless the person makes this their phone app. Then Android binds `CallService` for each call, `Hub` holds what is happening on the line, and `CallActivity` draws it. Three rules:
+
+- **A call matters more than a name.** Nothing waits for the book. The number shows first and the name follows. If the book can't be opened, the call still works.
+- **Android is the safety net.** If the service fails, Android uses the dialer that came with the phone. Emergency calls always go there.
+- **The lock screen shows a name and no more.** Notes appear only on an unlocked phone, and never while the app lock is on.
+
+`ci/calls.sh` makes real calls between the emulator and its simulated network.
+
 ## Promises the build checks
 
 - The app has no internet permission.
