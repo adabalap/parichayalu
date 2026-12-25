@@ -6,6 +6,7 @@ activity = "1.12.4"
 lifecycle = "2.10.0"
 compose = "1.10.0"
 material3 = "1.4.0"
+icons = "1.7.8"
 sqlcipher = "4.10.0"
 sqlite = "2.6.2"
 junit = "4.13.2"
@@ -20,6 +21,7 @@ compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
 compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
 compose-animation = { module = "androidx.compose.animation:animation", version.ref = "compose" }
 compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
+compose-icons = { module = "androidx.compose.material:material-icons-core", version.ref = "icons" }
 compose-test = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "compose" }
 compose-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "compose" }
 sqlcipher = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }

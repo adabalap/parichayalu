@@ -1,46 +1,54 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+
 package com.adabala.parichayalu.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.Manifest
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.adabala.parichayalu.AppModel
-import com.adabala.parichayalu.Notice
-import com.adabala.parichayalu.Screen
+import com.adabala.parichayalu.*
+import com.adabala.parichayalu.R
 import com.adabala.parichayalu.core.*
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
-import com.adabala.parichayalu.data.PhoneContacts
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.*
+import java.time.format.DateTimeFormatter
 
 private val PhoneLabels = listOf("mobile", "home", "work", "main", "other")
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
     val c = LocalPalette.current
@@ -60,7 +68,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
     var picking by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) photo = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }.getOrNull()?.let { PhoneContacts.shrink(it) } ?: photo.also { m.notice = Notice("That picture could not be opened") }
+        if (uri != null) photo = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }.getOrNull()?.let { com.adabala.parichayalu.data.PhoneContacts.shrink(it) } ?: photo.also { m.notice = Notice("That picture could not be opened") }
     }
 
     // Only what this screen shows is changed. Everything else on the contact is carried over.
@@ -77,18 +85,14 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
     fun leave() { if (changed) leaving = true else m.back() }
     BackHandler { leave() }
 
-    Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
-        TopBar(::leave) {
-            Pill("Save", {
-                m.save(now) { m.back(); if (isNew) m.go(Screen.Person(now.id)) }
-            }, modifier = Modifier.padding(end = 4.dp), enabled = now.hasContent && changed)
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(if (isNew) "Who is it?" else "Edit", style = Type.title, color = c.ink)
+    Scaffold(topBar = {
+        TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ m.save(now) { m.back(); if (isNew) m.go(Screen.Person(now.id)) } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
+    }) { pad ->
+        Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (now.label.isNotEmpty() || photo != null) Face(now, 72.dp, m.teluguLetters)
                 Link(if (photo == null) "Add a photo" else "Change photo", { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                if (photo != null) Link("Remove", { photo = null }, color = c.soft)
+                if (photo != null) Link("Remove", { photo = null })
             }
             Field("Name", given, { given = it }, caps = KeyboardCapitalization.Words)
             Field("Family name", family, { family = it }, caps = KeyboardCapitalization.Words)
@@ -102,7 +106,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
                     }
                 }
             }
-            Link("Another number", { phones += Entry("", "mobile") }, Modifier.offset(x = (-8).dp))
+            Link("Another number", { phones += Entry("", "mobile") }, glyph = Glyph.ADD)
             Field("What to remember", notes, { notes = it }, caps = KeyboardCapitalization.Sentences, lines = 3)
             Text("Where you met, what they do, who introduced you. You can search for any of it later.", style = Type.small, color = c.soft)
             emails.forEachIndexed { i, e -> Field("Email", e.value, { emails[i] = e.copy(value = it) }, keyboard = KeyboardType.Email) }
@@ -110,17 +114,16 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
             Field("Company", company, { company = it }, caps = KeyboardCapitalization.Words)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text("Birthday", style = Type.small, color = c.soft); Text(if (birthday.isEmpty()) "Not set" else niceDate(birthday), style = Type.body, color = c.ink) }
-                if (birthday.isNotEmpty()) Link("Clear", { birthday = "" }, color = c.soft)
+                if (birthday.isNotEmpty()) Link("Clear", { birthday = "" })
                 Link("Choose", { picking = true })
             }
-            Text("Keep them", style = Type.head, color = c.ink, modifier = Modifier.padding(top = 8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Keep them", style = Type.strong, color = c.ink, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val today = LocalDate.now()
                 val options = listOf("Always" to "", "A week" to today.plusWeeks(1).toString(), "A month" to today.plusMonths(1).toString(), "A year" to today.plusYears(1).toString())
                 val shown = if (options.any { it.second == expires }) options else options + ("Until ${niceDate(expires)}" to expires)
                 shown.forEach { (label, v) ->
-                    val on = v == expires
-                    Box(Modifier.clip(RoundedCornerShape(24.dp)).background(if (on) c.spark else c.panel).clickable(role = Role.RadioButton) { expires = v }.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 11.dp)) { Text(label, style = Type.strong, color = if (on) c.onSpark else c.ink) }
+                    FilterChip(v == expires, { expires = v }, { Text(label) }, leadingIcon = if (v == expires) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null)
                 }
             }
             if (expires.isNotEmpty()) Text("After that, other apps stop seeing them and you'll be asked whether to delete them.", style = Type.small, color = c.soft)

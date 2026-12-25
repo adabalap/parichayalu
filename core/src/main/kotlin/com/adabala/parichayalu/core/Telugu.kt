@@ -74,11 +74,11 @@ object Telugu {
 }
 
 /** Finds people by name in either script, number, place, job, group or anything in the notes. */
-class Search(contacts: List<Contact>) {
+class Search(val all: List<Contact>) {
     private class Row(val contact: Contact, val names: List<String>, val rest: List<String>, val digits: List<String>)
     private val split = Regex("[^\\p{L}\\p{M}\\p{N}]+")
     private fun words(s: String) = s.split(split).filter { it.isNotEmpty() }.map(Telugu::fold)
-    private val rows = contacts.map { c ->
+    private val rows = all.map { c ->
         Row(c, words((listOf(c.label, c.name.full) + c.nicknames).joinToString(" ")),
             words((c.notes + c.groups + c.departments + c.company + c.jobTitle + c.addresses.map { "${it.street} ${it.extended} ${it.city} ${it.region} ${it.country}" } +
                 c.relations.flatMap { listOf(it.name, it.type) } + c.emails.map { it.value }).joinToString(" ")),

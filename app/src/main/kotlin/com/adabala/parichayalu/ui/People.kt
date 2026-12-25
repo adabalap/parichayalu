@@ -1,73 +1,116 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+
 package com.adabala.parichayalu.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.Manifest
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.adabala.parichayalu.AppModel
-import com.adabala.parichayalu.Notice
-import com.adabala.parichayalu.Screen
+import com.adabala.parichayalu.*
+import com.adabala.parichayalu.R
 import com.adabala.parichayalu.core.*
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalContext
-import java.time.LocalDate
+import java.time.*
 import java.time.format.DateTimeFormatter
 
-@Composable
-fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1) {
-    val c = LocalPalette.current
-    OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, textStyle = Type.body, singleLine = lines == 1, minLines = lines, shape = RoundedCornerShape(20.dp),
-        keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.primary, unfocusedBorderColor = c.soft, focusedLabelColor = c.primary, cursorColor = c.primary))
-}
+private const val CLOSE = "\u0000close"
 
 @Composable
 fun PeopleScreen(m: AppModel, focus: Boolean) {
     val c = LocalPalette.current
+    val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
+    var group by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    var grouping by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val box = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (focus) box.requestFocus() }
-    val found = remember(m.search, query) { m.search.find(query) }
-    Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
-        TopBar(m::back) { Link("Add", { m.go(Screen.Bring) }) }
-        Text(if (query.isBlank()) (if (m.people.size == 1) "1 person" else "${m.people.size} people") else "${found.size} found", style = Type.title, color = c.ink, modifier = Modifier.padding(horizontal = 24.dp))
-        Field("Name, తెలుగు, place, note or number", query, { query = it }, Modifier.padding(horizontal = 24.dp, vertical = 8.dp).focusRequester(box))
-        LazyColumn(Modifier.weight(1f)) {
-            items(found, key = { it.id }) { p ->
-                PersonRow(p, m.teluguLetters, { m.go(Screen.Person(p.id)) }, Modifier.animateItem()) {
-                    if (p.privacy == Privacy.PRIVATE) Text("Private", style = Type.small, color = c.soft)
-                    IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove ${p.label} from close people" else "Add ${p.label} to close people", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.primary else c.soft)
-                }
+    LaunchedEffect(focus) { if (focus) box.requestFocus() }
+    val found = remember(m.people, query, group) { m.find(query).filter { p -> group == null || (if (group == CLOSE) p.starred else group in p.groups) } }
+    val chosen = m.people.filter { it.id in picked }
+    BackHandler(picked.isNotEmpty()) { picked = emptySet() }
+    fun toggle(id: String) { picked = if (id in picked) picked - id else picked + id }
+
+    Tabs(m, Screen.People(), top = {
+        if (chosen.isNotEmpty()) TopBar("${chosen.size} selected", { picked = emptySet() }, close = true) {
+            IconTap(Glyph.STAR_ON, "Add to close people", { m.saveAll(chosen.map { it.copy(starred = true) }, "Added to close people"); picked = emptySet() })
+            IconTap(Glyph.LIST, "Add to a group", { grouping = true })
+            IconTap(Glyph.SHARE, "Share", { m.send(chosen, ctx) })
+            IconTap(Glyph.DELETE, "Delete", { deleting = true })
+        } else Column(Modifier.statusBarsPadding()) {
+            TextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(box), placeholder = { Text("Name, తెలుగు, place, note or number", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = CircleShape,
+                leadingIcon = { Icon(Glyph.SEARCH.icon, null) }, trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { query = "" }) },
+                colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (listOf(null to "Everyone", CLOSE to "Close") + m.groups.map { it to it }).forEach { (k, name) -> FilterChip(group == k, { group = if (group == k) null else k }, { Text(name) }, leadingIcon = if (group == k) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
             }
-            if (found.isEmpty()) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.ink, modifier = Modifier.padding(24.dp)) }
+        }
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+            item { Text(if (query.isBlank()) (if (found.size == 1) "1 person" else "${found.size} people") else "${found.size} found", style = Type.label, color = c.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+            items(found, key = { it.id }) { p ->
+                val on = p.id in picked
+                ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    Modifier.animateItem().combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = { toggle(p.id) }) { if (picked.isEmpty()) m.go(Screen.Person(p.id)) else toggle(p.id) }.semantics { if (picked.isNotEmpty()) selected = on },
+                    supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    leadingContent = { if (on) Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK.icon, null, tint = c.scheme.onPrimary) } else Face(p, 44.dp, m.teluguLetters) },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (p.privacy == Privacy.PRIVATE) Text("Private")
+                            if (picked.isEmpty()) IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove ${p.label} from close people" else "Add ${p.label} to close people", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.primary else c.soft)
+                        }
+                    }, colors = ListItemDefaults.colors(containerColor = if (on) c.scheme.secondaryContainer else Color.Transparent))
+            }
+            if (found.isEmpty()) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
         }
     }
+    if (grouping) GroupDialog(m, { grouping = false }) { g -> m.saveAll(chosen.map { it.copy(groups = it.groups + g) }, "Added to $g"); picked = emptySet() }
+    if (deleting) Ask("Delete ${if (chosen.size == 1) chosen[0].label else "${chosen.size} people"}?", "You can bring them back from History.", "Delete", { deleting = false; m.delete(chosen.map { it.id }, "${chosen.size} deleted"); picked = emptySet() }) { deleting = false }
+}
+
+@Composable
+fun GroupDialog(m: AppModel, close: () -> Unit, onPick: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(onDismissRequest = close, title = { Text("Add to a group") }, dismissButton = { TextButton(close) { Text("Cancel") } }, confirmButton = { TextButton({ onPick(name.trim()); close() }, enabled = name.isNotBlank()) { Text("Add") } }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            Field("New group", name, { name = it }, caps = KeyboardCapitalization.Words)
+            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { m.groups.forEach { g -> SuggestionChip({ onPick(g); close() }, { Text(g) }) } }
+        }
+    })
 }
 
 private fun Context.open(vararg options: Intent): Boolean {
@@ -84,121 +127,106 @@ fun niceDate(iso: String): String = runCatching {
 fun PersonScreen(m: AppModel, p: Contact) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
-    val hue = c.of(p.id)
     var linking by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var grouping by remember { mutableStateOf(false) }
     fun missing() { m.notice = Notice("No app on this phone can do that") }
-    Column(Modifier.fillMaxSize().background(c.ground).verticalScroll(rememberScrollState())) {
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)).background(hue.fill)) {
-            if (p.photo?.base64.isNullOrEmpty()) Text(Telugu.initial(p.label, m.teluguLetters), style = Type.hero.copy(fontSize = Type.hero.fontSize * 4.6f, lineHeight = Type.hero.fontSize * 4.8f), color = hue.on.copy(alpha = 0.2f),
-                maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 4.dp).height(268.dp))
-            Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp)) {
-                IconTap(Glyph.BACK, "Back", m::back, tint = hue.on); Spacer(Modifier.weight(1f))
-                IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove from close people" else "Add to close people", { m.save(p.copy(starred = !p.starred)) }, tint = hue.on)
-                IconTap(Glyph.EDIT, "Edit", { m.go(Screen.Edit(p, false)) }, tint = hue.on)
-            }
-            Column(Modifier.align(Alignment.BottomStart).statusBarsPadding().padding(top = 62.dp, bottom = 22.dp)) {
-                if (!p.photo?.base64.isNullOrEmpty()) Face(p, 112.dp, m.teluguLetters, Modifier.padding(horizontal = 24.dp).border(3.dp, hue.on, CircleShape))
-                Text(p.label, style = if (p.label.length > 14) Type.title else Type.hero, color = hue.on, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp))
-                val line = m.upcoming.firstOrNull { it.contact.id == p.id }?.let(::describe) ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ")
-                if (line.isNotEmpty()) Text(line, style = Type.body, color = hue.on, modifier = Modifier.padding(horizontal = 24.dp))
-            }
+    val who = p.name.given.ifEmpty { p.label }
+    Scaffold(topBar = {
+        TopBar("", m::back) {
+            IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove from close people" else "Add to close people", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.primary else c.soft)
+            IconTap(Glyph.SHARE, "Share contact card", { m.send(listOf(p), ctx) }); IconTap(Glyph.EDIT, "Edit", { m.go(Screen.Edit(p, false)) })
         }
-        Column(Modifier.padding(horizontal = 24.dp).navigationBarsPadding().padding(bottom = 24.dp)) {
-            if (m.lapsed.any { it.id == p.id }) Column(Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.spark).padding(18.dp)) {
-                Text("Temporary until ${niceDate(p.expiresOn)}. Still need them?", style = Type.strong, color = c.onSpark)
-                Row { Link("Keep", { m.save(p.copy(expiresOn = ""), "Kept") }, color = c.onSpark); Link("Delete", { m.back(); m.delete(listOf(p.id), "${p.label} deleted") }, color = c.onSpark) }
+    }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Face(p, 128.dp, m.teluguLetters)
+            Text(p.label, style = Type.title, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
+            val line = m.upcoming.firstOrNull { it.contact.id == p.id }?.let(::describe) ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ")
+            if (line.isNotEmpty()) Text(line, style = Type.body, color = c.soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+            if (m.lapsed.any { it.id == p.id }) Card(Modifier.fillMaxWidth().padding(top = 16.dp), colors = CardDefaults.cardColors(c.scheme.tertiaryContainer, c.scheme.onTertiaryContainer)) {
+                Text("Temporary until ${niceDate(p.expiresOn)}. Still need them?", style = Type.strong, modifier = Modifier.padding(16.dp))
+                Row(Modifier.padding(start = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Keep", { m.save(p.copy(expiresOn = ""), "Kept") }); Pill("Delete", { m.back(); m.delete(listOf(p.id), "${p.label} deleted") }, solid = false) }
             }
-            if (p.phones.isNotEmpty()) Row(Modifier.padding(top = 18.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (p.phones.isNotEmpty()) Row(Modifier.padding(top = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val number = (p.phones.firstOrNull { it.primary } ?: p.phones.first()).value
-                Pill("Call", { if (!ctx.open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))) missing() }, Modifier.weight(1f))
+                Quick(Glyph.CALL, "Call", Modifier.weight(1f)) { if (!ctx.open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))) missing() }
+                Quick(Glyph.MAIL, "Message", Modifier.weight(1f)) { if (!ctx.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))) missing() }
                 m.whatsApp(p)?.let { link ->
                     fun wa(pkg: String?) = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg)
-                    Pill("WhatsApp", { if (!ctx.open(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null))) missing() }, Modifier.weight(1.25f), solid = false)
+                    Quick(Glyph.SEND, "WhatsApp", Modifier.weight(1f)) { if (!ctx.open(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null))) missing() }
                 }
-                Pill("SMS", { if (!ctx.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))) missing() }, Modifier.weight(0.85f), solid = false)
             }
-            if (p.notes.isNotEmpty()) Section("Remember") { p.notes.forEach { Text(it, style = Type.body, color = c.ink, modifier = Modifier.padding(bottom = 6.dp)) } }
-            Section("${p.name.given.ifEmpty { p.label }}'s people") {
+            if (p.notes.isNotEmpty()) Section("Remember") { p.notes.forEach { Text(it, style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) } }
+            Section("$who's people") {
                 p.relations.forEachIndexed { i, r ->
                     val other = m.person(r.targetId)
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).then(if (other != null) Modifier.clickable(role = Role.Button) { m.go(Screen.Person(other.id)) } else Modifier).heightIn(min = 58.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (other != null) { Face(other, 44.dp, m.teluguLetters); Spacer(Modifier.width(14.dp)) }
-                        Column(Modifier.weight(1f)) { Text(other?.label ?: r.name, style = Type.strong, color = c.ink); if (r.type.isNotEmpty()) Text(r.type.replaceFirstChar(Char::uppercase), style = Type.small, color = c.soft) }
-                        IconTap(Glyph.CLOSE, "Remove link to ${other?.label ?: r.name}", { m.unrelate(p, i) }, tint = c.soft)
-                    }
+                    ListItem({ Text(other?.label ?: r.name) }, if (other != null) Modifier.clickable(role = Role.Button) { m.go(Screen.Person(other.id)) } else Modifier,
+                        supportingContent = if (r.type.isEmpty()) null else ({ Text(r.type.replaceFirstChar(Char::uppercase)) }), leadingContent = other?.let { o -> { Face(o, 40.dp, m.teluguLetters) } },
+                        trailingContent = { IconTap(Glyph.CLOSE, "Remove link to ${other?.label ?: r.name}", { m.unrelate(p, i) }) }, colors = Clear)
                 }
-                Link("Link someone", { linking = true }, Modifier.offset(x = (-8).dp))
+                Link("Link someone", { linking = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
             }
             val details = p.phones.map { it.label.ifEmpty { "Phone" } to it.value } + p.emails.map { it.label.ifEmpty { "Email" } to it.value } +
                 p.addresses.map { a -> a.label.ifEmpty { "Address" } to listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ") } +
                 p.dates.map { it.label.ifEmpty { "Date" } to niceDate(it.value) } + p.websites.map { "Website" to it.value } + p.ims.map { it.label.ifEmpty { "Chat" } to it.value } +
-                p.nicknames.map { "Also known as" to it } + p.departments.map { "Department" to it } + p.groups.map { "Group" to it } +
-                (if (p.expiresOn.isNotEmpty()) listOf("Temporary until" to niceDate(p.expiresOn)) else emptyList())
+                p.nicknames.map { "Also known as" to it } + p.departments.map { "Department" to it } + (if (p.expiresOn.isNotEmpty()) listOf("Temporary until" to niceDate(p.expiresOn)) else emptyList())
             if (details.isNotEmpty()) Section("Details") {
-                details.forEachIndexed { i, (label, value) ->
-                    if (i > 0) HorizontalDivider(color = c.line)
-                    Column(Modifier.padding(vertical = 9.dp)) { Text(label.replaceFirstChar(Char::uppercase), style = Type.small, color = c.soft); androidx.compose.foundation.text.selection.SelectionContainer { Text(value, style = Type.body, color = c.ink) } }
+                details.forEach { (label, value) -> ListItem({ androidx.compose.foundation.text.selection.SelectionContainer { Text(value) } }, supportingContent = { Text(label.replaceFirstChar(Char::uppercase)) }, colors = Clear) }
+            }
+            Section("Groups") {
+                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    p.groups.forEach { g -> InputChip(true, { m.save(p.copy(groups = p.groups - g), "Removed from $g") }, { Text(g) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Remove", Modifier.size(18.dp)) }) }
+                    AssistChip({ grouping = true }, { Text("Add to a group") }, leadingIcon = { Icon(Glyph.ADD.icon, null, Modifier.size(18.dp)) })
                 }
             }
             Visibility(m, p)
-            Link("Delete ${p.label}", { deleting = true }, Modifier.padding(top = 18.dp).offset(x = (-8).dp))
+            TextButton({ deleting = true }, Modifier.padding(top = 16.dp).heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.error)) { Text("Delete ${p.label}") }
         }
     }
-    // keeps the clock readable when the page scrolls under it
-    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(hue.fill))
     if (linking) LinkDialog(m, p) { linking = false }
+    if (grouping) GroupDialog(m, { grouping = false }) { g -> m.save(p.copy(groups = p.groups + g), "Added to $g") }
     if (deleting) Ask("Delete ${p.label}?", "They leave your book" + (if (m.sharing) ", caller ID and WhatsApp" else "") + ". You can bring them back from History.", "Delete", { deleting = false; m.back(); m.delete(listOf(p.id), "${p.label} deleted") }) { deleting = false }
 }
 
 @Composable
-private fun Visibility(m: AppModel, p: Contact) {
-    val c = LocalPalette.current
-    val options = listOf(Privacy.PRIVATE to "Nothing", Privacy.NAME_AND_NUMBER to "Name and number", Privacy.FULL to "All details")
-    Column(Modifier.padding(top = 26.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(c.panel).padding(18.dp)) {
-        Text("What other apps see", style = Type.head, color = c.ink)
-        if (!m.sharing) {
-            Text("Nothing at the moment. Sharing is off for your whole book.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 4.dp))
-            Link("Sharing settings", { m.go(Screen.Settings) }, Modifier.offset(x = (-8).dp))
-        } else {
-            Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                options.forEach { (v, label) ->
-                    val on = p.privacy == v
-                    val back by animateColorAsState(if (on) c.spark else c.ground, label = "choice")
-                    Box(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(16.dp)).background(back).clickable(role = Role.RadioButton) { m.save(p.copy(privacy = v)) }.padding(6.dp), contentAlignment = Alignment.Center) {
-                        Text(label, style = Type.small.copy(fontWeight = Type.strong.fontWeight), color = if (on) c.onSpark else c.ink, textAlign = TextAlign.Center)
-                    }
-                }
-            }
-            Text(when (p.privacy) {
-                Privacy.PRIVATE -> "Calls will show as a number, and WhatsApp won't know the name."
-                Privacy.NAME_AND_NUMBER -> "Caller ID and WhatsApp work. Everything else stays here."
-                Privacy.FULL -> "Numbers, emails, addresses and work. Notes and links stay here."
-            }, style = Type.small, color = c.soft, modifier = Modifier.padding(top = 10.dp))
-        }
+private fun Quick(glyph: Glyph, text: String, modifier: Modifier, onClick: () -> Unit) {
+    val s = LocalPalette.current.scheme
+    Surface(onClick, modifier.semantics { role = Role.Button }, shape = MaterialTheme.shapes.extraLarge, color = s.secondaryContainer, contentColor = s.onSecondaryContainer) {
+        Column(Modifier.padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) { Icon(glyph.icon, null); Text(text, style = Type.label, modifier = Modifier.padding(top = 4.dp)) }
     }
 }
 
 @Composable
-fun Ask(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
-    confirmButton = { TextButton(onYes) { Text(yes) } }, dismissButton = { TextButton(onNo) { Text("Cancel") } })
+private fun Visibility(m: AppModel, p: Contact) = Section("What other apps see") {
+    val c = LocalPalette.current
+    val options = listOf(Privacy.PRIVATE to "Nothing", Privacy.NAME_AND_NUMBER to "Name, number", Privacy.FULL to "All details")
+    if (!m.sharing) {
+        Text("Nothing at the moment. Sharing is off for your whole book.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        Link("Sharing settings", { m.go(Screen.Settings) }, Modifier.padding(start = 4.dp))
+    } else Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, (v, label) -> SegmentedButton(p.privacy == v, { m.save(p.copy(privacy = v)) }, SegmentedButtonDefaults.itemShape(i, options.size), icon = {}) { Text(label, maxLines = 1) } }
+        }
+        Text(when (p.privacy) {
+            Privacy.PRIVATE -> "Calls will show as a number, and WhatsApp won't know the name."
+            Privacy.NAME_AND_NUMBER -> "Caller ID and WhatsApp work. Everything else stays here."
+            Privacy.FULL -> "Numbers, emails, addresses and work. Notes and links stay here."
+        }, style = Type.small, color = c.soft, modifier = Modifier.padding(top = 10.dp))
+    }
+}
 
 private val Kinds = listOf("spouse", "parent", "child", "sibling", "relative", "friend", "neighbour", "colleague", "manager", "assistant", "introduced by")
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LinkDialog(m: AppModel, p: Contact, close: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var other by remember { mutableStateOf<Contact?>(null) }
-    val c = LocalPalette.current
     AlertDialog(onDismissRequest = close, title = { Text(other?.let { "${it.label} is ${p.name.given.ifEmpty { p.label }}'s" } ?: "Link who?") }, confirmButton = {}, dismissButton = { TextButton(close) { Text("Cancel") } }, text = {
         if (other == null) Column {
             Field("Find a name", query, { query = it })
-            m.search.find(query).filter { it.id != p.id }.take(5).forEach { o ->
-                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { other = o }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) { Face(o, 40.dp, m.teluguLetters); Text(o.label, style = Type.body, color = c.ink, modifier = Modifier.padding(start = 12.dp)) }
-            }
-        } else FlowRow(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Kinds.forEach { k -> Box(Modifier.clip(RoundedCornerShape(24.dp)).background(c.ground).clickable(role = Role.Button) { m.relate(p.id, other!!.id, k); close() }.heightIn(min = 48.dp).padding(horizontal = 18.dp, vertical = 11.dp)) { Text(k.replaceFirstChar(Char::uppercase), style = Type.strong, color = c.ink) } }
+            m.find(query).filter { it.id != p.id }.take(5).forEach { o -> ListItem({ Text(o.label) }, Modifier.clickable(role = Role.Button) { other = o }, leadingContent = { Face(o, 40.dp, m.teluguLetters) }, colors = Clear) }
+        } else FlowRow(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Kinds.forEach { k -> SuggestionChip({ m.relate(p.id, other!!.id, k); close() }, { Text(k.replaceFirstChar(Char::uppercase)) }) }
         }
     })
 }

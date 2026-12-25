@@ -3,10 +3,8 @@ package com.adabala.parichayalu.ui
 import android.content.res.Resources
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -17,7 +15,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -26,10 +23,6 @@ import androidx.compose.ui.text.font.DeviceFontFamilyName
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /** Where the colours come from. MEDHA is the default; PHONE follows the wallpaper colours on Android 12 and later. */
 enum class Look { MEDHA, PHONE, OWN }
@@ -39,98 +32,118 @@ enum class Mode { PHONE, LIGHT, DARK }
 /** A person's colour, and what is readable on it. */
 data class Tint(val fill: Color, val on: Color)
 
-data class Palette(
-    val dark: Boolean, val ground: Color, val panel: Color, val ink: Color, val soft: Color, val line: Color,
-    val primary: Color, val onPrimary: Color, val spark: Color, val onSpark: Color, val hero: Tint, val people: List<Tint>,
-) {
-    fun of(id: String) = people[(id.hashCode() and 0x7fffffff) % people.size]
-}
-
 fun contrast(a: Color, b: Color): Float { val x = a.luminance() + 0.05f; val y = b.luminance() + 0.05f; return if (x > y) x / y else y / x }
 
-/** White or near-black, whichever reads better. */
-private fun Color.tint() = Tint(this, if (contrast(this, Color.White) >= 4.5f) Color.White else lerp(this, Color.Black, 0.94f))
+/** People are always in full colour, whatever the theme. In rainbow order, so the flower on Home runs round the spectrum. */
+val Rainbow = listOf(0xFFEA4335, 0xFFFA7B17, 0xFFFBBC04, 0xFF34A853, 0xFF24C1E0, 0xFF4285F4, 0xFFA142F4, 0xFFF538A0).map { v ->
+    Color(v).let { Tint(it, if (contrast(it, Color.White) >= 3f) Color.White else Color(0xFF202124)) }
+}
+
+/** Material's colour scheme, plus who sits where on the flower. */
+data class Palette(val scheme: ColorScheme, val dark: Boolean, val seats: Map<String, Int> = emptyMap()) {
+    val ground get() = scheme.surface
+    val panel get() = scheme.surfaceContainerHigh
+    val ink get() = scheme.onSurface
+    val soft get() = scheme.onSurfaceVariant
+    val line get() = scheme.outlineVariant
+    val primary get() = scheme.primary
+
+    /** Close people are spread evenly round the rainbow; everyone else keeps a colour of their own. */
+    fun of(id: String) = Rainbow[seats[id] ?: ((id.hashCode() and 0x7fffffff) % Rainbow.size)]
+}
+
+fun seatsFor(close: List<String>) = close.mapIndexed { i, id -> id to i * Rainbow.size / maxOf(close.size, 1) }.toMap()
 
 private fun hex(v: Long) = Color(v)
 
-// Medha's own colours: indigo, saffron, and the night of its brief.
-private val MedhaDay = Palette(false, hex(0xFFFBFAFF), hex(0xFFEFEAFD), hex(0xFF1A1033), hex(0xFF5C5578), hex(0xFFE0D9F3),
-    hex(0xFF5B3FA8), Color.White, hex(0xFFF48C2E), hex(0xFF3A1D00), Tint(hex(0xFF5B3FA8), Color.White),
-    listOf(0xFF5B3FA8, 0xFFF6A04D, 0xFF3B2E7E, 0xFF8A55C8, 0xFFCFC2F5, 0xFF4A5BD0).map { hex(it).tint() })
-private val MedhaNight = Palette(true, hex(0xFF0F1230), hex(0xFF1D2150), hex(0xFFECEBFF), hex(0xFFB3B0DA), hex(0xFF31366C),
-    hex(0xFFA598FF), hex(0xFF14103A), hex(0xFFFFB657), hex(0xFF3A1D00), Tint(hex(0xFF3B2E7E), Color.White),
-    listOf(0xFF7C62D6, 0xFFFFB657, 0xFF4A4FA8, 0xFFB79CF5, 0xFF5B3FA8, 0xFF8FA2FF).map { hex(it).tint() })
+// Medha's indigo and saffron in Material's roles, with the night of its brief for dark.
+private val MedhaDay = lightColorScheme(
+    primary = hex(0xFF5B3FA8), onPrimary = Color.White, primaryContainer = hex(0xFFE7E0FA), onPrimaryContainer = hex(0xFF241261), inversePrimary = hex(0xFFCDBDFF),
+    secondary = hex(0xFF625A7C), onSecondary = Color.White, secondaryContainer = hex(0xFFE4DCF8), onSecondaryContainer = hex(0xFF241261),
+    tertiary = hex(0xFF8F4E00), onTertiary = Color.White, tertiaryContainer = hex(0xFFFFDCBE), onTertiaryContainer = hex(0xFF2E1500),
+    background = hex(0xFFFCFAFF), onBackground = hex(0xFF1A1033), surface = hex(0xFFFCFAFF), onSurface = hex(0xFF1A1033), surfaceVariant = hex(0xFFE7E1F2), onSurfaceVariant = hex(0xFF4C4663),
+    surfaceTint = hex(0xFF5B3FA8), inverseSurface = hex(0xFF2F2942), inverseOnSurface = hex(0xFFF5EFFF), outline = hex(0xFF7B7494), outlineVariant = hex(0xFFD6CFE8),
+    surfaceBright = hex(0xFFFCFAFF), surfaceDim = hex(0xFFDDD8EB), surfaceContainerLowest = Color.White, surfaceContainerLow = hex(0xFFF7F3FF), surfaceContainer = hex(0xFFF2EDFC), surfaceContainerHigh = hex(0xFFECE6F8), surfaceContainerHighest = hex(0xFFE6DFF4),
+)
+private val MedhaNight = darkColorScheme(
+    primary = hex(0xFFB5A8FF), onPrimary = hex(0xFF1C1250), primaryContainer = hex(0xFF43358C), onPrimaryContainer = hex(0xFFE7E0FA), inversePrimary = hex(0xFF5B3FA8),
+    secondary = hex(0xFFC8C1EA), onSecondary = hex(0xFF2B2650), secondaryContainer = hex(0xFF343570), onSecondaryContainer = hex(0xFFE6E1FF),
+    tertiary = hex(0xFFFFB657), onTertiary = hex(0xFF3A1D00), tertiaryContainer = hex(0xFF6A3B00), onTertiaryContainer = hex(0xFFFFDCBE),
+    background = hex(0xFF0F1230), onBackground = hex(0xFFECEBFF), surface = hex(0xFF0F1230), onSurface = hex(0xFFECEBFF), surfaceVariant = hex(0xFF34375F), onSurfaceVariant = hex(0xFFC5C3E4),
+    surfaceTint = hex(0xFFB5A8FF), inverseSurface = hex(0xFFECEBFF), inverseOnSurface = hex(0xFF23264A), outline = hex(0xFF8F8DB8), outlineVariant = hex(0xFF383C6E),
+    surfaceBright = hex(0xFF2F3465), surfaceDim = hex(0xFF0F1230), surfaceContainerLowest = hex(0xFF0A0C24), surfaceContainerLow = hex(0xFF151839), surfaceContainer = hex(0xFF1A1E45), surfaceContainerHigh = hex(0xFF212551), surfaceContainerHighest = hex(0xFF2A2E5E),
+)
 
-/** A whole palette from one hue, 0 to 360. Everything is checked for contrast rather than trusted. */
-fun fromHue(hue: Float, dark: Boolean): Palette {
-    fun hsl(h: Float, s: Float, l: Float) = Color.hsl(((h % 360f) + 360f) % 360f, s, l)
-    var l = 0.46f
-    while (contrast(hsl(hue, 0.55f, l), Color.White) < 5.6f) l -= 0.01f
-    val base = hsl(hue, 0.55f, l)
-    val spark = hsl(hue + 150f, 0.80f, 0.68f)
-    val people = listOf(hsl(hue, 0.52f, l), hsl(hue + 150f, 0.75f, 0.70f), hsl(hue - 25f, 0.45f, 0.30f), hsl(hue + 28f, 0.48f, l + 0.06f), hsl(hue, 0.60f, 0.84f), hsl(hue - 45f, 0.50f, l + 0.04f)).map { it.tint() }
-    return if (!dark) Palette(false, hsl(hue, 0.60f, 0.988f), hsl(hue, 0.50f, 0.945f), hsl(hue, 0.45f, 0.12f), hsl(hue, 0.16f, 0.38f), hsl(hue, 0.35f, 0.89f), base, Color.White, spark, lerp(spark, Color.Black, 0.86f), base.tint(), people)
+/** A whole scheme from one hue, 0 to 360. Lightness is adjusted until the contrast is right, because hues differ. */
+fun fromHue(hue: Float, dark: Boolean): ColorScheme {
+    fun c(s: Float, l: Float, h: Float = hue) = Color.hsl(((h % 360f) + 360f) % 360f, s, l)
+    val third = hue + 60f
+    fun deep(h: Float, s: Float): Color { var l = 0.46f; while (contrast(c(s, l, h), Color.White) < 6f) l -= 0.01f; return c(s, l, h) }
+    fun pale(h: Float, s: Float, against: Color): Color { var l = 0.74f; while (contrast(c(s, l, h), against) < 6f) l += 0.01f; return c(s, l, h) }
+    return if (!dark) lightColorScheme(
+        primary = deep(hue, 0.55f), onPrimary = Color.White, primaryContainer = c(0.65f, 0.90f), onPrimaryContainer = c(0.60f, 0.14f), inversePrimary = c(0.70f, 0.80f),
+        secondary = deep(hue, 0.18f), onSecondary = Color.White, secondaryContainer = c(0.45f, 0.89f), onSecondaryContainer = c(0.50f, 0.13f),
+        tertiary = deep(third, 0.45f), onTertiary = Color.White, tertiaryContainer = c(0.60f, 0.89f, third), onTertiaryContainer = c(0.55f, 0.13f, third),
+        background = c(0.60f, 0.988f), onBackground = c(0.35f, 0.11f), surface = c(0.60f, 0.988f), onSurface = c(0.35f, 0.11f), surfaceVariant = c(0.25f, 0.91f), onSurfaceVariant = c(0.18f, 0.30f),
+        surfaceTint = deep(hue, 0.55f), inverseSurface = c(0.20f, 0.20f), inverseOnSurface = c(0.40f, 0.96f), outline = c(0.12f, 0.48f), outlineVariant = c(0.25f, 0.84f),
+        surfaceBright = c(0.60f, 0.988f), surfaceDim = c(0.20f, 0.87f), surfaceContainerLowest = Color.White, surfaceContainerLow = c(0.45f, 0.97f), surfaceContainer = c(0.40f, 0.95f), surfaceContainerHigh = c(0.35f, 0.93f), surfaceContainerHighest = c(0.30f, 0.91f))
     else {
-        var p = 0.74f
-        while (contrast(hsl(hue, 0.75f, p), hsl(hue, 0.35f, 0.18f)) < 5f) p += 0.01f
-        Palette(true, hsl(hue, 0.35f, 0.085f), hsl(hue, 0.30f, 0.17f), hsl(hue, 0.40f, 0.95f), hsl(hue, 0.22f, 0.76f), hsl(hue, 0.25f, 0.29f), hsl(hue, 0.75f, p), hsl(hue, 0.50f, 0.12f), spark, lerp(spark, Color.Black, 0.86f), hsl(hue, 0.45f, 0.28f).tint(), people)
+        val top = c(0.22f, 0.22f)
+        darkColorScheme(
+            primary = pale(hue, 0.70f, top), onPrimary = c(0.60f, 0.13f), primaryContainer = c(0.45f, 0.28f), onPrimaryContainer = c(0.65f, 0.92f), inversePrimary = deep(hue, 0.55f),
+            secondary = pale(hue, 0.25f, top), onSecondary = c(0.35f, 0.15f), secondaryContainer = c(0.28f, 0.27f), onSecondaryContainer = c(0.45f, 0.92f),
+            tertiary = pale(third, 0.60f, top), onTertiary = c(0.55f, 0.13f, third), tertiaryContainer = c(0.42f, 0.27f, third), onTertiaryContainer = c(0.60f, 0.92f, third),
+            background = c(0.30f, 0.07f), onBackground = c(0.25f, 0.93f), surface = c(0.30f, 0.07f), onSurface = c(0.25f, 0.93f), surfaceVariant = c(0.18f, 0.27f), onSurfaceVariant = c(0.18f, 0.80f),
+            surfaceTint = pale(hue, 0.70f, top), inverseSurface = c(0.25f, 0.92f), inverseOnSurface = c(0.22f, 0.18f), outline = c(0.12f, 0.60f), outlineVariant = c(0.18f, 0.28f),
+            surfaceBright = c(0.22f, 0.24f), surfaceDim = c(0.30f, 0.07f), surfaceContainerLowest = c(0.32f, 0.04f), surfaceContainerLow = c(0.28f, 0.10f), surfaceContainer = c(0.26f, 0.125f), surfaceContainerHigh = c(0.24f, 0.165f), surfaceContainerHighest = top)
     }
 }
-
-private fun fromPhone(s: ColorScheme, dark: Boolean) = Palette(dark, s.surface, s.surfaceContainerHigh, s.onSurface, s.onSurfaceVariant, s.outlineVariant, s.primary, s.onPrimary, s.tertiaryContainer, s.onTertiaryContainer,
-    if (dark) Tint(s.primaryContainer, s.onPrimaryContainer) else Tint(s.primary, s.onPrimary),
-    listOf(Tint(s.primary, s.onPrimary), Tint(s.tertiaryContainer, s.onTertiaryContainer), Tint(s.secondary, s.onSecondary), Tint(s.primaryContainer, s.onPrimaryContainer), Tint(s.tertiary, s.onTertiary), Tint(s.secondaryContainer, s.onSecondaryContainer)))
 
 val phoneHasColours = Build.VERSION.SDK_INT >= 31
 
 @Composable
-fun paletteFor(look: Look, hue: Float, dark: Boolean): Palette {
+fun schemeFor(look: Look, hue: Float, dark: Boolean): ColorScheme {
     val context = LocalContext.current
     val config = LocalConfiguration.current // changes when the wallpaper colours do
     return remember(look, hue, dark, config) {
         when {
-            look == Look.PHONE && Build.VERSION.SDK_INT >= 31 -> fromPhone(if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context), dark)
+            look == Look.PHONE && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
             look == Look.OWN -> fromHue(hue, dark)
             else -> if (dark) MedhaNight else MedhaDay
         }
     }
 }
 
-val LocalPalette = staticCompositionLocalOf { MedhaDay }
+val LocalPalette = staticCompositionLocalOf { Palette(MedhaDay, false) }
 
 /** The font the phone's own screens use. Makers name it in this setting; without it, Android's default is used. */
 private val PhoneFont: FontFamily = runCatching {
     val r = Resources.getSystem()
     val name = r.getString(r.getIdentifier("config_bodyFontFamily", "string", "android"))
     if (name.isBlank()) FontFamily.Default
-    else FontFamily(listOf(400, 500, 600, 700).map { Font(DeviceFontFamilyName(name), FontWeight(it)) })
+    else FontFamily(listOf(400, 500, 700).map { Font(DeviceFontFamilyName(name), FontWeight(it)) })
 }.getOrDefault(FontFamily.Default)
 
-private fun style(size: TextUnit, line: TextUnit, weight: FontWeight = FontWeight.Normal) =
-    TextStyle(fontFamily = PhoneFont, fontSize = size, lineHeight = line, fontWeight = weight, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
+/** Material's type scale, in the phone's font. */
+private val Scale = Typography().run {
+    fun TextStyle.f() = copy(fontFamily = PhoneFont)
+    Typography(displayLarge.f(), displayMedium.f(), displaySmall.f(), headlineLarge.f(), headlineMedium.f(), headlineSmall.f(), titleLarge.f(), titleMedium.f(), titleSmall.f(),
+        bodyLarge.f(), bodyMedium.f(), bodySmall.f(), labelLarge.f(), labelMedium.f(), labelSmall.f())
+}
 
 object Type {
-    val hero = style(44.sp, 52.sp, FontWeight.SemiBold)
-    val title = style(29.sp, 37.sp, FontWeight.SemiBold)
-    val head = style(19.sp, 26.sp, FontWeight.SemiBold)
-    val strong = style(17.sp, 24.sp, FontWeight.SemiBold)
-    val body = style(17.sp, 25.sp)
-    val small = style(14.5.sp, 20.sp)
+    val title = Scale.headlineMedium
+    val head = Scale.titleLarge
+    val strong = Scale.titleMedium
+    val body = Scale.bodyLarge
+    val small = Scale.bodyMedium
+    val label = Scale.labelLarge
 }
 
 @Composable
-fun ParichayaluTheme(look: Look, hue: Float, mode: Mode, content: @Composable () -> Unit) {
+fun ParichayaluTheme(look: Look, hue: Float, mode: Mode, close: List<String>, content: @Composable () -> Unit) {
     val dark = when (mode) { Mode.PHONE -> isSystemInDarkTheme(); Mode.LIGHT -> false; Mode.DARK -> true }
-    val p = paletteFor(look, hue, dark)
-    val base = if (dark) darkColorScheme() else lightColorScheme()
-    val colors = base.copy(
-        primary = p.primary, onPrimary = p.onPrimary, secondary = p.primary, background = p.ground, onBackground = p.ink, surface = p.ground, onSurface = p.ink,
-        onSurfaceVariant = p.soft, surfaceVariant = p.panel, outline = p.soft, outlineVariant = p.line, surfaceContainer = p.panel, surfaceContainerHigh = p.panel,
-        surfaceContainerHighest = p.panel, surfaceContainerLow = p.panel, primaryContainer = p.panel, onPrimaryContainer = p.ink, secondaryContainer = p.panel, onSecondaryContainer = p.ink,
-    )
-    val type = Typography(
-        headlineSmall = Type.title.copy(fontSize = 23.sp, lineHeight = 30.sp), headlineLarge = Type.title, titleLarge = Type.head, titleMedium = Type.strong, titleSmall = Type.strong,
-        bodyLarge = Type.body, bodyMedium = Type.body.copy(fontSize = 16.sp, lineHeight = 24.sp), bodySmall = Type.small, labelLarge = Type.strong.copy(fontSize = 16.sp), labelMedium = Type.small, labelSmall = Type.small,
-    )
-    CompositionLocalProvider(LocalPalette provides p) { MaterialTheme(colors, Shapes(extraLarge = RoundedCornerShape(28.dp)), type, content) }
+    val scheme = schemeFor(look, hue, dark)
+    val palette = remember(scheme, dark, close) { Palette(scheme, dark, seatsFor(close)) }
+    CompositionLocalProvider(LocalPalette provides palette) { MaterialTheme(colorScheme = scheme, typography = Scale, content = content) }
 }

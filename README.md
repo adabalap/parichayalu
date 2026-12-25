@@ -17,6 +17,8 @@ A private contacts app for Android. Your people live in an encrypted book on you
 | `app/` | The Android app: encrypted storage, phone contacts, screens (Jetpack Compose) |
 | `ci/` | The test that uses the app on an emulator |
 
+How the parts fit, and where an on-device assistant plugs in: `docs/ARCHITECTURE.md`.
+
 ## Build
 
 `./gradlew :core:test` runs the engine's tests. `./gradlew :app:assembleDebug` builds the app.

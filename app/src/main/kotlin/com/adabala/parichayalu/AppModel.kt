@@ -23,6 +23,7 @@ import com.adabala.parichayalu.core.ContactBook
 import com.adabala.parichayalu.core.ContactsCsv
 import com.adabala.parichayalu.core.Duplicate
 import com.adabala.parichayalu.core.Entry
+import com.adabala.parichayalu.core.Helpers
 import com.adabala.parichayalu.core.ImportProblem
 import com.adabala.parichayalu.core.ImportResult
 import com.adabala.parichayalu.core.Name
@@ -31,6 +32,7 @@ import com.adabala.parichayalu.core.Search
 import com.adabala.parichayalu.core.UndoResult
 import com.adabala.parichayalu.core.Upcoming
 import com.adabala.parichayalu.core.VCard
+import com.adabala.parichayalu.core.card
 import com.adabala.parichayalu.data.PhoneContacts
 import com.adabala.parichayalu.data.PhonePerson
 import com.adabala.parichayalu.data.PhoneSync
@@ -55,6 +57,7 @@ sealed interface Screen {
     data class Compare(val pair: Duplicate) : Screen
     data object History : Screen
     data object Settings : Screen
+    data object Organise : Screen
     data class Problems(val list: List<ImportProblem>) : Screen
 }
 
@@ -79,7 +82,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var ready by mutableStateOf(false); private set
     var locked by mutableStateOf(false); private set
     var people by mutableStateOf<List<Contact>>(emptyList()); private set
-    var search by mutableStateOf(Search(emptyList())); private set
+    /** The starred few on Home, up to eight. */
+    var close by mutableStateOf<List<Contact>>(emptyList()); private set
+    var groups by mutableStateOf<List<String>>(emptyList()); private set
+    private var search by mutableStateOf(Search(emptyList()))
+    /** On-device helpers plug in here, for example Helpers(listOf(MedhaHelper(app))). See docs/ARCHITECTURE.md. */
+    private val helpers = Helpers()
+
+    fun find(query: String): List<Contact> = if (query.isBlank()) people else helpers.ask(query, search).people.mapNotNull(::person)
     var duplicates by mutableStateOf<List<Duplicate>>(emptyList()); private set
     var upcoming by mutableStateOf<List<Upcoming>>(emptyList()); private set
     var lapsed by mutableStateOf<List<Contact>>(emptyList()); private set
@@ -115,6 +125,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------- moving around ----------
     fun go(s: Screen) { stack += s }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    /** Top-level screens sit directly on Home, so Back always leads there. */
+    fun tab(s: Screen) { home(); if (s != Screen.Home) go(s) }
     fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
     /** Goes home when work started on [from] ends, unless the person has moved on in the meantime. */
     private fun homeFrom(from: Screen) { if (stack.last() == from) home() }
@@ -145,6 +157,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val pairs = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
         // everything on screen changes together
         people = byName; search = index; duplicates = pairs
+        close = byName.filter { it.starred }.take(8); groups = byName.flatMap { it.groups }.distinct().sorted()
         upcoming = Calendar.upcoming(byName, today); lapsed = Calendar.lapsed(byName, today)
         if (sharing) share()
     }
@@ -165,6 +178,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val id = withContext(io) { book!!.save(c) }
         refresh(); then()
         if (done != null) undoable(done, id)
+    }
+
+    fun saveAll(list: List<Contact>, done: String) = work(null) {
+        val id = withContext(io) { book!!.saveAll(list) }
+        refresh(); undoable(done, id)
+    }
+
+    /** Hands over contact cards only: no notes, links, groups or dates. */
+    fun send(list: List<Contact>, from: Context) = work(null) {
+        val uri = withContext(Dispatchers.IO) {
+            val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+            val name = (if (list.size == 1) list[0].label else "${list.size} people").replace(Regex("[^\\p{L}\\p{M}\\p{N} ._-]"), "").trim().take(60).ifEmpty { "Contact" }
+            val file = java.io.File(dir, "$name.vcf").apply { writeText(VCard.write(list.map { it.card() })) }
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        }
+        from.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/x-vcard").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
     }
 
     fun delete(ids: List<String>, text: String) = work(null) {

@@ -16,7 +16,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) model.handle(intent)
-        setContent { ParichayaluTheme(model.look, model.hue, model.mode) { AppUi(model) } }
+        setContent { ParichayaluTheme(model.look, model.hue, model.mode, model.close.map { it.id }) { AppUi(model) } }
     }
 
     override fun onNewIntent(intent: Intent) {

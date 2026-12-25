@@ -84,9 +84,12 @@ class JourneyTest {
 
         // 5. Find across scripts, and by what you remember
         ui { m.go(Screen.People()) }; shot("07-people")
-        rule.onNodeWithText("Name, తెలుగు, place, note or number").performTextInput("laxmi"); sees("2 found") // herself, then Anu, who is linked to her
-        assertEquals("లక్ష్మి", m.search.find("laxmi").first().label)
+        rule.onNode(hasSetTextAction()).performTextInput("laxmi"); sees("2 found") // herself, then Anu, who is linked to her
+        assertEquals("లక్ష్మి", m.find("laxmi").first().label)
         rule.onNode(hasSetTextAction()).performTextReplacement("plumber kompally"); sees("Yadagiri"); shot("08-search")
+        rule.onNode(hasSetTextAction()).performTextReplacement(""); rule.onNodeWithText("Yadagiri").performTouchInput { longClick() }; tap("Dr. Prasad"); sees("2 selected"); shot("08b-select")
+        rule.onNodeWithContentDescription("Add to a group").performClick(); rule.onNodeWithText("New group").performTextInput("Useful"); tap("Add"); until("a group of two") { m.groups == listOf("Useful") && m.people.count { "Useful" in it.groups } == 2 }
+        ui { m.notice = null }; tap("Useful"); sees("2 people"); shot("08c-group"); tap("Everyone")
         ui { m.home(); m.go(Screen.Person("anu")) }; sees("Parent"); shot("09-person")
 
         // 6. Join a double, then undo it
@@ -109,7 +112,7 @@ class JourneyTest {
         val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }
         ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size && m.busy == null }; assertEquals(all.toSet(), m.people.toSet())
         val csv = File(app.cacheDir, "g.csv"); ui { m.export(Uri.fromFile(csv), Export.GOOGLE) }; until("export") { csv.exists() && csv.length() > 100 && m.busy == null }
-        ui { m.home(); m.go(Screen.Settings) }; tap("History and undo"); sees("Deleted"); shot("14-history")
+        ui { m.tab(Screen.Organise) }; shot("15-organise"); tap("History and undo"); sees("Deleted"); shot("14-history")
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery"); m.home(); m.go(Screen.People()) } // moving on while it works
         until("second restore") { m.busy == null && m.sealed == null }; assertEquals(Screen.People(), m.stack.last()); assertEquals(all.size, m.people.size)
 
@@ -125,9 +128,15 @@ class JourneyTest {
         ui { m.light(com.adabala.parichayalu.ui.Mode.LIGHT); m.go(Screen.Person("anu")) }; shot("31-person")
         ui { m.home(); m.dress(com.adabala.parichayalu.ui.Look.OWN, 165f); m.go(Screen.Settings) }; shot("32-colours")
         for (h in 0 until 360 step 5) for (dark in listOf(false, true)) com.adabala.parichayalu.ui.fromHue(h.toFloat(), dark).run {
-            val pairs = listOf(ink to ground, soft to ground, soft to panel, primary to ground, primary to panel, onPrimary to primary, onSpark to spark, hero.on to hero.fill) + people.map { it.on to it.fill }
-            pairs.forEachIndexed { i, (a, b) -> assertTrue("hue $h dark $dark pair $i ${com.adabala.parichayalu.ui.contrast(a, b)}", com.adabala.parichayalu.ui.contrast(a, b) >= 4.5f) }
+            listOf(onSurface to surface, onSurfaceVariant to surface, onSurfaceVariant to surfaceContainerHigh, primary to surface, primary to surfaceContainerHigh, onPrimary to primary, onPrimaryContainer to primaryContainer,
+                onSecondaryContainer to secondaryContainer, onTertiaryContainer to tertiaryContainer, inverseOnSurface to inverseSurface, inversePrimary to inverseSurface).forEachIndexed { i, (a, b) ->
+                assertTrue("hue $h dark $dark pair $i ${com.adabala.parichayalu.ui.contrast(a, b)}", com.adabala.parichayalu.ui.contrast(a, b) >= 4.5f) }
         }
-        ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home() }
+        com.adabala.parichayalu.ui.Rainbow.forEach { assertTrue(com.adabala.parichayalu.ui.contrast(it.on, it.fill) >= 3f) }
+
+        // 11. A shared card reaches the other app without the notes
+        ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }
+        val card = File(app.cacheDir, "share/Anu.vcf"); val end = System.currentTimeMillis() + 15_000; while (!card.exists() && System.currentTimeMillis() < end) Thread.sleep(200)
+        Thread.sleep(1500); assertTrue("9848000006" in card.readText()); assertFalse("cashews" in card.readText())
     }
 }

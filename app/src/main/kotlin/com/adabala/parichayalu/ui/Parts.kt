@@ -4,41 +4,60 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -47,7 +66,13 @@ import androidx.compose.ui.unit.sp
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Telugu
 
-/** A person's circle: their photo, or their first letter on their own powder. */
+enum class Glyph(val icon: ImageVector) {
+    BACK(Icons.AutoMirrored.Outlined.ArrowBack), STAR(Icons.Outlined.Star), STAR_ON(Icons.Filled.Star), SEARCH(Icons.Outlined.Search), GEAR(Icons.Outlined.Settings), CLOSE(Icons.Outlined.Close),
+    EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
+    HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check),
+}
+
+/** A person's circle: their photo, or their first letter on their own colour. */
 @Composable
 fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier) {
     val p = LocalPalette.current.of(c.id)
@@ -56,94 +81,42 @@ fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier) {
     }
     Box(modifier.size(size).clip(CircleShape).background(p.fill).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontSize = (size.value * 0.46f).sp, lineHeight = size.value.sp,
-            maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+        else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontWeight = FontWeight.Medium, fontSize = (size.value * 0.45f).sp, lineHeight = size.value.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, solid: Boolean = true, enabled: Boolean = true, fill: Color? = null, on: Color? = null) {
-    val c = LocalPalette.current
-    val back = fill ?: if (solid) c.primary else Color.Transparent
-    val front = on ?: if (solid) c.onPrimary else c.ink
-    Box(modifier.heightIn(min = 54.dp).clip(RoundedCornerShape(27.dp)).background(if (enabled) back else c.line)
-        .then(if (solid) Modifier else Modifier.border(2.dp, c.ink, RoundedCornerShape(27.dp)))
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = Type.strong, color = if (enabled) front else c.soft, textAlign = TextAlign.Center)
-    }
-}
-
-/** A quiet text button. */
-@Composable
-fun Link(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = LocalPalette.current.primary) {
-    Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = Type.strong, color = color, textAlign = TextAlign.Center)
-    }
-}
-
-enum class Glyph { BACK, STAR, STAR_ON, SEARCH, GEAR, CLOSE, EDIT }
+fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, solid: Boolean = true, enabled: Boolean = true) =
+    if (solid) Button(onClick, modifier.heightIn(min = 48.dp), enabled) { Text(text) } else OutlinedButton(onClick, modifier.heightIn(min = 48.dp), enabled) { Text(text) }
 
 @Composable
-fun IconTap(glyph: Glyph, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = LocalPalette.current.ink) {
-    Box(modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center) { GlyphIcon(glyph, tint) }
-}
+fun Link(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, glyph: Glyph? = null) =
+    TextButton(onClick, modifier.heightIn(min = 48.dp)) { if (glyph != null) Icon(glyph.icon, null, Modifier.padding(end = 8.dp).size(18.dp)); Text(text) }
 
 @Composable
-fun GlyphIcon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier) = Box(modifier.size(26.dp).drawBehind { drawGlyph(glyph, tint) })
+fun IconTap(glyph: Glyph, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = LocalContentColor.current) = IconButton(onClick, modifier) { Icon(glyph.icon, label, tint = tint) }
 
-private fun DrawScope.drawGlyph(g: Glyph, tint: Color) {
-    val u = size.width / 24f
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(tint, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), 2.2f * u, StrokeCap.Round)
-    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(2.2f * u, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
-    when (g) {
-        Glyph.BACK -> { line(20f, 12f, 4f, 12f); line(10f, 6f, 4f, 12f); line(10f, 18f, 4f, 12f) }
-        Glyph.CLOSE -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
-        Glyph.SEARCH -> { drawCircle(tint, 6.5f * u, Offset(10.5f * u, 10.5f * u), style = stroke); line(15.5f, 15.5f, 20f, 20f) }
-        Glyph.EDIT -> { line(5f, 19f, 6.5f, 14f); line(6.5f, 14f, 16f, 4.5f); line(16f, 4.5f, 19.5f, 8f); line(19.5f, 8f, 10f, 17.5f); line(10f, 17.5f, 5f, 19f) }
-        Glyph.GEAR -> { listOf(7f to 15f, 12f to 8f, 17f to 14f).forEachIndexed { i, (y, x) -> line(4f, y, 20f, y); drawCircle(tint, 3f * u, Offset(x * u, y * u)) } }
-        Glyph.STAR, Glyph.STAR_ON -> {
-            val path = androidx.compose.ui.graphics.Path()
-            for (i in 0 until 10) {
-                val r = if (i % 2 == 0) 9.5f else 4.2f; val a = Math.toRadians(-90.0 + i * 36)
-                val x = (12 + r * Math.cos(a)).toFloat() * u; val y = (12.6 + r * Math.sin(a)).toFloat() * u
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
-            if (g == Glyph.STAR_ON) drawPath(path, tint)
-            drawPath(path, tint, style = stroke)
-        }
-    }
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopBar(onBack: () -> Unit, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().padding(start = 10.dp, end = 14.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        IconTap(Glyph.BACK, "Back", onBack)
-        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
-    }
-}
-
-@Composable
-fun PersonRow(c: Contact, telugu: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
-    val p = LocalPalette.current
-    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 24.dp, vertical = 9.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Face(c, 48.dp, telugu)
-        Column(Modifier.weight(1f)) {
-            Text(c.label, style = Type.strong.copy(lineHeight = 28.sp), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            about(c)?.let { Text(it, style = Type.small, color = p.soft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-        trailing()
-    }
-}
+fun TopBar(title: String, onBack: (() -> Unit)?, close: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) =
+    TopAppBar({ Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { if (onBack != null) IconTap(if (close) Glyph.CLOSE else Glyph.BACK, if (close) "Close" else "Back", onBack) }, actions = actions)
 
 /** The most useful one line about someone. */
 fun about(c: Contact): String? = c.notes.firstOrNull()?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
     ?: listOf(c.jobTitle, c.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null }
     ?: c.groups.firstOrNull() ?: c.phones.firstOrNull()?.value ?: c.emails.firstOrNull()?.value
 
+/** A titled card, the building block of the longer screens. */
 @Composable
-fun Section(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) = Column(modifier.padding(top = 24.dp)) {
-    Text(title, style = Type.head, color = LocalPalette.current.ink, modifier = Modifier.padding(bottom = 6.dp)); content()
+fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().padding(top = 16.dp)) {
+    Text(title, style = Type.label, color = LocalPalette.current.primary, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(LocalPalette.current.scheme.surfaceContainer)) { Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), content = content) }
 }
 
-val Edge = PaddingValues(horizontal = 24.dp)
+@Composable
+fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1) =
+    OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, minLines = lines, keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
+
+@Composable
+fun Ask(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
+    confirmButton = { TextButton(onYes) { Text(yes) } }, dismissButton = { TextButton(onNo) { Text("Cancel") } })

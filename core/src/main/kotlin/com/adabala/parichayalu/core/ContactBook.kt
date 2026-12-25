@@ -49,6 +49,19 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
 
     fun save(contact: Contact) = commit(if (store.get(contact.id) == null) "Added" else "Edited", listOf(contact))
 
+    /** Changes several people as one step, so one undo takes it all back. */
+    fun saveAll(contacts: List<Contact>, action: String = "Edited") = commit(action, contacts)
+
+    /** The only way a helper's idea reaches the book: the person accepted it. */
+    fun accept(id: String, s: Suggestion): Long? {
+        val c = requireNotNull(store.get(id))
+        return when (s) {
+            is Suggestion.Remember -> commit("Edited", listOf(c.copy(notes = c.notes + s.text)))
+            is Suggestion.Group -> commit("Edited", listOf(c.copy(groups = c.groups + s.name)))
+            is Suggestion.Link -> relate(id, s.otherId, s.type)
+        }
+    }
+
     fun delete(ids: List<String>) = commit("Deleted", emptyList(), ids)
 
     /** Adds contacts from a file as one change. A contact that is already here is never overwritten. */

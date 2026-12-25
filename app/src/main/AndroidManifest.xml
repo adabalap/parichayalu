@@ -69,6 +69,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Hands a contact card to the app you choose when you tap Share. Nothing else is reachable. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+        </provider>
+
         <!-- Lets Android hold this app's names separately from Google's and Samsung's -->
         <service android:name=".data.AccountService" android:exported="false">
             <intent-filter>

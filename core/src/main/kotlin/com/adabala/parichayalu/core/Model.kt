@@ -106,6 +106,10 @@ fun Contact.tidy(): Contact {
     )
 }
 
+/** What is safe to hand to someone else: how to reach them, and none of your own notes, links, groups or dates. */
+fun Contact.card() = Contact(id = id, name = name, displayName = displayName, phones = phones, emails = emails, addresses = addresses, company = company,
+    departments = departments, jobTitle = jobTitle, websites = websites, photo = photo)
+
 /** One record that could not be read, or was read only in part. */
 data class ImportProblem(val record: Int, val reason: String, val raw: String, val skipped: Boolean)
 
