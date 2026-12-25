@@ -69,7 +69,7 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
             }, label = { Text("Organise") })
         }
     },
-    floatingActionButton = { if (here != Screen.Organise) FloatingActionButton({ m.go(Screen.Edit(Contact(), isNew = true)) }) { Icon(Glyph.ADD.icon, "Add someone") } },
+    floatingActionButton = { if (here is Screen.People) FloatingActionButton({ m.go(Screen.Edit(Contact(), isNew = true)) }) { Icon(Glyph.ADD.icon, "Add someone") } },
     content = content,
 )
 
@@ -82,11 +82,11 @@ fun HomeScreen(m: AppModel) {
             Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconTap(Glyph.MENU, "Menu", LocalMenu.current, tint = c.soft)
                 Text("Search పరిచయాలు", style = Type.body, color = c.soft, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                Icon(Glyph.SEARCH.icon, null, Modifier.padding(end = 12.dp), tint = c.soft)
+                IconTap(Glyph.ADD, "New person", { m.go(Screen.Edit(Contact(), isNew = true)) }, tint = c.primary)
             }
         }
     }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 88.dp)) {
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Column(Modifier.padding(horizontal = 16.dp)) {
                 if (m.close.isEmpty()) Panel(Modifier.padding(top = 16.dp)) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
