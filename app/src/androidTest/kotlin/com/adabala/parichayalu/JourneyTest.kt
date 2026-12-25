@@ -192,7 +192,7 @@ class JourneyTest {
         VCard.read(scanned).contacts.single().let { assertEquals("అను Rao", it.label); assertEquals("9848000006", it.phones.single().value); assertEquals("Pune", it.addresses.single().city) }; assertFalse("cashews" in scanned)
         ui { m.thisIsMe("anu"); m.home(); m.go(Screen.Qr("anu")) }; sees("My card"); shot("24-qr")
 
-        ui { m.home(); m.go(Screen.Edit(m.person("anu")!!, false)) }; tap("Address, website, other dates"); rule.onNodeWithText("City or town").performScrollTo().performTextInput("Pune"); shot("25-edit"); tap("Date"); shot("26-edit-more"); tap("Save")
+        ui { m.home(); m.go(Screen.Edit(m.person("anu")!!, false)) }; rule.onNodeWithText("Address, website, other dates").performScrollTo(); shot("24b-edit-notice"); ui { m.notice = null }; tap("Address, website, other dates"); sees("City or town"); rule.onNodeWithText("City or town").performScrollTo().performTextInput("Pune"); shot("25-edit"); tap("Date"); shot("26-edit-more"); tap("Save")
         until("the city") { m.person("anu")!!.addresses.singleOrNull()?.city == "Pune" }; assertEquals("nothing else changes", listOf("birthday"), m.person("anu")!!.dates.map { it.label }); assertEquals(1, m.person("anu")!!.relations.size)
         ui { m.setLock(true) }; assertFalse("turning it on must not lock you out at once", m.shut); ui { m.setLock(false) }
 
