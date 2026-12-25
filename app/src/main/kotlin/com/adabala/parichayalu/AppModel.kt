@@ -159,7 +159,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val today = LocalDate.now()
         val b = book ?: return
         val all = withContext(io) { b.all() }
-        val byName = withContext(Dispatchers.Default) { all.sortedBy { Telugu.sortKey(it.label) } }
+        val byName = withContext(Dispatchers.Default) { all.map { Triple(Telugu.section(it.label) == '#', Telugu.sortKey(it.label), it) }.sortedWith(compareBy({ it.first }, { it.second })).map { it.third } /* people without a name go last */ }
         val index = withContext(Dispatchers.Default) { Search(byName) }
         val pairs = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
         // everything on screen changes together
@@ -318,6 +318,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var autoLast by mutableStateOf(auto.last); private set
     var autoFailing by mutableStateOf(auto.failing); private set
     private fun readAuto() { autoOn = auto.on; autoLast = auto.last; autoFailing = auto.failing }
+
+    /** Held only while the folder picker is open. */
+    var folderPass: String? = null
 
     fun autoBackUp(folder: Uri, passphrase: String) = work("Setting up backups") {
         withContext(Dispatchers.Default) { auto.turnOn(folder, Backup.keyFor(passphrase.toCharArray())) }

@@ -39,6 +39,16 @@ class JourneyTest {
     private fun until(what: String, ok: () -> Boolean) { try { rule.waitUntil(60_000) { ok() } } catch (e: Throwable) { shot("failed"); throw AssertionError("Waited for: $what. Notice: ${m.notice?.text}. Stack: ${m.stack.map { it::class.java.simpleName }}. Busy: ${m.busy}. History: ${m.history?.size}", e) } }
     private fun tap(text: String) { until("\"$text\"") { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }; rule.onAllNodesWithText(text)[0].apply { runCatching { performScrollTo() } }.performClick() }
     private fun sees(text: String) = until("\"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    /** Presses a button on one of Android's own screens. */
+    private fun outside(text: String) {
+        repeat(60) {
+            fun find(n: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? { if (n == null) return null; if (n.text?.toString().equals(text, true) && n.isEnabled) return n; for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }; return null }
+            var n = find(ins.uiAutomation.rootInActiveWindow); while (n != null && !n.isClickable) n = n.parent
+            if (n != null) { n.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK); Thread.sleep(1000); return }
+            Thread.sleep(500)
+        }
+        shot("failed"); throw AssertionError("Android never offered: $text")
+    }
     private fun ui(block: () -> Unit) { rule.runOnUiThread(block); rule.waitForIdle() }
 
     private fun addToPhone(name: String, number: String) = app.contentResolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(
@@ -163,6 +173,17 @@ class JourneyTest {
         val newest = shelf.listFiles()!!.filter { it.name.startsWith("Parichayalu-auto-") }.maxBy { it.name }; assertEquals(m.people.toSet(), Backup.open(newest.readBytes(), "correct horse battery".toCharArray()).toSet())
         ui { m.notice = null; m.tab(Screen.Organise) }; shot("15b-organise")
         File(shelf.path).deleteRecursively(); assertFalse(com.adabala.parichayalu.data.AutoBackup(app).run()); assertTrue(com.adabala.parichayalu.data.AutoBackup(app).failing); ui { m.stopAutoBackUp() }
+
+        // the same through Android's own folder picker, the way a person does it
+        ui { m.notice = null; m.tab(Screen.Organise) }; tap("Back up by itself"); sees("Same again")
+        rule.onNodeWithText("Passphrase").performTextInput("correct horse battery"); rule.onNodeWithText("Same again").performTextInput("correct horse battery"); tap("Next")
+        outside("Use this folder"); outside("Allow"); until("backup in the chosen folder") { m.busy == null && m.autoLast != null }; assertFalse(m.autoFailing)
+        repeat(8) { Thread.sleep(1100); assertTrue(com.adabala.parichayalu.data.AutoBackup(app).run()) }
+        val tree = Uri.parse(app.getSharedPreferences("auto-backup", 0).getString("folder", null)); val files = ArrayList<Pair<String, String>>()
+        app.contentResolver.query(android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree)), arrayOf("document_id", "_display_name"), null, null, null)!!.use { while (it.moveToNext()) files += it.getString(1) to it.getString(0) }
+        val made = files.filter { it.first.startsWith("Parichayalu-auto-") && it.first.endsWith(".prchbk") }; assertEquals("files: ${files.map { it.first }}", 7, made.size)
+        assertEquals(m.people.toSet(), Backup.open(app.contentResolver.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, made.maxBy { it.first }.second))!!.use { it.readBytes() }, "correct horse battery".toCharArray()).toSet())
+        shot("27-auto"); ui { m.stopAutoBackUp() }
 
         val full = m.person("anu")!!.copy(name = Name(given = "అను", family = "Rao"), addresses = listOf(Address(street = "12 Lake Road", city = "Pune", postcode = "411001")))
         val code = com.adabala.parichayalu.ui.qrFor(full)!!; val scale = 4; val side = (code.width + 8) * scale

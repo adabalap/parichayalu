@@ -204,8 +204,10 @@ private fun OrganiseScreen(m: AppModel) {
     var passphrase by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf(false) }
     var autoAsking by remember { mutableStateOf(false) }
-    var autoPass by remember { mutableStateOf<String?>(null) }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> val p = autoPass; autoPass = null; if (uri != null && p != null) m.autoBackUp(uri, p) }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        val p = m.folderPass; m.folderPass = null
+        if (uri != null) { if (p != null) m.autoBackUp(uri, p) else m.notice = Notice("Android closed the app while you were choosing. Please try again.") }
+    }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> val p = passphrase; passphrase = null
         if (uri != null) { if (p != null) m.backUp(uri, p) else m.notice = Notice("The backup was interrupted. Please start it again.") }
     }
@@ -240,7 +242,7 @@ private fun OrganiseScreen(m: AppModel) {
             }
         }
     }
-    if (autoAsking) PassphraseDialog("Choose a passphrase", "It opens every automatic backup. Write it down somewhere safe, away from this phone. Next, choose a folder. One that syncs elsewhere protects you if the phone is lost.", confirm = true, action = "Next", { p -> autoAsking = false; autoPass = p; folder.launch(null) }) { autoAsking = false }
+    if (autoAsking) PassphraseDialog("Choose a passphrase", "It opens every automatic backup. Write it down somewhere safe, away from this phone. Next, choose a folder. One that syncs elsewhere protects you if the phone is lost.", confirm = true, action = "Next", { p -> autoAsking = false; m.folderPass = p; folder.launch(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")) }) { autoAsking = false }
     if (asking) PassphraseDialog("Choose a passphrase", "You'll need it to open this backup. Write it down somewhere safe.", confirm = true, action = "Next", { p -> asking = false; passphrase = p; saveBackup.launch("Parichayalu-${LocalDate.now()}.prchbk") }) { asking = false }
 }
 

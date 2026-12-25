@@ -35,6 +35,14 @@ A helper must be called off the main thread, so `AppModel.find` will need to bec
 Medha is reached today over a local web address, which needs Android's internet permission. Parichayalu does not have
 that permission and should not gain it. The connection should be a bound service in Medha that asks the person for consent.
 
+## Automatic backups
+
+`AutoBackup` keeps the salt and the key made from the passphrase, sealed by Android's keystore. The passphrase itself is never stored. Changes start a 15 minute wait, so a burst of edits makes one file. Every file is read back after writing. The newest 7 are kept, but nothing is removed when the book has lost more than half its people, and an empty book is never backed up.
+
+## The lock
+
+`LockGate` wraps both the app and the picker other apps open. Until the phone's own check passes, no screen of the book is built, except an unfinished edit, which stays underneath a cover so it isn't lost. The lock guards the screen. Encryption guards the file.
+
 ## Promises the build checks
 
 - The app has no internet permission.

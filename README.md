@@ -2,10 +2,12 @@
 
 A private contacts app for Android. Your people live in an encrypted book on your phone, and leave it only when you say so.
 
-- **Starts empty.** It reads the phone's contacts only when you choose to copy from them.
+- **Starts empty.** It cannot read the phone's contacts until you allow it. After that it tells you when another app saves someone new, and copies nobody unless you say so.
 - **No internet permission.** It cannot send anything anywhere, and every build checks this.
 - **Remembers people, not only numbers.** Notes, family links, dates, and search in Telugu or English spelling.
-- **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Backups are encrypted with your passphrase.
+- **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Backups are encrypted with your passphrase, and can make themselves in a folder you choose.
+- **Can lock itself.** With your fingerprint, face or PIN.
+- **QR cards and home screen shortcuts.** A code holds only ways to reach someone, never your notes.
 - **Looks like yours.** Medha's indigo, your phone's own colours, or any colour you pick, in the phone's own font.
 - **You decide what others see.** Share nothing, a name and number, or all details, for each person.
 
