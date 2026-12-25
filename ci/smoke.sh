@@ -29,6 +29,7 @@ adb shell am start -W -n $PKG/.PickActivity -a android.intent.action.PICK -t vnd
 . ci/calls.sh
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home
 adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
+adb exec-out run-as $PKG cat files/trail.txt > smoke/trail.txt
 adb logcat -d > /tmp/logcat.txt
 grep -E 'Parichayalu|AndroidRuntime|TestRunner' /tmp/logcat.txt | tail -900 > smoke/log.txt
 grep -q '^OK (1 test)' smoke/journey.txt && ! grep -q 'FATAL EXCEPTION' /tmp/logcat.txt && ! grep -q '^FAIL' smoke/calls.txt && echo "SMOKE OK" | tee smoke/result.txt
