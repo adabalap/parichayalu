@@ -107,7 +107,7 @@ class JourneyTest {
         val file = Uri.fromFile(File(app.cacheDir, "b.prchbk")); ui { m.backUp(file, "correct horse battery") }; until("backup") { m.lastBackup != null }
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; shot("13-restore"); ui { m.restore("wrong passphrase") }; until("refusal") { m.notice?.text?.startsWith("Wrong passphrase") == true }
         val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }
-        ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size }; assertEquals(all.toSet(), m.people.toSet())
+        ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size && m.busy == null }; assertEquals(all.toSet(), m.people.toSet())
         val csv = File(app.cacheDir, "g.csv"); ui { m.export(Uri.fromFile(csv), Export.GOOGLE) }; until("export") { csv.exists() && csv.length() > 100 && m.busy == null }
         ui { m.go(Screen.History) }; sees("Deleted"); shot("14-history")
 

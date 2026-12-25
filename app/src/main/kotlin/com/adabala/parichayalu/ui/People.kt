@@ -145,6 +145,8 @@ fun PersonScreen(m: AppModel, p: Contact) {
             Link("Delete ${p.label}", { deleting = true }, Modifier.padding(top = 18.dp).offset(x = (-8).dp))
         }
     }
+    // keeps the clock readable when the page scrolls under it
+    Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(hue.fill))
     if (linking) LinkDialog(m, p) { linking = false }
     if (deleting) Ask("Delete ${p.label}?", "They leave your book" + (if (m.sharing) ", caller ID and WhatsApp" else "") + ". You can bring them back from History.", "Delete", { deleting = false; m.back(); m.delete(listOf(p.id), "${p.label} deleted") }) { deleting = false }
 }
