@@ -41,6 +41,7 @@ import com.adabala.parichayalu.MainActivity
 import com.adabala.parichayalu.calls.Hub
 import com.adabala.parichayalu.calls.Talk
 import com.adabala.parichayalu.core.clock
+import com.adabala.parichayalu.core.followUps
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -120,10 +121,18 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                 } }
             }
             // what you wanted to remember, at the moment it helps
-            val note = t.who?.let { p -> p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
+            val note = t.who?.let { p -> p.followUps.minByOrNull { it.on }?.what ?: p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
             if (note != null && !gone && !private()) Panel(Modifier.padding(top = 16.dp)) { Text(note, style = Type.body, color = c.ink, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
             if (t.ringing && Hub.talks.any { it.live }) Text("Answering puts the other call on hold.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 12.dp))
-            Spacer(Modifier.height(20.dp))
+            if (gone && t.since > 0 && t.number.isNotEmpty() && !private()) {
+                // the moment you know who they were, or what to remember
+                val ctx = LocalContext.current; val who = t.who
+                Pill(if (who == null) "Save this number" else "Note or reminder", {
+                    ctx.startActivity(if (who == null) Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_INSERT).putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, t.number)
+                        else Intent(ctx, MainActivity::class.java).setAction(com.adabala.parichayalu.data.HomeScreen.OPEN).putExtra("id", who.id).putExtra("note", true)); (ctx as? android.app.Activity)?.finish()
+                }, Modifier.padding(top = 24.dp))
+            }
+            Spacer(Modifier.height(if (gone) 96.dp else 20.dp))
         }
         if (!gone) when {
             t.ringing -> Ringing(t, replying) { replying = it }

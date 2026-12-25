@@ -17,7 +17,7 @@ The parts on the bottom row can be replaced without touching the ones above them
 | Socket | Contract in `core/` | Today | Could become |
 | --- | --- | --- | --- |
 | Storage | `ContactStore` | `Vault`, an encrypted database | the same, synced between devices |
-| File formats | `VCard`, `ContactsCsv`, `Backup` | vCard, Google, Outlook, backup | CardDAV |
+| File formats | `VCard`, `ContactsCsv`, `Sheet`, `Backup` | vCard, Google, Outlook, Excel, backup | CardDAV |
 | Other apps | `Publisher` | caller ID, WhatsApp | assistants, watch, car |
 | Intelligence | `Helper` | none; built-in search answers | Medha |
 
@@ -34,6 +34,19 @@ A helper must be called off the main thread, so `AppModel.find` will need to bec
 
 Medha is reached today over a local web address, which needs Android's internet permission. Parichayalu does not have
 that permission and should not gain it. The connection should be a bound service in Medha that asks the person for consent.
+
+## Smart without a model
+
+- `Splits` divides a group by a detail people already have. Nothing is stored except the person's choice of what to divide by. Past companies and reminders are kept on the contact as extra vCard lines, so they travel in backups.
+- `OneLine` reads one typed line. It learns companies, areas, family names and groups from the book itself. `When` finds a day in ordinary words.
+- `Insights` reads the call list and counts. It says nothing it can't show the reason for, and "Not now" lasts.
+- `Reminder` shows at most one notification a day, at about 9, and none on a day with nothing in it.
+
+A model can later do the first three better. These stay as the fallback, and as the fast path.
+
+## Editing in Excel
+
+`Sheet` writes a visible page and a hidden copy of it. Coming back, a cell counts as changed only if it differs from the hidden copy, so edits made on the phone in the meantime survive. The person sees every change before any is applied, and one undo takes them all back.
 
 ## Automatic backups
 

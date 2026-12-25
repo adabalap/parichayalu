@@ -5,14 +5,16 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **Starts empty.** It cannot read the phone's contacts until you allow it. After that it tells you when another app saves someone new, and copies nobody unless you say so.
 - **No internet permission.** It cannot send anything anywhere, and every build checks this.
 - **Remembers people, not only numbers.** Notes, family links, dates, and search in Telugu or English spelling.
-- **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Backups are encrypted with your passphrase, and can make themselves in a folder you choose.
+- **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Edit everyone in Excel and bring the changes back. Backups are encrypted with your passphrase, and can make themselves in a folder you choose. A page that needs no internet opens one on a computer.
 - **A flower of your closest people.** Turn it with a finger, and choose who sits on each petal.
-- **Groups you name.** Relatives, colleagues, high school. They live in the side menu.
+- **Groups that divide themselves.** Colleagues by company, past ones too. Relatives by family name. Helpers by work, then area. It comes from each person's details, so there is nothing to file.
+- **One line is enough.** "Ravi plumber KPHB 98480 00077" becomes a person.
+- **Points out what matters.** Missed calls you haven't returned, someone you usually speak to and haven't, a number you keep calling but never saved, and reminders like "call back Tuesday". Worked out on the phone, by counting.
 - **Your phone app too, if you want.** Its own keypad, call screen and recent calls. Off until you turn it on.
 - **A ringtone for a person or a group.** From the phone's sounds, or any part of a song you have as a file.
 - **Can lock itself.** With your fingerprint, face or PIN.
 - **QR cards and home screen shortcuts.** A code holds only ways to reach someone, never your notes.
-- **Looks like yours.** Medha's indigo, your phone's own colours, or any colour you pick, in the phone's own font.
+- **Looks like yours.** Medha's indigo, your phone's own colours, or any colour you pick, in the phone's own font or one of five others.
 - **You decide what others see.** Share nothing, a name and number, or all details, for each person.
 
 ## Layout

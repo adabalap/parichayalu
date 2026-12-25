@@ -76,7 +76,7 @@ fun AppUi(m: AppModel) {
             when (s) {
                 Screen.Home -> if (m.people.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
                 is Screen.People -> PeopleScreen(m, s.focus, s.group)
-                is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it) } ?: Gone(m)
+                is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it, s.noting) } ?: Gone(m)
                 is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo)
                 Screen.Bring -> BringScreen(m, first = false)
                 Screen.Pick -> PickScreen(m)
@@ -332,6 +332,7 @@ private fun SettingsScreen(m: AppModel) {
             Section("Caller ID and WhatsApp") {
                 Toggle("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
             }
+            Section("Reminders") { Toggle("In the morning", "At about 9, only on days with a birthday or something you asked to be reminded of.", m.mornings, m::remindInMornings) }
             Section("Privacy") {
                 Toggle("Lock with fingerprint or PIN", "Asks when you open the app, or come back after a minute. Also hides it from the recent apps view.", m.lockOn) { on ->
                     if (!on) m.setLock(false) else if (ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure) m.setLock(true) else m.notice = Notice("Set a screen lock on this phone first")

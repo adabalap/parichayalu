@@ -11,6 +11,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.adabala.parichayalu.ui.CallScreen
 import com.adabala.parichayalu.ui.Look
 import com.adabala.parichayalu.ui.Mode
@@ -31,7 +35,10 @@ class CallActivity : ComponentActivity() {
         setContent {
             ParichayaluTheme(look, prefs.getFloat("hue", 200f), mode, emptyList()) {
                 val none = Hub.talks.isEmpty()
-                LaunchedEffect(none) { if (none) { delay(1400); finish() } }
+                var spoke by remember { mutableStateOf(false) }; val live = Hub.talks.any { it.live && it.since > 0 }
+                LaunchedEffect(live) { if (live) spoke = true }
+                // after a real call there is time to save the number or note something down
+                LaunchedEffect(none) { if (none) { delay(if (spoke && !getSystemService(KeyguardManager::class.java).isDeviceLocked && !prefs.getBoolean("lock", false)) 8000 else 1400); finish() } }
                 CallScreen(prefs.getBoolean("telugu", true), look, prefs.getFloat("hue", 200f), private = { getSystemService(KeyguardManager::class.java).isDeviceLocked || prefs.getBoolean("lock", false) })
             }
         }

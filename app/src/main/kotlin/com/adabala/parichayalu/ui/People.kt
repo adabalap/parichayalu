@@ -74,6 +74,15 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
     val box = remember { FocusRequester() }
     LaunchedEffect(focus) { if (focus) box.requestFocus() }
     val found = remember(m.people, query, group) { m.find(query).filter { p -> group == null || query.isNotBlank() || group in p.groups } /* a search looks at everyone */ }
+    // where we are inside a group that divides itself: Helpers, then Plumber, then KPHB
+    var path by remember(group) { mutableStateOf(emptyList<String>()) }
+    var dividing by remember { mutableStateOf(false) }
+    val by = group?.takeIf { query.isBlank() }?.let(m::splitOf).orEmpty()
+    val (inside, parts) = remember(found, by, path) {
+        var l = found; path.forEachIndexed { i, t -> by.getOrNull(i)?.let { b -> l = Splits.parts(l, b).firstOrNull { it.title == t }?.people.orEmpty() } }
+        l to (by.getOrNull(path.size)?.let { Splits.parts(l, it) }.orEmpty().takeIf { it.size > 1 }.orEmpty())
+    }
+    BackHandler(path.isNotEmpty() && picked.isEmpty()) { path = path.dropLast(1) }
     val chosen = m.people.filter { it.id in picked }
     BackHandler(picked.isNotEmpty()) { picked = emptySet() }
     fun toggle(id: String) { picked = if (id in picked) picked - id else picked + id }
@@ -91,37 +100,48 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (listOf(family to family, null to "Everyone") + m.groups.filter { it != family }.map { it to it }).forEach { (k, name) -> FilterChip(group == k, { group = if (group == k) null else k }, { Text(name) }, leadingIcon = if (group == k) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
             }
+            if (path.isNotEmpty() || parts.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val look = FilterChipDefaults.filterChipColors(containerColor = c.panel, selectedContainerColor = c.primary, selectedLabelColor = c.scheme.onPrimary, selectedTrailingIconColor = c.scheme.onPrimary)
+                path.forEachIndexed { i, t -> FilterChip(true, { path = path.take(i) }, { Text(t.ifEmpty { by.getOrNull(i)?.empty.orEmpty() }) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Back to all", Modifier.size(18.dp)) }, border = null, colors = look) }
+                parts.forEach { p -> FilterChip(false, { path = path + p.title }, { Text("${p.title.ifEmpty { by[path.size].empty }} ${p.people.size}") }, border = null, colors = look) }
+            }
         }
     }) { pad ->
         val state = rememberLazyListState()
-        val letters = query.isBlank() && found.size > 25
+        val letters = query.isBlank() && parts.isEmpty() && inside.size > 25
         // position of each letter's first person; the count line is item 0
-        val starts = remember(found, letters) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { found.forEachIndexed { i, p -> putIfAbsent(Telugu.section(p.label), i + 1) } } }
+        val starts = remember(inside, letters) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { inside.forEachIndexed { i, p -> putIfAbsent(Telugu.section(p.label), i + 1) } } }
         val scope = rememberCoroutineScope()
         Box(Modifier.padding(pad).fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(end = if (letters) 20.dp else 0.dp), state, contentPadding = PaddingValues(bottom = 88.dp)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (query.isBlank()) (if (found.size == 1) "1 person" else "${found.size} people") else "${found.size} found", style = Type.label, color = c.soft, modifier = Modifier.weight(1f))
+                    Text(if (query.isBlank()) (if (inside.size == 1) "1 person" else "${inside.size} people") else "${found.size} found", style = Type.label, color = c.soft, modifier = Modifier.weight(1f))
                     val g = group
                     if (g != null && query.isBlank()) {
                         Link("Choose people", { m.go(Screen.Members(g)) })
                         Box {
                             var open by remember { mutableStateOf(false) }
                             IconTap(Glyph.MORE, "Group options", { open = true })
-                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Group ringtone") }, { open = false; ringing = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
+                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Divide by") }, { open = false; dividing = true }); DropdownMenuItem({ Text("Group ringtone") }, { open = false; ringing = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
                         }
                     }
                 }
             }
-            items(found, key = { it.id }) { p ->
+            // someone can be in two parts, such as two companies, but a face can only grow from one place
+            val firsts = HashSet<String>()
+            (if (parts.isEmpty()) listOf(Part("\u0000", inside)) else parts).forEach { part ->
+            if (parts.isNotEmpty()) stickyHeader(key = "part " + part.title) { Row(Modifier.fillMaxWidth().background(c.ground).clickable(role = Role.Button) { path = path + part.title }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(part.title.ifEmpty { by[path.size].empty }, style = Type.strong, color = if (part.title.isEmpty()) c.soft else c.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)); Text("${part.people.size}", style = Type.label, color = c.soft) } }
+            val lead = part.people.filter { firsts.add(it.id) }.map { it.id }.toSet()
+            items(part.people, key = { part.title + "\n" + it.id }) { p ->
                 val on = p.id in picked
                 val first = p.phones.firstOrNull()?.value?.takeIf { picked.isEmpty() }
                 Swipe(first?.let { n -> { com.adabala.parichayalu.calls.Line.call(ctx, n); Unit } }, first?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = { toggle(p.id) }) { if (picked.isEmpty()) m.go(Screen.Person(p.id)) else toggle(p.id) }.semantics { if (picked.isNotEmpty()) selected = on },
                     supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                    leadingContent = { if (on) Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK.icon, null, tint = c.scheme.onPrimary) } else Face(p, 44.dp, m.teluguLetters, Modifier.zoom(p.id)) },
+                    leadingContent = { if (on) Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK.icon, null, tint = c.scheme.onPrimary) } else Face(p, 44.dp, m.teluguLetters, if (p.id in lead) Modifier.zoom(p.id) else Modifier) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (p.privacy == Privacy.PRIVATE) Icon(Glyph.LOCK.icon, "Private", Modifier.size(16.dp), tint = c.soft)
@@ -130,8 +150,11 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
                     }, colors = ListItemDefaults.colors(containerColor = if (on) c.scheme.secondaryContainer else Color.Transparent))
                 }
             }
+            }
             if (found.isEmpty() && query.isBlank() && group != null) item { Text("Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty()) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            if (found.isEmpty() && query.trim().length > 2) item { val new = remember(query) { m.read(query) }; if (new.hasContent) ListItem({ Text("Add ${new.label.ifEmpty { "this number" }}") }, Modifier.clickable(role = Role.Button) { m.go(Screen.Edit(new, isNew = true)) }, supportingContent = summary(new).takeIf { it.isNotEmpty() }?.let { t -> { Text(t) } },
+                leadingContent = { Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.ADD.icon, null, tint = c.scheme.onPrimary) } }, colors = Clear) }
         }
         if (letters) LetterRail(starts.keys.toList(), Modifier.align(Alignment.TopEnd).padding(bottom = 88.dp)) { l -> scope.launch { state.scrollToItem(starts.getValue(l)) } }
         }
@@ -139,6 +162,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
     if (grouping) GroupDialog(m, { grouping = false }) { g -> m.saveAll(chosen.map { it.copy(groups = it.groups + g) }, "Added to $g"); picked = emptySet() }
     group?.let { g ->
         if (renaming) NameDialog("Rename $g", "Rename", g, { renaming = false }) { name -> group = name; m.renameGroup(g, name) }
+        if (dividing) DivideDialog(m, g) { dividing = false; path = emptyList() }
         if (ringing) ToneSheet(m, Whose.Group(g), g) { ringing = false }
         if (dropping) Ask("Remove $g?", "Only the group goes. Everyone in it stays in your book.", "Remove", { dropping = false; group = null; m.dropGroup(g) }) { dropping = false }
     }
@@ -165,6 +189,40 @@ private fun LetterRail(letters: List<Char>, modifier: Modifier, onLetter: (Char)
         }
     }
 }
+
+/** What was understood, in one line. */
+fun summary(c: Contact) = (c.phones.map { it.value } + c.emails.map { it.value } + listOf(c.jobTitle, c.company, c.area) + c.groups + c.notes).filter { it.isNotEmpty() }.joinToString(", ")
+
+@Composable
+private fun DivideDialog(m: AppModel, group: String, close: () -> Unit) {
+    val options = listOf(emptyList<By>() to "Nothing, one plain list", listOf(By.COMPANY) to "Company, past ones too", listOf(By.FAMILY) to "Family name", listOf(By.WORK, By.AREA) to "Work, then area", listOf(By.AREA) to "Area")
+    val now = m.splitOf(group)
+    AlertDialog(close, title = { Text("Divide $group by") }, confirmButton = {}, dismissButton = { TextButton(close) { Text("Cancel") } }, text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+        options.forEach { (by, name) -> ListItem({ Text(name) }, Modifier.selectable(now == by, role = Role.RadioButton) { m.split(group, by); close() }, leadingContent = { RadioButton(now == by, null) }, colors = Clear) }
+        Text("It comes from each person's own details, so it keeps itself up to date.", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(16.dp))
+    } })
+}
+
+/** Something to remember about someone. A day in the words offers a reminder. */
+@Composable
+private fun NoteDialog(m: AppModel, p: Contact, close: () -> Unit) {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf("") }
+    var remind by remember { mutableStateOf(true) }
+    val today = remember { LocalDate.now() }
+    val on = remember(text) { When.find(text, today) }
+    val bell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    AlertDialog(close, title = { Text("About ${p.name.given.ifEmpty { p.label }}") }, dismissButton = { TextButton(close) { Text("Cancel") } }, confirmButton = { TextButton({
+        val day = on.takeIf { remind }; m.note(p, text.trim(), day); close()
+        if (day != null && android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }, enabled = text.isNotBlank()) { Text("Save") } }, text = { Column {
+        Field("What to remember", text, { text = it }, caps = KeyboardCapitalization.Sentences, lines = 3)
+        if (on != null) FilterChip(remind, { remind = !remind }, { Text("Remind me ${dayText(on)}") }, Modifier.padding(top = 8.dp), leadingIcon = { Icon((if (remind) Glyph.CHECK else Glyph.DATE).icon, null, Modifier.size(18.dp)) })
+        else Text("Add a day for a reminder, like \"call back Tuesday\".", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
+    } })
+}
+
+fun dayText(d: LocalDate): String = when (java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), d)) { 0L -> "today"; 1L -> "tomorrow"; else -> "on " + d.format(DateTimeFormatter.ofPattern("EEEE d MMMM")) }
 
 private val Ideas = listOf("Family", "Relatives", "Colleagues", "High school", "College", "Friends", "Neighbours", "Helpers")
 
@@ -235,7 +293,8 @@ fun niceDate(iso: String): String = runCatching {
 }.getOrDefault(iso)
 
 @Composable
-fun PersonScreen(m: AppModel, p: Contact) {
+fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
+    var noting by remember { mutableStateOf(note) }
     val c = LocalPalette.current
     val ctx = LocalContext.current
     var linking by remember { mutableStateOf(false) }
@@ -280,7 +339,12 @@ fun PersonScreen(m: AppModel, p: Contact) {
                 }
                 p.emails.firstOrNull()?.let { e -> Quick(Glyph.MAIL, "Email") { mail(e.value) } }
             }
-            if (p.notes.isNotEmpty()) Section("Remember") { p.notes.forEach { Text(it, style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) } }
+            Section("Remember") {
+                p.followUps.sortedBy { it.on }.forEach { f -> val day = runCatching { LocalDate.parse(f.on) }.getOrNull(); val late = day != null && day < LocalDate.now()
+                    ListItem({ Text(f.what) }, supportingContent = { Text(niceDate(f.on), color = if (late) c.scheme.error else c.soft) }, leadingContent = { Icon(Glyph.DATE.icon, null, tint = c.soft) }, trailingContent = { Link("Done", { m.done(p, f) }) }, colors = Clear) }
+                p.notes.forEach { Text(it, style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
+                Link("Note or reminder", { noting = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
+            }
             Section("$who's people") {
                 p.relations.forEachIndexed { i, r ->
                     val other = m.person(r.targetId)
@@ -293,7 +357,7 @@ fun PersonScreen(m: AppModel, p: Contact) {
             val facts = p.phones.map { e -> Fact(Glyph.CALL, e.label.ifEmpty { "Phone" }, e.value) { dial(e.value) } } + p.emails.map { e -> Fact(Glyph.MAIL, e.label.ifEmpty { "Email" }, e.value) { mail(e.value) } } +
                 p.addresses.map { a -> listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ").let { t -> Fact(Glyph.PLACE, a.label.ifEmpty { "Address" }, t) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t))))) missing() } } } +
                 p.dates.map { Fact(Glyph.DATE, it.label.ifEmpty { "Date" }, niceDate(it.value)) } + p.websites.map { w -> Fact(Glyph.LINK, "Website", w.value) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse(if (w.value.startsWith("http://", true) || w.value.startsWith("https://", true)) w.value else "https://" + w.value)))) missing() } } +
-                p.ims.map { Fact(Glyph.CHAT, it.label.ifEmpty { "Chat" }, it.value) } + p.nicknames.map { Fact(Glyph.PERSON, "Also known as", it) } + p.departments.map { Fact(Glyph.WORK, "Department", it) } +
+                p.ims.map { Fact(Glyph.CHAT, it.label.ifEmpty { "Chat" }, it.value) } + p.nicknames.map { Fact(Glyph.PERSON, "Also known as", it) } + p.departments.map { Fact(Glyph.WORK, "Department", it) } + p.pastCompanies.map { Fact(Glyph.WORK, "Was at", it) } +
                 (if (p.expiresOn.isNotEmpty()) listOf(Fact(Glyph.HISTORY, "Temporary until", niceDate(p.expiresOn))) else emptyList())
             if (facts.isNotEmpty()) Section("Details") {
                 facts.forEachIndexed { i, f ->
@@ -322,6 +386,7 @@ fun PersonScreen(m: AppModel, p: Contact) {
             TextButton({ deleting = true }, Modifier.padding(top = 16.dp).heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.error)) { Text("Delete ${p.label}") }
         }
     }
+    if (noting) NoteDialog(m, p) { noting = false }
     if (linking) LinkDialog(m, p) { linking = false }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> m.save(p.copy(groups = p.groups + g), "Added to $g") }
     if (deleting) Ask("Delete ${p.label}?", "They leave your book" + (if (m.sharing) ", caller ID and WhatsApp" else "") + ". You can bring them back from History.", "Delete", { deleting = false; m.back(); m.delete(listOf(p.id), "${p.label} deleted") }) { deleting = false }

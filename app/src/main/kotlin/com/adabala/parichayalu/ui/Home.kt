@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.adabala.parichayalu.AppModel
 import com.adabala.parichayalu.Screen
 import com.adabala.parichayalu.core.Contact
+import com.adabala.parichayalu.core.Insight
 import com.adabala.parichayalu.core.Upcoming
 import kotlin.math.cos
 import kotlin.math.min
@@ -273,8 +274,16 @@ val Clear @Composable get() = ListItemDefaults.colors(containerColor = Color.Tra
 
 @Composable
 private fun Today(m: AppModel) {
-    data class Row(val text: String, val action: String, val face: Contact?, val run: () -> Unit)
+    data class Row(val text: String, val action: String, val face: Contact?, val detail: String? = null, val aside: (() -> Unit)? = null, val run: () -> Unit)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    fun name(p: Contact) = p.name.given.ifEmpty { p.label }
     val rows = buildList {
+        m.insights.forEach { i -> val aside = { m.putAside(i) }; when (i) {
+            is Insight.Due -> add(Row(i.what.what, "Done", i.contact, name(i.contact) + when (i.late) { 0 -> ", today"; 1 -> ", since yesterday"; else -> ", ${i.late} days ago" }) { m.done(i.contact, i.what) })
+            is Insight.Missed -> add(Row(i.contact?.let(::name) ?: i.number, "Call back", i.contact, (if (i.times == 1) "Missed call" else "${i.times} missed calls") + ", " + whenCalled(i.at), aside) { com.adabala.parichayalu.calls.Line.call(ctx, i.number) })
+            is Insight.Quiet -> add(Row("You haven't spoken to ${name(i.contact)} for ${i.days} days", "Call", i.contact, if (i.usually <= 1) "You usually talk every day" else "You usually talk every ${i.usually} days", aside) { i.contact.phones.firstOrNull()?.let { com.adabala.parichayalu.calls.Line.call(ctx, it.value) } })
+            is Insight.Unsaved -> add(Row(i.number, "Save", null, "${i.times} calls this month, not in your book", aside) { m.go(Screen.Edit(Contact(phones = listOf(com.adabala.parichayalu.core.Entry(i.number, "mobile"))), isNew = true)) })
+        } }
         m.upcoming.take(4).forEach { u -> add(Row(describe(u), "Open", u.contact) { m.go(Screen.Person(u.contact.id)) }) }
         m.lapsed.take(2).forEach { p -> add(Row("${p.label} was temporary", "Decide", p) { m.go(Screen.Person(p.id)) }) }
         if (m.duplicates.isNotEmpty()) add(Row(if (m.duplicates.size == 1) "One pair may be the same person" else "${m.duplicates.size} pairs may be the same person", "Compare", null) { m.go(Screen.Same) })
@@ -284,8 +293,8 @@ private fun Today(m: AppModel) {
     }
     if (rows.isNotEmpty()) Section("Worth a look") {
         rows.forEach { r ->
-            ListItem({ Text(r.text) }, Modifier.clickable(role = Role.Button, onClick = r.run), leadingContent = r.face?.let { f -> { Face(f, 40.dp, m.teluguLetters) } },
-                trailingContent = { Text(r.action, style = Type.label, color = LocalPalette.current.primary) }, colors = Clear)
+            ListItem({ Text(r.text) }, if (r.action == "Done") Modifier.clickable(role = Role.Button) { m.go(Screen.Person(r.face!!.id)) } else Modifier.clickable(role = Role.Button, onClick = r.run), supportingContent = r.detail?.let { d -> { Text(d) } }, leadingContent = r.face?.let { f -> { Face(f, 40.dp, m.teluguLetters) } },
+                trailingContent = { androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) { if (r.action == "Done") Link("Done", r.run) else Text(r.action, style = Type.label, color = LocalPalette.current.primary); r.aside?.let { IconTap(Glyph.CLOSE, "Not now", it, tint = LocalPalette.current.soft) } } }, colors = Clear)
         }
     }
 }

@@ -15,6 +15,13 @@ import androidx.core.content.IntentCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.adabala.parichayalu.core.Backup
+import com.adabala.parichayalu.core.By
+import com.adabala.parichayalu.core.FollowUp
+import com.adabala.parichayalu.core.Insight
+import com.adabala.parichayalu.core.Insights
+import com.adabala.parichayalu.core.Splits
+import com.adabala.parichayalu.core.followUps
+import com.adabala.parichayalu.core.withFollowUps
 import com.adabala.parichayalu.core.BackupException
 import com.adabala.parichayalu.core.Calendar
 import com.adabala.parichayalu.core.Change
@@ -63,7 +70,8 @@ import java.util.concurrent.Executors
 sealed interface Screen {
     data object Home : Screen
     data class People(val focus: Boolean = false, val group: String? = null) : Screen
-    data class Person(val id: String) : Screen
+    /** [noting] opens straight on writing a note. */
+    data class Person(val id: String, val noting: Boolean = false) : Screen
     /** [photo] is a picture to crop for them straight away. */
     data class Edit(val contact: Contact, val isNew: Boolean, val photo: Uri? = null) : Screen
     data object Bring : Screen
@@ -178,6 +186,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun homeFrom(from: Screen) { if (stack.last() == from) home() }
     fun person(id: String?) = people.firstOrNull { it.id == id }
 
+    // ---------- one line about someone ----------
+    private var reader = com.adabala.parichayalu.core.OneLine(emptyList())
+    /** "Ravi plumber KPHB 98480 00077" as a person. Nothing is saved. */
+    fun read(line: String): Contact = reader.read(line).let { d -> Contact(name = Name(given = d.given, family = d.family), phones = d.phones.map { Entry(it, "mobile") }, emails = listOf(d.email).filter { it.isNotEmpty() }.map { Entry(it) },
+        jobTitle = d.work, company = d.company, addresses = if (d.area.isEmpty()) emptyList() else listOf(com.adabala.parichayalu.core.Address(extended = d.area)), groups = d.groups, notes = listOf(d.note).filter { it.isNotEmpty() }) }
+
     // ---------- running work ----------
     private val running = ArrayList<String>()
 
@@ -229,6 +243,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val index = withContext(Dispatchers.Default) { Search(list, search) }
             val calling = withContext(Dispatchers.Default) { list.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.filter { it.first.isNotEmpty() }.toMap() }
             search = index; numbers = calling
+            reader = withContext(Dispatchers.Default) { com.adabala.parichayalu.core.OneLine(list) }; think()
+            withContext(Dispatchers.Default) { com.adabala.parichayalu.data.Reminder.plan(context, list) }
             val today = LocalDate.now()
             val soon = withContext(Dispatchers.Default) { Calendar.upcoming(list, today) to Calendar.lapsed(list, today) }
             val pairs = withContext(Dispatchers.Default) { Merger().findDuplicates(list).filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
@@ -282,14 +298,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun makeGroup(name: String): String { val n = groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim(); if (n !in groups) keepTones(tones.group(n, null)); made = made + n; regroup(); return n }
 
     fun renameGroup(old: String, to: String) {
-        val name = to.trim(); made = made - old + name; keepTones(tones.renamed(old, name))
+        val name = to.trim(); made = made - old + name; keepTones(tones.renamed(old, name)); splits[old]?.let { keepSplits(splits - old + (name to it)) }
         val list = people.filter { old in it.groups }.map { p -> p.copy(groups = p.groups.map { if (it == old) name else it }.distinct()) }
         if (list.isEmpty()) regroup() else saveAll(list, "Renamed to $name")
     }
 
     /** The people stay. Only the group goes. */
     fun dropGroup(name: String) {
-        made = made - name
+        made = made - name; keepSplits(splits - name)
         val list = people.filter { name in it.groups }.map { it.copy(groups = it.groups - name) }
         if (list.isEmpty()) regroup() else saveAll(list, "$name removed")
     }
@@ -299,6 +315,31 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val list = people.filter { (group in it.groups) != (it.id in ids) }.map { it.copy(groups = if (it.id in ids) it.groups + group else it.groups - group) }
         if (list.isEmpty()) regroup() else saveAll(list, "$group updated")
     }
+
+    /** How each group divides itself, where the person chose. Otherwise it follows from the group's name. */
+    private var splits by mutableStateOf(prefs.getString("splits", "")!!.lines().filter { '\t' in it }.associate { l -> l.substringAfter('\t') to l.substringBefore('\t').split(',').mapNotNull { n -> By.entries.firstOrNull { it.name == n } } })
+    private fun keepSplits(s: Map<String, List<By>>) { splits = s; prefs.edit().putString("splits", s.entries.joinToString("\n") { (g, by) -> by.joinToString(",") + "\t" + g }).apply() }
+    fun splitOf(group: String): List<By> = (splits[group] ?: Splits.usual(group)).filter { it != By.NONE }
+    fun split(group: String, by: List<By>) = keepSplits(splits + (group to by.ifEmpty { listOf(By.NONE) }))
+
+    // ---------- things to do about someone ----------
+    /** Keeps [text] as a note, or as a reminder when there is a day. */
+    fun note(c: Contact, text: String, on: LocalDate?) {
+        if (on == null) save(c.copy(notes = c.notes + text), "Noted") else save(c.withFollowUps(c.followUps + FollowUp(on.toString(), text)), "I'll remind you " + com.adabala.parichayalu.ui.dayText(on))
+    }
+    fun done(c: Contact, f: FollowUp) = save(c.withFollowUps(c.followUps - f), "Done")
+
+    /** What the call list and reminders say is worth doing now. */
+    var insights by mutableStateOf<List<Insight>>(emptyList()); private set
+    private suspend fun think() {
+        val list = people; val log = calls.orEmpty(); val home = close.map { it.id }.toSet(); val aside = prefs.getStringSet("aside", null).orEmpty()
+        insights = withContext(Dispatchers.Default) { Insights.find(list, home, log, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), phones, limit = 40).filter { it.key !in aside }.take(4) }
+    }
+    fun putAside(i: Insight) { insights = insights - i; prefs.edit().putStringSet("aside", (prefs.getStringSet("aside", null).orEmpty().toList().takeLast(200) + i.key).toSet()).apply() }
+    private fun glance() = work(null) { if (phoneApp && allowed(Manifest.permission.READ_CALL_LOG)) { calls = withContext(Dispatchers.IO) { log.read() }; if (ready) think() } }
+
+    var mornings by mutableStateOf(prefs.getBoolean("mornings", true)); private set
+    fun remindInMornings(on: Boolean) { mornings = on; prefs.edit().putBoolean("mornings", on).apply(); com.adabala.parichayalu.data.Reminder.plan(context, people) }
 
     // ---------- ringtones ----------
     var tones by mutableStateOf(Tones.read(prefs.getString("tones", "")!!)); private set
@@ -553,7 +594,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun left() { leftAt = android.os.SystemClock.elapsedRealtime() }
     fun returned() {
         if (lockOn && leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 60_000) shut = true
-        readAuto(); checkPhone(); checkPhoneApp()
+        readAuto(); checkPhone(); checkPhoneApp(); glance()
     }
 
     // ---------- how Home looks ----------
@@ -580,7 +621,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var calls by mutableStateOf<List<CallEntry>?>(null); private set
     private val log = CallHistory(app)
     fun checkPhoneApp() { val now = Line.holds(context); if (now != phoneApp) Trail.note(if (now) "Now the phone app" else "No longer the phone app"); phoneApp = now; if (!now && stack.last() == Screen.Calls) home() }
-    fun loadCalls() = work(null) { if (allowed(Manifest.permission.READ_CALL_LOG)) calls = withContext(Dispatchers.IO) { if (phoneApp) runCatching { log.seen() }; log.read() } }
+    fun loadCalls() = work(null) { if (allowed(Manifest.permission.READ_CALL_LOG)) calls = withContext(Dispatchers.IO) { if (phoneApp) runCatching { log.seen() }; log.read() }; if (ready) think() }
     fun removeCalls(ids: List<Long>) = work(null) { withContext(Dispatchers.IO) { log.remove(ids) }; loadCalls() }
     fun lastDialled(): String? = calls?.firstOrNull { it.kind == CallKind.OUTGOING }?.number
     private var numbers: Map<String, Contact> = emptyMap()
@@ -623,7 +664,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     company = extra(ContactsContract.Intents.Insert.COMPANY)), isNew = true))
             }
             Intent.ACTION_DIAL -> { home(); if (phoneApp) go(Screen.Calls); go(Screen.Keypad(intent.data?.schemeSpecificPart.orEmpty())) }
-            HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) go(Screen.Person(id)) else notice = Notice("This person is no longer in your book") } }
+            HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) go(Screen.Person(id, intent.getBooleanExtra("note", false))) else notice = Notice("This person is no longer in your book") } }
             Intent.ACTION_SEND -> if (intent.type?.startsWith("audio/") == true) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { u -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); go(Screen.Clip(u, null)) } }
             else IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
             Intent.ACTION_VIEW -> if (intent.type == android.provider.CallLog.Calls.CONTENT_TYPE) { if (phoneApp) tab(Screen.Calls) } else intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }

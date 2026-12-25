@@ -29,11 +29,16 @@ object Telugu {
         }
     }
 
+    // made once: this runs for every word in the book
+    private val MARKS = Regex("(?<=[a-zA-Z])\\p{M}+"); private val BREATH = Regex("([kgcjtdbs])h"); private val DOUBLES = Regex("(\\p{L})\\1+")
+    private val LAST_Y = Regex("(?<=[bcdfghjklmnprstv])y"); private val LONG_I = Regex("i[iy]")
+
     /** Folds spelling differences: Laxmi/Lakshmi, Sita/Seetha, Surya/Soorya, Vijay/Wijay. */
     fun fold(s: String): String {
-        val plain = Normalizer.normalize(toEnglish(s), Normalizer.Form.NFD).replace(Regex("(?<=[a-zA-Z])\\p{M}+"), "").lowercase()
+        val plain = Normalizer.normalize(toEnglish(s), Normalizer.Form.NFD).replace(MARKS, "").lowercase()
         return plain.replace("x", "ks").replace("ee", "i").replace("oo", "u").replace("w", "v").replace("ph", "f").replace("z", "j").replace("q", "k")
-            .replace(Regex("([kgcjtdbs])h"), "$1").replace(Regex("(\\p{L})\\1+"), "$1")
+            .replace(BREATH, "$1").replace(DOUBLES, "$1")
+            .replace(LAST_Y, "i").replace(LONG_I, "i") // Reddy and రెడ్డి, Surya and Suriya
     }
 
     /** Puts names in both scripts into one A to Z order: లక్ష్మి sits between Kiran and Meera. */
@@ -90,7 +95,7 @@ class Search(val all: List<Contact>, before: Search? = null) {
     private val rows = all.map { byContact.getValue(it) }
     private fun row(c: Contact) =
         Row(c, words((listOf(c.label, c.name.full) + c.nicknames).joinToString(" ")),
-            words((c.notes + c.groups + c.departments + c.company + c.jobTitle + c.addresses.map { "${it.street} ${it.extended} ${it.city} ${it.region} ${it.country}" } +
+            words((c.notes + c.groups + c.departments + c.pastCompanies + c.followUps.map { it.what } + c.company + c.jobTitle + c.addresses.map { "${it.street} ${it.extended} ${it.city} ${it.region} ${it.country}" } +
                 c.relations.flatMap { listOf(it.name, it.type) } + c.emails.map { it.value }).joinToString(" ")),
             c.phones.map { p -> p.value.mapNotNull { Character.digit(it, 10).takeIf { d -> d >= 0 } }.joinToString("") })
 
