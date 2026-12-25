@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -88,6 +89,7 @@ private val Headset = drawn("Headset", "M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3
 private val Bars = drawn("Hold", "M6 19h4V5H6v14zm8-14v14h4V5h-4z")
 private val Fork = drawn("Join", "M17 20.41L18.41 19 15 15.59 13.59 17 17 20.41zM7.5 8H11v5.59L5.59 19 7 20.41l6-6V8h3.5L12 3.5 7.5 8z")
 private val Rub = drawn("Backspace", "M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H7.07L2.4 12l4.66-7H22v14zm-11.59-2L14 13.41 17.59 17 19 15.59 15.41 12 19 8.41 17.59 7 14 10.59 10.41 7 9 8.41 12.59 12 9 15.59z")
+private val Note = drawn("Song", "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z")
 private val Clock = drawn("History", "M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z")
 
 enum class Glyph(val icon: ImageVector) {
@@ -95,7 +97,7 @@ enum class Glyph(val icon: ImageVector) {
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check), MORE(Icons.Outlined.MoreVert), LOCK(Icons.Outlined.Lock),
     MENU(Icons.Outlined.Menu), DATE(Icons.Outlined.DateRange), PLACE(Icons.Outlined.Place), DOWN(Icons.Outlined.ArrowDropDown), CROWD(Crowd), CHAT(Bubble), WORK(Case), TAG(Tag), LINK(Chain), HISTORY(Clock),
-    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub),
+    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), PLAY(Icons.Outlined.PlayArrow),
 }
 
 /** A person's circle: their photo, or their first letter on their own colour. */

@@ -63,6 +63,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
     var group by remember(start) { mutableStateOf(start) }
     var renaming by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf(false) }
+    var ringing by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     var grouping by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -104,7 +105,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
                         Box {
                             var open by remember { mutableStateOf(false) }
                             IconTap(Glyph.MORE, "Group options", { open = true })
-                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
+                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Group ringtone") }, { open = false; ringing = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
                         }
                     }
                 }
@@ -131,6 +132,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
     if (grouping) GroupDialog(m, { grouping = false }) { g -> m.saveAll(chosen.map { it.copy(groups = it.groups + g) }, "Added to $g"); picked = emptySet() }
     group?.let { g ->
         if (renaming) NameDialog("Rename $g", "Rename", g, { renaming = false }) { name -> group = name; m.renameGroup(g, name) }
+        if (ringing) ToneSheet(m, Whose.Group(g), g) { ringing = false }
         if (dropping) Ask("Remove $g?", "Only the group goes. Everyone in it stays in your book.", "Remove", { dropping = false; group = null; m.dropGroup(g) }) { dropping = false }
     }
     if (deleting) Ask("Delete ${if (chosen.size == 1) chosen[0].label else "${chosen.size} people"}?", "You can bring them back from History.", "Delete", { deleting = false; m.delete(chosen.map { it.id }, "${chosen.size} deleted"); picked = emptySet() }) { deleting = false }
@@ -299,6 +301,7 @@ fun PersonScreen(m: AppModel, p: Contact) {
                     AssistChip({ grouping = true }, { Text("Add to a group") }, leadingIcon = { Icon(Glyph.ADD.icon, null, Modifier.size(18.dp)) })
                 }
             }
+            RingtoneRow(m, p)
             Visibility(m, p)
             TextButton({ deleting = true }, Modifier.padding(top = 16.dp).heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.error)) { Text("Delete ${p.label}") }
         }

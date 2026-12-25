@@ -64,6 +64,12 @@
                 <data android:mimeType="vnd.android.cursor.item/contact" />
                 <data android:mimeType="vnd.android.cursor.item/raw_contact" />
             </intent-filter>
+            <!-- A song shared from a music or files app -->
+            <intent-filter android:label="Ringtone for someone">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
             <!-- The keypad, which a phone app must have -->
             <intent-filter>
                 <action android:name="android.intent.action.DIAL" />

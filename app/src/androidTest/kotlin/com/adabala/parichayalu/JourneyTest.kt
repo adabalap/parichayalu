@@ -149,6 +149,21 @@ class JourneyTest {
         // 7. Caller ID: off, on, private, off again
         assertNull(callerId("+919848000006")); ui { m.home(); m.go(Screen.Settings) }; tap("Share names with other apps"); tap("Share")
         until("caller ID") { callerId("+919848000006") == "Anu" }; assertEquals("Yadagiri", callerId("+91 98480 00077")); ui { m.notice = null }; shot("11-settings")
+        // 7b. Ringtones: a cut song for one person, a whole one for a group, and back to the usual one
+        fun ring(number: String): String? = app.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.CUSTOM_RINGTONE), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        fun length(uri: String) = android.media.MediaMetadataRetriever().run { setDataSource(app, Uri.parse(uri)); extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong().also { release() } }
+        fun song(name: String) = Uri.fromFile(File(app.cacheDir, name).apply { ins.context.assets.open(name).use { i -> outputStream().use { i.copyTo(it) } } })
+        val yad = m.people.first { it.label == "Yadagiri" }; assertNull(ring("9848000077"))
+        for (f in listOf("tone.mp3", "tone.m4a")) {
+            ui { m.home(); m.go(Screen.Person(yad.id)); m.go(Screen.Clip(song(f), Whose.Person(yad.id))) }; sees("Starts at 0:00"); if (f == "tone.mp3") shot("70-clip")
+            val before = ring("9848000077"); val s = com.adabala.parichayalu.data.Ringer(app).look(song(f)); assertTrue(f, s.canCut); ui { m.clip(song(f), s, 15_000, Whose.Person(yad.id)) }
+            until("$f rings for Yadagiri") { m.busy == null && ring("9848000077").let { it != null && it != before } }; val got = length(ring("9848000077")!!); assertTrue("$f is $got long", got in 38_000..42_000); assertEquals(Screen.Person(yad.id), m.stack.last())
+        }
+        rule.onNodeWithText("Change").performScrollTo(); shot("71-person-tone"); rule.onNodeWithText("Change").performClick(); sees("A song or recording"); shot("72-tone-sheet"); tap("Remove, and use the usual one"); until("the usual one") { ring("9848000077") == null }
+        val whole = com.adabala.parichayalu.data.Ringer(app).look(song("tone.m4a")); ui { m.home(); m.clip(song("tone.m4a"), whole, 0, Whose.Group("Useful")) }; until("a group tone") { m.busy == null && ring("9848000077") != null && ring("04023450000") != null }; assertNull("nobody outside the group", ring("9848000005"))
+        ui { m.renameGroup("Useful", "Helpful") }; until("the new name") { m.groups.contains("Helpful") }; assertEquals("the tone follows the name", "tone", m.tones.of(m.person(yad.id)!!)?.first?.title); ui { m.renameGroup("Helpful", "Useful") }; until("the old name") { m.groups.contains("Useful") }
+        ui { m.setTone(Whose.Group("Useful"), null) }; until("silence again") { ring("9848000077") == null && ring("04023450000") == null }; ui { m.notice = null }
+
         ui { m.go(Screen.Person("anu")) }; tap("Nothing"); until("Anu hidden") { callerId("+919848000006") == null }; rule.onNodeWithText("Nothing").performScrollTo(); shot("12-visibility")
         assertEquals("a name the app shared must not be offered for copying", 6, com.adabala.parichayalu.data.PhoneContacts(app).list().size)
         ui { m.shareNames(false) }; until("withdrawn") { callerId("+919848000077") == null }
@@ -230,6 +245,7 @@ class JourneyTest {
 
         // 11. A shared card reaches the other app without the notes
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }
+        val ravi = m.people.first { it.label == "Ravi Teja" }; ui { m.shareNames(true) }; until("sharing") { callerId("+919848000077") == "Yadagiri" && m.busy == null }; ui { m.clip(song("tone.mp3"), com.adabala.parichayalu.data.Ringer.Song("ravi-song", 60_000, true), 5_000, Whose.Person(ravi.id)) }; until("a tone for the call test") { ring("9848000002") != null }
         val card = File(app.cacheDir, "share/Anu.vcf"); val end = System.currentTimeMillis() + 15_000; while (!card.exists() && System.currentTimeMillis() < end) Thread.sleep(200)
         Thread.sleep(1500); assertTrue("9848000006" in card.readText()); assertFalse("cashews" in card.readText())
     }

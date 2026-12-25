@@ -53,6 +53,10 @@ Off unless the person makes this their phone app. Then Android binds `CallServic
 
 `ci/calls.sh` makes real calls between the emulator and its simulated network.
 
+## Ringtones
+
+`Tones` decides who rings with what. `PhoneSync` writes the answer beside the shared name, and Android's own ringer plays it. So silent mode and Do Not Disturb still work, and it works with any dialer. The cost: it rings only for shared people. Tones live outside the book, because a sound's address means nothing on another phone.
+
 ## Promises the build checks
 
 - The app has no internet permission.

@@ -34,6 +34,9 @@ import com.adabala.parichayalu.calls.Line
 import com.adabala.parichayalu.core.CallEntry
 import com.adabala.parichayalu.core.CallKind
 import com.adabala.parichayalu.core.Telugu
+import com.adabala.parichayalu.core.Tone
+import com.adabala.parichayalu.core.Tones
+import com.adabala.parichayalu.data.Ringer
 import com.adabala.parichayalu.core.UndoResult
 import com.adabala.parichayalu.core.Upcoming
 import com.adabala.parichayalu.core.VCard
@@ -72,6 +75,8 @@ sealed interface Screen {
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
     data object Calls : Screen
+    /** A song on its way to becoming a ringtone. [whose] is null when another app shared it. */
+    data class Clip(val uri: Uri, val whose: Whose?) : Screen
     /** [asked] tells two requests for the same number apart, so the second one fills the keypad again. */
     data class Keypad(val number: String = "", val asked: Long = System.nanoTime()) : Screen
     data class Members(val group: String) : Screen
@@ -84,6 +89,12 @@ enum class Export(val file: String, val mime: String) {
 
 /** A short message at the bottom of the screen, with an optional action. */
 data class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
+
+/** Whose ringtone it is. */
+sealed interface Whose {
+    data class Person(val id: String) : Whose
+    data class Group(val name: String) : Whose
+}
 
 /** The flower has room for this many people. */
 const val PETALS = 8
@@ -219,10 +230,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun regroup() { groups = (people.flatMap { it.groups } + made).distinct().sorted() }
 
     /** The name to use: an existing group's, if only the capitals differ. */
-    fun makeGroup(name: String): String { val n = groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim(); made = made + n; regroup(); return n }
+    fun makeGroup(name: String): String { val n = groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim(); if (n !in groups) keepTones(tones.group(n, null)); made = made + n; regroup(); return n }
 
     fun renameGroup(old: String, to: String) {
-        val name = to.trim(); made = made - old + name
+        val name = to.trim(); made = made - old + name; keepTones(tones.renamed(old, name))
         val list = people.filter { old in it.groups }.map { p -> p.copy(groups = p.groups.map { if (it == old) name else it }.distinct()) }
         if (list.isEmpty()) regroup() else saveAll(list, "Renamed to $name")
     }
@@ -240,9 +251,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (list.isEmpty()) regroup() else saveAll(list, "$group updated")
     }
 
+    // ---------- ringtones ----------
+    var tones by mutableStateOf(Tones.read(prefs.getString("tones", "")!!)); private set
+    private val ringer = Ringer(app)
+    private fun keepTones(t: Tones) { if (t != tones) { tones = t; prefs.edit().putString("tones", t.write()).apply() } }
+    fun toneOf(w: Whose): Tone? = when (w) { is Whose.Person -> tones.people[w.id]; is Whose.Group -> tones.groups[w.name] }
+
+    fun setTone(w: Whose, t: Tone?) = work(null) {
+        val old = toneOf(w)
+        keepTones(when (w) { is Whose.Person -> tones.person(w.id, t); is Whose.Group -> tones.group(w.name, t) })
+        if (sharing) share()
+        if (old != null && (tones.people.values + tones.groups.values).none { it.uri == old.uri }) withContext(Dispatchers.IO) { ringer.forget(old) }
+        if (t != null) notice = if (sharing) Notice("${t.title} is set") else Notice("${t.title} is set, but it rings only for people you share", "Settings") { go(Screen.Settings) }
+    }
+
+    fun clip(uri: Uri, song: Ringer.Song, from: Long, w: Whose) = work("Making the ringtone") {
+        val t = withContext(Dispatchers.IO) { ringer.keep(uri, song, from) }
+        if (stack.last() is Screen.Clip) back()
+        setTone(w, t).join()
+    }
+
     private suspend fun share() {
         if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) { shareNames(false); return }
-        sharedCount = withContext(io) { sync.publish(book!!.all()) }
+        sharedCount = withContext(io) { sync.publish(book!!.all()) { c -> tones.of(c)?.first?.uri.orEmpty() } }
     }
 
     fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
@@ -290,6 +321,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // the fuller record leads, so its name and details stay on top
         val main = d.ids.maxBy { id -> person(id)?.let { it.label.length + it.phones.size * 5 + it.emails.size * 5 + (if (it.photo != null) 20 else 0) } ?: 0 }
         val id = withContext(io) { book!!.merge(main, d.ids - main) }
+        keepTones(tones.joined(main, d.ids - main))
         seats?.takeIf { s -> s.any { it in d.ids } }?.let { s -> keepSeats(s.map { if (it in d.ids) main else it }) }
         refresh(); undoable("Now one ${person(main)?.label}", id)
     }
@@ -504,7 +536,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             Intent.ACTION_DIAL -> { home(); if (phoneApp) go(Screen.Calls); go(Screen.Keypad(intent.data?.schemeSpecificPart.orEmpty())) }
             HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) go(Screen.Person(id)) else notice = Notice("This person is no longer in your book") } }
-            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
+            Intent.ACTION_SEND -> if (intent.type?.startsWith("audio/") == true) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { u -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); go(Screen.Clip(u, null)) } }
+            else IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
             Intent.ACTION_VIEW -> if (intent.type == android.provider.CallLog.Calls.CONTENT_TYPE) { if (phoneApp) tab(Screen.Calls) } else intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }
         }
     }

@@ -37,7 +37,7 @@ adb shell dumpsys window | grep -qE 'isKeyguardShowing=true|mShowingLockscreen=t
 adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 1; adb shell input text 1234; adb shell input keyevent 66; sleep 2; adb shell locksettings clear --old 1234
 
 # decline, and miss
-quiet 9848000006 5551234567; adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000002; note "Ravi Teja" "the next caller shows"; sleep 2; shot 55b-decline 0; press 28; idle && echo "ok    declining ends the call" | tee -a $OUT || echo "FAIL  declining ends the call" | tee -a $OUT
+quiet 9848000006 5551234567; adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000002; note "Ravi Teja" "the next caller shows"; sleep 2; shot 55b-decline 0; adb logcat -d | grep -iE "ravi-song|Ringer|ringtone" | cut -c1-260 | tail -30 > smoke/ring.txt; grep -qi "ravi-song" smoke/ring.txt && echo "ok    his own ringtone was opened to ring" | tee -a $OUT || echo "??    no trace of his ringtone" | tee -a $OUT; press 28; idle && echo "ok    declining ends the call" | tee -a $OUT || echo "FAIL  declining ends the call" | tee -a $OUT
 quiet 9848000002; adb emu gsm call 9848000005; sleep 5; quiet 9848000005
 
 # calling out, from another app's "dial this number"
@@ -55,6 +55,11 @@ adb shell am force-stop com.google.android.dialer; adb shell input keyevent HOME
 [ $n -lt 30 ] && echo "ok    the built-in dialer takes over, after about ${n}s" | tee -a $OUT || echo "FAIL  the built-in dialer takes over" | tee -a $OUT; adb logcat -d | grep -E 'InCallController' | cut -c1-240 > smoke/rescue.txt; quiet 9848000002
 
 adb shell cmd role get-role-holders android.app.role.DIALER | grep -q $PKG || echo "FAIL  lost the role" | tee -a $OUT; adb shell am force-stop com.google.android.dialer; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4
+# a song shared by another app
+adb push app/src/androidTest/assets/tone.mp3 /sdcard/Music/shared.mp3 > /dev/null; adb shell content call --method scan_file --uri content://media --arg /storage/emulated/0/Music/shared.mp3 > /dev/null 2>&1; sleep 2
+SONG=$(adb shell content query --uri content://media/external/audio/media --projection _id --where "\"_display_name='shared.mp3'\"" | grep -oE '_id=[0-9]+' | tr -d '_id=' | head -1)
+adb shell am start -W -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM content://media/external/audio/media/$SONG --grant-read-uri-permission -n $PKG/.MainActivity > /dev/null; sleep 4; sees "Starts at" "a shared song opens"; tap "Next"; sees "Who is it for" "and asks who it is for"; shot 73-whose 0
+
 # an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)
 adb logcat -c -b all; adb shell am start -W -a android.intent.action.DIAL -d tel:911 > /dev/null; sleep 3; tap "Call"; for n in 1 2 3 4; do adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity' >> $OUT; done; shot 59-emergency 0; dialer 14
 adb logcat -d | grep -iE 'emergency|InCallController|placeCall' | grep -E 'Telecom|Parichayalu' | cut -c1-240 > smoke/emergency.txt

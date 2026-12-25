@@ -46,14 +46,14 @@ class PhoneSync(private val context: Context) {
     }
 
     /** Makes the phone match the book. Returns how many people other apps can now see. */
-    fun publish(contacts: List<Contact>): Int {
+    fun publish(contacts: List<Contact>, ringtone: (Contact) -> String = { "" }): Int {
         AccountManager.get(context).addAccountExplicitly(account, null, null) // does nothing if it is already there
         resolver.insert(ContactsContract.Settings.CONTENT_URI.asOwner(), ContentValues().apply {
             put(ContactsContract.Settings.ACCOUNT_NAME, NAME); put(ContactsContract.Settings.ACCOUNT_TYPE, TYPE)
             put(ContactsContract.Settings.UNGROUPED_VISIBLE, 1)
         })
         val now = current()
-        val plan = Publisher.plan(contacts, now.mapValues { it.value.second }, LocalDate.now().toString())
+        val plan = Publisher.plan(contacts, now.mapValues { it.value.second }, LocalDate.now().toString(), ringtone = ringtone)
         val ops = ArrayList<ContentProviderOperation>()
         fun flush() { if (ops.isNotEmpty()) { resolver.applyBatch(ContactsContract.AUTHORITY, ops); ops.clear() } }
 
@@ -65,14 +65,14 @@ class PhoneSync(private val context: Context) {
             val raw = now.getValue(p.id).first
             ops += ContentProviderOperation.newDelete(Data.CONTENT_URI.asOwner()).withSelection("${Data.RAW_CONTACT_ID} = ?", arrayOf(raw.toString())).build()
             ops += ContentProviderOperation.newUpdate(RawContacts.CONTENT_URI.asOwner()).withSelection("${RawContacts._ID} = ?", arrayOf(raw.toString()))
-                .withValue(RawContacts.SYNC1, p.fingerprint).build()
+                .withValue(RawContacts.SYNC1, p.fingerprint).withValue(RawContacts.CUSTOM_RINGTONE, p.ringtone.ifEmpty { null }).build()
             rows(p).forEach { ops += it.withValue(Data.RAW_CONTACT_ID, raw).build() }
             if (ops.size > 300) flush()
         }
         plan.insert.forEach { p ->
             val at = ops.size
             ops += ContentProviderOperation.newInsert(RawContacts.CONTENT_URI.asOwner()).withValue(RawContacts.ACCOUNT_NAME, NAME).withValue(RawContacts.ACCOUNT_TYPE, TYPE)
-                .withValue(RawContacts.SOURCE_ID, p.id).withValue(RawContacts.SYNC1, p.fingerprint).build()
+                .withValue(RawContacts.SOURCE_ID, p.id).withValue(RawContacts.SYNC1, p.fingerprint).withValue(RawContacts.CUSTOM_RINGTONE, p.ringtone.ifEmpty { null }).build()
             rows(p).forEach { ops += it.withValueBackReference(Data.RAW_CONTACT_ID, at).build() }
             if (ops.size > 300) flush()
         }

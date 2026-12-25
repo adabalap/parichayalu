@@ -92,6 +92,7 @@ fun AppUi(m: AppModel) {
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
                 Screen.Calls -> CallsScreen(m)
+                is Screen.Clip -> ClipScreen(m, s)
                 is Screen.Keypad -> KeypadScreen(m, s.number, s.asked)
                 is Screen.Members -> MembersScreen(m, s.group)
             }
@@ -384,11 +385,17 @@ private fun PhoneApp(m: AppModel) {
             Go("Go back to the phone's own dialer", "Opens default apps. Choose the other one under Phone app.", Glyph.BACK, { visit(Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) })
         } else {
             Text("Parichayalu can be your phone app too, with its own keypad, call screen and recent calls. You can switch back at any time.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            if (refused) {
-                Text("Android didn't allow it. If it said \"Restricted setting\", open App info, tap the three dots at the top, then \"Allow restricted settings\". Then come back and try again.", style = Type.small, color = c.scheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-                Pill("Open App info", { visit(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))) }, Modifier.padding(start = 16.dp, top = 12.dp), solid = false)
-            }
             Pill("Make it my phone app", { runCatching { ask.launch(com.adabala.parichayalu.calls.Line.request(ctx)) }.onFailure { refused = true } }, Modifier.padding(16.dp))
+            // Android stops apps installed from a file at first, and only the person can allow it
+            if (refused || android.os.Build.VERSION.SDK_INT >= 35) {
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = c.line)
+                Text("If Android says \"App was denied access\"", style = Type.strong, color = if (refused) c.scheme.error else c.ink, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
+                listOf("Close that message, then tap Open App info below.", "Tap the three dots at the top, then \"Allow restricted settings\". On some Samsung phones it's a line at the bottom of the page.", "Come back here and tap Make it my phone app again.").forEachIndexed { i, t ->
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { Text("${i + 1}", style = Type.strong, color = c.primary, modifier = Modifier.width(24.dp)); Text(t, style = Type.body, color = c.soft) }
+                }
+                Text("The line appears only after Android has blocked it once.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                Pill("Open App info", { visit(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))) }, Modifier.padding(16.dp), solid = false)
+            }
         }
     }
 }
