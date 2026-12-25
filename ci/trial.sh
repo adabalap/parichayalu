@@ -5,7 +5,7 @@ for p in READ_CONTACTS WRITE_CONTACTS; do adb shell pm grant $PKG android.permis
 adb shell cmd package compile -m speed-profile -f $PKG > /dev/null
 adb shell am start -W -n $PKG/.MainActivity | grep TotalTime | sed 's/^/      first open: /' >> $OUT; sleep 4; sees "Your book is empty" "release build opens"; tap "Copy from this phone"; sleep 4; tap "copy [0-9]*"; sleep 12; sees "Worth a look" "release build copies and stores people"
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity | grep TotalTime | sed 's/^/      opening again: /' >> $OUT; sleep 5; sees "Worth a look" "release build opens its book again"; tap "People"; sleep 2; shot 80-release-people 0
-adb shell cmd role add-role-holder android.app.role.DIALER $PKG; adb shell input keyevent HOME; adb emu gsm call 9848000002; note "Ravi again" "release build names a caller"; for _ in 1 2 3; do sleep 3; press 75; look; grep -q "End call" /tmp/c.xml && break; done; shot 81-release-call 0; sees "End call" "release build answers"; tap "End call"; quiet 9848000002
+adb shell cmd role add-role-holder android.app.role.DIALER $PKG; adb shell input keyevent HOME; adb emu gsm call 9848000002; note "Ravi" "release build names a caller"; for _ in 1 2 3; do sleep 3; press 75; look; grep -q "End call" /tmp/c.xml && break; done; shot 81-release-call 0; sees "End call" "release build answers"; tap "End call"; quiet 9848000002
 adb logcat -d | grep -E ' Parichayalu:|FATAL' | cut -c1-200 | tail -20 >> $OUT; adb logcat -d | grep -q 'FATAL EXCEPTION' && echo "FAIL  the release build crashed" | tee -a $OUT
 
 # an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)

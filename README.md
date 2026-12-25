@@ -8,6 +8,12 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Edit everyone in Excel and bring the changes back. Backups are encrypted with your passphrase, and can make themselves in a folder you choose. A page that needs no internet opens one on a computer.
 - **A flower of your closest people.** Turn it with a finger, and choose who sits on each petal.
 - **Groups that divide themselves.** Colleagues by company, past ones too. Relatives by family name. Helpers by work, then area. It comes from each person's details, so there is nothing to file.
+- **Tidies a large book.** Finds companies stuck in names, missing country codes, capitals and odd spellings. Fixes many people at once, showing every change first.
+- **Learns from one edit.** Move "Cognizant" out of one name and it offers to do the same for the rest.
+- **Understands plain requests.** "not called in 6 months", "from other countries", "add everyone at Amex to Colleagues". Rules, not guesses, and nothing happens until you tap.
+- **Joins doubles your way.** Choose the name, photo, company, numbers and notes to keep.
+- **Goes back to any point.** Undo one change, or return the whole book to a moment you marked. Going back can be undone too.
+- **Calls people their own way.** WhatsApp for those abroad, or a choice for each person, with the time where they are.
 - **One line is enough.** "Ravi plumber KPHB 98480 00077" becomes a person.
 - **Points out what matters.** Missed calls you haven't returned, someone you usually speak to and haven't, a number you keep calling but never saved, and reminders like "call back Tuesday". Worked out on the phone, by counting.
 - **Your phone app too, if you want.** Its own keypad, call screen and recent calls. Off until you turn it on.

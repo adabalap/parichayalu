@@ -326,7 +326,7 @@ fun Calling(m: AppModel, p: Contact) {
     val c = LocalPalette.current; val ctx = LocalContext.current
     var open by remember { mutableStateOf(false) }
     val away = m.abroad(p); val now = m.wayFor(p)
-    ListItem({ Text("Calls go by") }, Modifier.clickable(role = Role.Button) { open = true }, supportingContent = { Text(if (p.callBy != null) "You chose this for them" else if (away != null) "Because their number is from ${if (away.iso.isEmpty()) "another country" else away.name}" else "The usual way") },
+    ListItem({ Text("Calls go by") }, Modifier.clickable(role = Role.Button) { open = true }, supportingContent = { Text(if (p.callBy != null) "You chose this for them" else if (away != null && now == Way.PHONE && m.whenAbroad != Way.PHONE) "${m.whenAbroad.title.substringBefore(' ')} isn't on this phone" else if (away != null) "Because their number is from ${if (away.iso.isEmpty()) "another country" else away.name}" else "The usual way") },
         leadingContent = { Mark(glyphOf(now), colourOf(now)) }, trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Text(now.title, style = Type.label, color = c.primary); Icon(Glyph.DOWN.icon, null, tint = c.primary) } }, colors = Clear)
     if (open) Sheet("Call ${p.name.given.ifEmpty { p.label }} by", { open = false }) {
         Choose("Automatic", p.callBy == null, "By where their number is from") { m.save(p.withCallBy(null)); open = false }

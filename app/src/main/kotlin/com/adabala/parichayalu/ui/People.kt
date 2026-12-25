@@ -105,6 +105,7 @@ fun PeopleScreen(m: AppModel) {
                 leadingIcon = { IconTap(Glyph.MENU, "Menu", LocalMenu.current) }, trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { b.query = "" }) else Icon(Glyph.SEARCH.icon, null) },
                 colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             if (query.isBlank()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val only = b.only
                 if (only != null) InputChip(true, { b.only = null }, { Text(only.first, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f, fill = false), trailingIcon = { Icon(Glyph.CLOSE.icon, "Show everyone", Modifier.size(18.dp)) })
                 else {
@@ -113,7 +114,7 @@ fun PeopleScreen(m: AppModel) {
                     path.lastOrNull()?.let { t -> InputChip(true, { b.path = path.dropLast(1) }, { Text(t.ifEmpty { by.getOrNull(path.size - 1)?.empty.orEmpty() }, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.weight(1f, fill = false), trailingIcon = { Icon(Glyph.CLOSE.icon, "Back to all", Modifier.size(18.dp)) }) }
                     if (parts.isNotEmpty()) Drop(by[path.size].title, Modifier.weight(1f, fill = false)) { parting = true }
                 }
-                Spacer(Modifier.weight(0.01f))
+                }
                 val n = b.traits.size + if (b.order == Order.NAME) 0 else 1
                 BadgedBox({ if (n > 0) Badge { Text("$n") } }) { IconTap(Glyph.FILTER, "Sort and filter", { filtering = true }, tint = if (n > 0) c.primary else c.soft) }
             }

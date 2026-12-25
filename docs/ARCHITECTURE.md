@@ -44,6 +44,18 @@ that permission and should not gain it. The connection should be a bound service
 
 A model can later do the first three better. These stay as the fallback, and as the fast path.
 
+## Changing many people at once
+
+Every mass change is a list of `Edit`s: a person before, after, and the difference in words. `Tidy` finds them, `Lessons` learns them from one edit, and the selection tools make them. All go through one screen, `PreviewScreen`, and are stored as one change, so one undo is enough. A word taken out of a name is never lost: if its place is taken, it becomes a note.
+
+`Wishes` turns plain requests into a list of people and, sometimes, an action. It steps aside when the words are simply in the book.
+
+`ContactBook.goBack` works out how everyone was before a change and saves that as a new change. History is never rewritten, so going back can be undone.
+
+## Ways to call
+
+`Way` is kept on the contact as an extra vCard line. WhatsApp, Telegram, Signal and Meet leave a row beside each person they know in the phone's contacts, and opening that row starts the call (`Ways.direct`). Where there is no row, the chat opens. `Countries.home` decides where a number without a country code belongs. It follows the SIM until the person chooses.
+
 ## Editing in Excel
 
 `Sheet` writes a visible page and a hidden copy of it. Coming back, a cell counts as changed only if it differs from the hidden copy, so edits made on the phone in the meantime survive. The person sees every change before any is applied, and one undo takes them all back.

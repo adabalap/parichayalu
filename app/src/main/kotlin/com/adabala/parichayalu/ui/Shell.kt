@@ -124,8 +124,8 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
     var naming by remember { mutableStateOf(false) }
     val counts = remember(m.people) { m.people.flatMap { it.groups }.groupingBy { it }.eachCount() }
     val here = m.stack.last()
-    @Composable fun Item(glyph: Glyph, text: String, on: Boolean = false, badge: Int? = null, run: () -> Unit) =
-        NavigationDrawerItem({ Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }, on, { close(); run() }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Icon(glyph.icon, null) }, badge?.let { b -> { Text("$b") } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
+    @Composable fun Item(glyph: Glyph, text: String, on: Boolean = false, badge: Int? = null, colour: Color = Rainbow[glyph.ordinal * 3 % Rainbow.size].fill, run: () -> Unit) =
+        NavigationDrawerItem({ Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }, on, { close(); run() }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(glyph, colour, 34.dp) }, badge?.let { b -> { Text("$b") } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
     ModalDrawerSheet(modifier.widthIn(max = 320.dp), drawerContainerColor = c.scheme.surfaceContainerLow) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             Row(Modifier.padding(start = 24.dp, top = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -135,8 +135,8 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             Item(Glyph.CROWD, "Everyone", here == Screen.People(group = EVERYONE)) { m.tab(Screen.People(group = EVERYONE)) }
             Item(Glyph.STAR, "People on Home") { m.home(); m.go(if (m.across == 0) Screen.Arrange else Screen.Members(HOME)) }
             Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 4.dp))
-            m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0) { m.tab(Screen.People(group = g)) } }
-            NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Icon(Glyph.ADD.icon, null) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
+            m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0, c.hue(g)) { m.tab(Screen.People(group = g)) } }
+            NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
             Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.duplicates.size).takeIf { it > 0 }) { m.go(Screen.Tidy) }
