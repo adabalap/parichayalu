@@ -121,15 +121,23 @@ private fun Muggu(close: List<Contact>, m: AppModel) {
             }
             close.forEachIndexed { i, p ->
                 val a = angle(i)
-                Column(Modifier.offset(x = side / 2 + side * reach * cos(a) - 46.dp, y = side * 0.48f + side * reach * sin(a) - 30.dp).width(92.dp).clip(RoundedCornerShape(20.dp))
+                val above = sin(a) < -0.9f // at the top the name goes over the circle, clear of the petal
+                Column(Modifier.offset(x = side / 2 + side * reach * cos(a) - 46.dp, y = side * 0.48f + side * reach * sin(a) - (if (above) 54.dp else 32.dp)).width(92.dp).clip(RoundedCornerShape(20.dp))
                     .clickable(role = Role.Button) { m.go(Screen.Person(p.id)) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (above) PetalName(p)
                     Box(Modifier.size(64.dp).clip(CircleShape).background(c.ground), contentAlignment = Alignment.Center) { Face(p, 58.dp, m.teluguLetters) }
-                    Text(p.name.given.ifEmpty { p.label }, style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.ground).padding(horizontal = 6.dp))
+                    if (!above) PetalName(p)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun PetalName(p: Contact) {
+    val c = LocalPalette.current
+    Text(p.name.given.ifEmpty { p.label }, style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(c.ground).padding(horizontal = 6.dp))
 }
 
 fun whenText(days: Int) = when (days) { 0 -> "today"; 1 -> "tomorrow"; else -> "in $days days" }
