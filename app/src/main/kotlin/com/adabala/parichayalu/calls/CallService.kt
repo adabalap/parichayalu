@@ -63,7 +63,10 @@ object Hub {
     fun route(to: Int) { service?.setAudioRoute(to) }
     fun silence(context: Context) { runCatching { context.getSystemService(TelecomManager::class.java).silenceRinger() } }
     fun choose(t: Talk, sim: PhoneAccountHandle) = t.call.phoneAccountSelected(sim, false)
-    fun join(t: Talk) { t.call.conferenceableCalls.firstOrNull()?.let { t.call.conference(it) } ?: if (t.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)) t.call.mergeConference() }
+    fun join(t: Talk) {
+        val other = t.call.conferenceableCalls.firstOrNull()
+        if (other != null) t.call.conference(other) else if (t.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)) t.call.mergeConference()
+    }
 
     fun sims(context: Context): List<Pair<PhoneAccountHandle, String>> = runCatching {
         val t = context.getSystemService(TelecomManager::class.java)

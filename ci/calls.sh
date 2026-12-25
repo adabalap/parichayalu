@@ -15,10 +15,8 @@ adb shell input keyevent HOME; sleep 2; adb emu gsm call 9848000006; sleep 4; sh
 sees "Anu" "the banner names the caller"; tap "Answer"; sleep 2; sees "End call" "answering opens the call screen"; sees "cashews" "the note shows on an unlocked phone"; shot 51-talking 1
 tap "Mute"; adb shell dumpsys audio | grep -i 'mic mute' | head -2 >> $OUT; tap "Keypad"; tap "5"; sees 'text="5"' "a tone key is typed"; shot 52-tones 0; tap "Keypad"
 # a second call comes in
-adb emu gsm call 5551234567; sleep 4; shot 53-second 0; sees "5551234567" "the second caller shows"; tap "Answer"; sleep 3; adb shell am start -n $PKG/.MainActivity > /dev/null; sleep 1; adb shell input keyevent 4
-adb shell cmd statusbar expand-notifications; sleep 2; shot 54-shade 0; adb shell cmd statusbar collapse; sleep 1
-adb emu gsm list | tee -a $OUT; adb emu gsm cancel 5551234567; adb emu gsm cancel 9848000006; sleep 4
-sees "" "calls ended"; echo "after: $(line)" >> $OUT
+adb emu gsm call 5551234567; sleep 4; shot 53-second 0; sees "5551234567" "the second caller shows"; tap "Answer"; sleep 3; sees "Swap" "the first call waits on hold"; shot 54-two-calls 0; tap "Swap"; sleep 2; sees "Anu" "swapped back"; adb emu gsm list | tee -a $OUT
+tap "End call"; sleep 2; sees "5551234567" "ending one leaves the other"; tap "End call"; sleep 4; adb emu gsm list | grep -qE '5551234567|9848000006' && echo "FAIL  both calls ended" | tee -a $OUT || echo "ok    both calls ended" | tee -a $OUT
 
 # locked: full screen, a name, and no note
 adb shell locksettings set-pin 1234; adb shell input keyevent 223; sleep 3; adb emu gsm call 9848000006; sleep 6; shot 55-locked 0
