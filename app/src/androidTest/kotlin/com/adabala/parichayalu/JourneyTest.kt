@@ -167,7 +167,7 @@ class JourneyTest {
             val before = ring("+919848000077"); val s = com.adabala.parichayalu.data.Ringer(app).look(song(f)); assertTrue(f, s.canCut); ui { m.clip(song(f), s, 15_000, Whose.Person(yad.id)) }
             until("$f rings for Yadagiri") { m.busy == null && ring("+919848000077").let { it != null && it != before } }; val got = length(ring("+919848000077")!!); assertTrue("$f is $got long", got in 38_000..42_000); assertEquals(Screen.Person(yad.id), m.stack.last())
         }
-        rule.onNodeWithText("Change").performScrollTo(); shot("71-person-tone"); rule.onNodeWithText("Change").performClick(); sees("A song or recording"); shot("72-tone-sheet"); tap("Remove, and use the usual one"); until("the usual one") { ring("+919848000077") == null }
+        ui { m.notice = null }; rule.onNodeWithText("Change").performScrollTo(); shot("71-person-tone"); rule.onNodeWithText("Change").performClick(); sees("A song or recording"); shot("72-tone-sheet"); tap("Remove, and use the usual one"); until("the usual one") { ring("+919848000077") == null }
         val whole = com.adabala.parichayalu.data.Ringer(app).look(song("tone.m4a")); ui { m.home(); m.clip(song("tone.m4a"), whole, 0, Whose.Group("Useful")) }; until("a group tone") { m.busy == null && ring("+919848000077") != null && ring("+914023450000") != null }; assertNull("nobody outside the group", ring("9848000005"))
         ui { m.renameGroup("Useful", "Helpful") }; until("the new name") { m.groups.contains("Helpful") }; assertEquals("the tone follows the name", "tone", m.tones.of(m.person(yad.id)!!)?.first?.title); ui { m.renameGroup("Helpful", "Useful") }; until("the old name") { m.groups.contains("Useful") }
         // Ravi already has a ringtone set in the phone's own contacts app
