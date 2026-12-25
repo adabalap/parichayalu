@@ -78,7 +78,7 @@ fun KeypadScreen(m: AppModel, start: String, asked: Long = 0, names: Boolean = t
             }
             Keys(Modifier.widthIn(max = 340.dp), onLong = { k ->
                 val fast = if (typed.isEmpty()) m.speed[k] else null
-                when { k == '0' && typed.isEmpty() -> typed = "+"; fast != null -> call(fast); k in '2'..'9' && typed.isEmpty() && names -> m.go(Screen.Speed); else -> typed += k }
+                when { k == '0' && typed.isEmpty() -> typed = "+"; fast != null -> call(fast); k in '2'..'9' && typed.isEmpty() && names -> m.go(Screen.Speed(k)); else -> typed += k }
             }) { k -> typed += k }
             FilledIconButton({ if (typed.isEmpty()) typed = m.lastDialled().orEmpty() else call(typed) }, Modifier.padding(vertical = 16.dp).size(72.dp).semantics { contentDescription = "Call" }, colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFF1E8E3E), contentColor = Color.White)) { Icon(Glyph.CALL.icon, null, Modifier.size(30.dp)) }
         }
@@ -149,9 +149,9 @@ fun whenCalled(at: Long): String {
 
 /** Hold a key on the keypad to call someone. */
 @Composable
-fun SpeedScreen(m: AppModel) {
+fun SpeedScreen(m: AppModel, start: Char?) {
     val c = LocalPalette.current
-    var key by remember { mutableStateOf<Char?>(null) }
+    var key by remember { mutableStateOf(start) }
     Scaffold(topBar = { TopBar("Speed dial", m::back) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { Text("Hold a key on the empty keypad to call at once.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }

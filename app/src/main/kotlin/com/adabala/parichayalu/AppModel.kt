@@ -78,7 +78,8 @@ sealed interface Screen {
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
     data object Calls : Screen
-    data object Speed : Screen
+    /** [key] opens straight on choosing someone for that key. */
+    data class Speed(val key: Char? = null) : Screen
     /** A song on its way to becoming a ringtone. [whose] is null when another app shared it. */
     data class Clip(val uri: Uri, val whose: Whose?) : Screen
     /** [asked] tells two requests for the same number apart, so the second one fills the keypad again. */

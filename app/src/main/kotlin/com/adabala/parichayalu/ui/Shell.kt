@@ -92,7 +92,7 @@ fun AppUi(m: AppModel) {
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
                 Screen.Calls -> CallsScreen(m)
-                Screen.Speed -> SpeedScreen(m)
+                is Screen.Speed -> SpeedScreen(m, s.key)
                 is Screen.Clip -> ClipScreen(m, s)
                 is Screen.Keypad -> KeypadScreen(m, s.number, s.asked)
                 is Screen.Members -> MembersScreen(m, s.group)
@@ -316,7 +316,7 @@ private fun SettingsScreen(m: AppModel) {
                 Text(if (m.across == 0) "The flower holds $PETALS people." else "Hold a tile and drag it to move it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             if (m.phoneApp) Section("Calls") {
-                Go("Speed dial", "Hold a key to call someone", Glyph.KEYS, { m.go(Screen.Speed) })
+                Go("Speed dial", "Hold a key to call someone", Glyph.KEYS, { m.go(Screen.Speed()) })
                 Go("Decline messages", m.replies.first(), Glyph.CHAT, { replying = true })
                 Go("SIMs, forwarding and waiting", "Android's own call settings", Glyph.GEAR, { runCatching { ctx.startActivity(Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }.onFailure { m.notice = Notice("This phone keeps those in its own dialer") } })
             }

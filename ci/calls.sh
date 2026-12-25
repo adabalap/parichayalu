@@ -1,6 +1,6 @@
 # Real calls on the emulator, with its simulated network on the other end. Sourced by smoke.sh.
 OUT=smoke/calls.txt; : > $OUT
-look() { for _ in 1 2 3; do adb shell uiautomator dump /sdcard/c.xml > /dev/null 2>&1 && adb pull /sdcard/c.xml /tmp/c.xml > /dev/null 2>&1 && return; sleep 1; done; }
+look() { rm -f /tmp/c.xml; for _ in 1 2 3; do adb shell uiautomator dump /sdcard/c.xml > /dev/null 2>&1 && adb pull /sdcard/c.xml /tmp/c.xml > /dev/null 2>&1 && return; sleep 1; done; }
 sees() { local n=0; while [ $n -lt 8 ]; do look; grep -qiF "$1" /tmp/c.xml && { echo "ok    $2" | tee -a $OUT; return; }; sleep 1; n=$((n+1)); done; echo "FAIL  $2 (no \"$1\")" | tee -a $OUT; cp /tmp/c.xml "smoke/fail-$(grep -c . $OUT).xml"; adb exec-out screencap -p > "smoke/fail-$(grep -c . $OUT).png"; }
 hides() { look; grep -qiF "$1" /tmp/c.xml && echo "FAIL  $2" | tee -a $OUT || echo "ok    $2" | tee -a $OUT; }
 tap() { look; local at; at=$(python3 ci/tap.py /tmp/c.xml "$1") && adb shell input tap $at || { echo "FAIL  nothing to tap: $1" | tee -a $OUT; adb exec-out screencap -p > "smoke/fail-tap-$(grep -c . $OUT).png"; }; sleep 2; }
@@ -12,7 +12,7 @@ note() { local n=0; while [ $n -lt 15 ]; do adb shell dumpsys notification --nor
 # banners are invisible to uiautomator, so their two buttons are pressed by position
 W=$(adb shell wm size | grep -oE '[0-9]+x' | head -1 | tr -d x)
 press() { adb shell input tap $((W * $1 / 100)) $((W * 395 / 1000)); sleep 3; }
-quiet() { for n in "$@"; do adb emu gsm cancel $n > /dev/null; done; sleep 4; idle || { echo "FAIL  a call is still open" | tee -a $OUT; adb shell input keyevent 6; sleep 3; }; }
+quiet() { for n in "$@"; do adb emu gsm cancel $n > /dev/null; done; sleep 4; idle || { echo "FAIL  a call is still open" | tee -a $OUT; adb shell input keyevent 6; sleep 3; }; adb shell input keyevent 224; sleep 1; }
 
 adb shell cmd role add-role-holder android.app.role.DIALER $PKG
 adb shell cmd role get-role-holders android.app.role.DIALER | grep -q $PKG && echo "ok    is the phone app" | tee -a $OUT || echo "FAIL  is the phone app" | tee -a $OUT
@@ -52,7 +52,7 @@ adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev
 
 # swiping a line in the list calls
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4; tap "Calls"; sleep 1; look; read -r _ Y < <(python3 ci/tap.py /tmp/c.xml "Meera Nair"); adb shell input swipe 200 $Y 900 $Y 300; sleep 4; sees "End call" "swiping right calls"; tap "End call"; quiet 9848000005
-adb shell am start -W -a android.intent.action.DIAL > /dev/null; sleep 3; look; read -r X Y < <(python3 ci/tap.py /tmp/c.xml "4"); adb shell input swipe $X $Y $X $Y 1200; sleep 2; sees "Speed dial" "holding a free key sets up speed dial"; shot 61-speed 0; tap "4"; sleep 1; shot 62-speed-pick 0; tap "Meera Nair"; adb shell input keyevent 4; sleep 1; adb shell input swipe $X $Y $X $Y 1200; sleep 4; sees "Meera Nair" "holding it again calls"; tap "End call"; quiet 9848000005
+adb shell am start -W -a android.intent.action.DIAL > /dev/null; sleep 3; look; read -r X Y < <(python3 ci/tap.py /tmp/c.xml "4"); adb shell input swipe $X $Y $X $Y 1200; sleep 2; sees "Who is on key 4" "holding a free key sets up speed dial"; tap "Find a name"; adb shell input text Meera; sleep 2; shot 62-speed-pick 0; adb shell input keyevent 111; sleep 1; tap "Meera Nair"; sleep 1; shot 61-speed 0; adb shell input keyevent 4; sleep 1; adb shell input swipe $X $Y $X $Y 1200; sleep 4; sees "Meera Nair" "holding it again calls"; tap "End call"; quiet 9848000005
 
 # if this app dies while the phone rings, the call must carry on elsewhere
 adb shell am force-stop com.google.android.dialer; adb shell input keyevent HOME; adb logcat -c -b all; adb emu gsm call 9848000002; sleep 6; adb shell am force-stop $PKG; n=0; until adb shell dumpsys notification --noredact | grep -q 'NotificationRecord.*pkg=com.google.android.dialer' || [ $n -ge 30 ]; do sleep 1; n=$((n+1)); done; shot 60-rescued 0

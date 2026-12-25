@@ -1,5 +1,6 @@
 # The shrunk release build, as people get it. Sourced by smoke.sh after calls.sh.
-quiet 911 112 9848000002 9848000077; adb logcat -c -b all; adb uninstall $PKG.test > /dev/null; adb uninstall $PKG > /dev/null
+adb shell cmd connectivity airplane-mode enable; sleep 5; adb shell cmd connectivity airplane-mode disable; sleep 10; quiet 9848000002 # the only way to end the test 911 call
+adb logcat -c -b all; adb uninstall $PKG.test > /dev/null; adb uninstall $PKG > /dev/null
 adb install "$(find apks -name '*trial*.apk' | head -1)" | tee -a $OUT
 for p in READ_CONTACTS WRITE_CONTACTS; do adb shell pm grant $PKG android.permission.$p; done
 adb shell cmd package compile -m speed-profile -f $PKG > /dev/null
