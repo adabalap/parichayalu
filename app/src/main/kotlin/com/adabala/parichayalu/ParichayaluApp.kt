@@ -7,5 +7,6 @@ class ParichayaluApp : Application() {
         super.onCreate()
         System.loadLibrary("sqlcipher")
         com.adabala.parichayalu.data.Trail.start(this)
+        com.adabala.parichayalu.ui.Letters.start(this)
     }
 }

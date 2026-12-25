@@ -89,6 +89,8 @@ private val Headset = drawn("Headset", "M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3
 private val Bars = drawn("Hold", "M6 19h4V5H6v14zm8-14v14h4V5h-4z")
 private val Fork = drawn("Join", "M17 20.41L18.41 19 15 15.59 13.59 17 17 20.41zM7.5 8H11v5.59L5.59 19 7 20.41l6-6V8h3.5L12 3.5 7.5 8z")
 private val Rub = drawn("Backspace", "M22 3H7c-.69 0-1.23.35-1.59.88L0 12l5.41 8.11c.36.53.9.89 1.59.89h15c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H7.07L2.4 12l4.66-7H22v14zm-11.59-2L14 13.41 17.59 17 19 15.59 15.41 12 19 8.41 17.59 7 14 10.59 10.41 7 9 8.41 12.59 12 9 15.59z")
+private val Turn = drawn("Turn", "M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.71 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z")
+private val Grid = drawn("Sheet", "M20 2H4c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM8 20H4v-4h4v4zm0-6H4v-4h4v4zm0-6H4V4h4v4zm6 12h-4v-4h4v4zm0-6h-4v-4h4v4zm0-6h-4V4h4v4zm6 12h-4v-4h4v4zm0-6h-4v-4h4v4zm0-6h-4V4h4v4z")
 private val Note = drawn("Song", "M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z")
 private val Clock = drawn("History", "M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z")
 
@@ -97,7 +99,7 @@ enum class Glyph(val icon: ImageVector) {
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check), MORE(Icons.Outlined.MoreVert), LOCK(Icons.Outlined.Lock),
     MENU(Icons.Outlined.Menu), DATE(Icons.Outlined.DateRange), PLACE(Icons.Outlined.Place), DOWN(Icons.Outlined.ArrowDropDown), CROWD(Crowd), CHAT(Bubble), WORK(Case), TAG(Tag), LINK(Chain), HISTORY(Clock),
-    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), PLAY(Icons.Outlined.PlayArrow),
+    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow),
 }
 
 private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }

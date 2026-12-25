@@ -77,6 +77,8 @@ sealed interface Screen {
     data object Arrivals : Screen
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
+    data class Review(val plan: com.adabala.parichayalu.core.SheetPlan) : Screen
+    data object Fonts : Screen
     data object Calls : Screen
     /** [key] opens straight on choosing someone for that key. */
     data class Speed(val key: Char? = null) : Screen
@@ -89,7 +91,9 @@ sealed interface Screen {
 }
 
 enum class Export(val file: String, val mime: String) {
-    VCARD("Parichayalu.vcf", "text/x-vcard"), GOOGLE("Parichayalu-Google.csv", "text/csv"), OUTLOOK("Parichayalu-Outlook.csv", "text/csv")
+    VCARD("Parichayalu.vcf", "text/x-vcard"), GOOGLE("Parichayalu-Google.csv", "text/csv"), OUTLOOK("Parichayalu-Outlook.csv", "text/csv"), EXCEL("Parichayalu.xlsx", com.adabala.parichayalu.core.Sheet.MIME),
+    /** Not people: the page that opens a backup on a computer. */
+    OPENER("Open Parichayalu backup.html", "text/html")
 }
 
 /** A short message at the bottom of the screen, with an optional action. */
@@ -257,9 +261,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Puts [ids] on the petals in this order. Null goes back to the starred people, A to Z. */
     fun seat(ids: List<String>?) {
-        keepSeats(ids); gather()
-        val fresh = close.filter { !it.starred }
-        if (fresh.isNotEmpty()) { val now = fresh.map { it.copy(starred = true).tidy() }; show(now); work(null) { withContext(io) { book!!.saveAll(now) }; refresh() } }
+        val had = close; keepSeats(ids); gather()
+        val off = if (ids == null) emptyList() else had.filter { p -> p.starred && close.none { it.id == p.id } }.map { it.copy(starred = false) }
+        val fresh = close.filter { !it.starred }.map { it.copy(starred = true) } + off
+        if (fresh.isNotEmpty()) { val now = fresh.map { it.tidy() }; show(now); work(null) { withContext(io) { book!!.saveAll(now) }; refresh() } }
     }
 
     // ---------- groups ----------
@@ -270,6 +275,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun regroup() { groups = (people.flatMap { it.groups } + made).distinct().sorted() }
 
     /** The name to use: an existing group's, if only the capitals differ. */
+    /** The first tab in People. An existing group is used, however it is spelled. */
+    val family: String get() = groups.firstOrNull { it.trim().lowercase() in setOf("family", "my family", "కుటుంబం") } ?: "Family"
+
     fun makeGroup(name: String): String { val n = groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim(); if (n !in groups) keepTones(tones.group(n, null)); made = made + n; regroup(); return n }
 
     fun renameGroup(old: String, to: String) {
@@ -407,6 +415,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val from = stack.last()
         val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
         if (bytes.size > 8 && String(bytes, 0, 8, Charsets.ISO_8859_1) == "PRCHBK01") { sealed = bytes; return@work }
+        if (com.adabala.parichayalu.core.Sheet.isSheet(bytes)) {
+            val now = withContext(io) { book!!.all() }
+            val plan = try { withContext(Dispatchers.Default) { com.adabala.parichayalu.core.Sheet.plan(bytes, now) } } catch (e: com.adabala.parichayalu.core.SheetException) { notice = Notice(e.message!!); return@work }
+            Trail.note("Excel: ${plan.edits.size} changed, ${plan.added.size} new, ${plan.missing.size} missing, ${plan.problems.size} problems")
+            if (plan.edits.isEmpty() && plan.added.isEmpty() && plan.missing.isEmpty() && plan.problems.isEmpty()) notice = Notice("Nothing was changed in that file") else go(Screen.Review(plan))
+            return@work
+        }
         val result = withContext(Dispatchers.Default) {
             val head = com.adabala.parichayalu.core.decodeText(bytes).take(2000)
             val r = if (head.contains("BEGIN:VCARD", true)) VCard.read(bytes) else ContactsCsv.read(bytes)
@@ -414,6 +429,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             ImportResult(r.contacts.map { it.copy(photo = it.photo?.let(PhoneContacts::shrink)) }, r.problems)
         }
         addAll(result, from)
+    }
+
+    fun apply(plan: com.adabala.parichayalu.core.SheetPlan, removeMissing: Boolean) {
+        val gone = if (removeMissing) plan.missing.map { it.id } else emptyList()
+        val now = plan.edits.map { it.after } + plan.added
+        back(); show(now, gone.toSet())
+        undoableLater("Your Excel changes are in", store { book!!.fromSheet(now, gone) })
     }
 
     private suspend fun addAll(r: ImportResult, from: Screen) {
@@ -488,11 +510,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun export(to: Uri, kind: Export) = work("Saving the file") {
-        val text = withContext(Dispatchers.Default) {
-            when (kind) { Export.VCARD -> VCard.write(people); Export.GOOGLE -> ContactsCsv.writeGoogle(people); Export.OUTLOOK -> "\uFEFF" + ContactsCsv.writeOutlook(people) }
+        val bytes = withContext(Dispatchers.Default) {
+            when (kind) { Export.VCARD -> VCard.write(people).toByteArray(); Export.GOOGLE -> ContactsCsv.writeGoogle(people).toByteArray(); Export.OUTLOOK -> ("\uFEFF" + ContactsCsv.writeOutlook(people)).toByteArray()
+                Export.EXCEL -> com.adabala.parichayalu.core.Sheet.write(people); Export.OPENER -> context.assets.open("open-backup.html").use { it.readBytes() } }
         }
-        writeChecked(to, text.toByteArray())
-        notice = Notice("Saved ${people.size} people")
+        writeChecked(to, bytes)
+        notice = Notice(if (kind == Export.OPENER) "Saved. Copy it to your computer with a backup, and open it in a browser." else "Saved ${people.size} people")
     }
 
     private suspend fun writeChecked(to: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {

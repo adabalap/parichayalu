@@ -129,28 +129,11 @@ fun schemeFor(look: Look, hue: Float, dark: Boolean): ColorScheme {
 
 val LocalPalette = staticCompositionLocalOf { Palette(MedhaDay, false) }
 
-/** The font the phone's own screens use. Makers name it in this setting; without it, Android's default is used. */
-private val PhoneFont: FontFamily = runCatching {
-    val r = Resources.getSystem()
-    val name = r.getString(r.getIdentifier("config_bodyFontFamily", "string", "android"))
-    if (name.isBlank()) FontFamily.Default
-    else FontFamily(listOf(400, 500, 700).map { Font(DeviceFontFamilyName(name), FontWeight(it)) })
-}.getOrDefault(FontFamily.Default)
-
-/** Material's type scale, in the phone's font. */
-private val Scale = Typography().run {
-    fun TextStyle.f() = copy(fontFamily = PhoneFont, letterSpacing = 0.sp)
-    Typography(displayLarge.f(), displayMedium.f(), displaySmall.f(), headlineLarge.f(), headlineMedium.f(), headlineSmall.f(), titleLarge.f(), titleMedium.f(), titleSmall.f(),
-        bodyLarge.f(), bodyMedium.f(), bodySmall.f(), labelLarge.f(), labelMedium.f(), labelSmall.f())
-}
-
-object Type {
-    val title = Scale.headlineMedium
-    val head = Scale.titleLarge
-    val strong = Scale.titleMedium
-    val body = Scale.bodyLarge
-    val small = Scale.bodyMedium
-    val label = Scale.labelLarge
+/** Dark, whatever the setting: for controls laid over a photo. */
+@Composable
+fun OverPhoto(look: Look, hue: Float, content: @Composable () -> Unit) {
+    val scheme = schemeFor(look, hue, true)
+    CompositionLocalProvider(LocalPalette provides Palette(scheme, true)) { MaterialTheme(colorScheme = scheme, typography = Letters.scale, content = content) }
 }
 
 @Composable
@@ -158,5 +141,5 @@ fun ParichayaluTheme(look: Look, hue: Float, mode: Mode, close: List<String>, co
     val dark = when (mode) { Mode.PHONE -> isSystemInDarkTheme(); Mode.LIGHT -> false; Mode.DARK -> true }
     val scheme = schemeFor(look, hue, dark)
     val palette = remember(scheme, dark, close) { Palette(scheme, dark, seatsFor(close)) }
-    CompositionLocalProvider(LocalPalette provides palette) { MaterialTheme(colorScheme = scheme, typography = Scale, content = content) }
+    CompositionLocalProvider(LocalPalette provides palette) { MaterialTheme(colorScheme = scheme, typography = Letters.scale, content = content) }
 }

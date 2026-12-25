@@ -148,6 +148,23 @@ class JourneyTest {
         rule.onNodeWithContentDescription("Yadagiri").performClick(); sees("terrace line"); ui { m.seat(null) }; assertEquals(m.people.filter { it.starred }.map { it.id }, m.close.map { it.id })
         ui { m.home(); m.go(Screen.Person("anu")) }; sees("Parent"); shot("09-person")
 
+        // 5c. Family is the first tab, and a search still looks at everyone
+        ui { m.setMembers("Family", setOf("anu")); m.notice = null; m.home(); m.go(Screen.People()) }; sees("1 person"); shot("44-family"); rule.onNode(hasSetTextAction()).performTextInput("ravi"); sees("Ravi Teja"); ui { m.home() }
+        // 5d. Crop: the middle of a wide picture, then its left edge
+        val wide = Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888).apply { android.graphics.Canvas(this).run { drawColor(android.graphics.Color.rgb(40, 90, 160)); drawRect(0f, 0f, 400f, 800f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(200, 60, 60) }); drawCircle(800f, 330f, 170f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(240, 200, 170) }); drawOval(560f, 520f, 1040f, 1100f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(250, 190, 60) }) } }
+        fun at(p: Photo, x: Int, y: Int) = android.util.Base64.decode(p.base64, 0).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.let { assertEquals(720, it.width); it.getPixel(x, y) }
+        assertTrue(android.graphics.Color.blue(at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f), 20, 20)) > 120); assertTrue(android.graphics.Color.red(at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 500f, 0f), 20, 20)) > 150)
+        val picture = File(app.cacheDir, "wide.png").also { f -> f.outputStream().use { wide.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        var cropped: Photo? = null; val old = m.person("anu")!!
+        ui { m.save(old.copy(photo = com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f).also { cropped = it })) }; until("a photo") { com.adabala.parichayalu.data.Vault.shared(app).get("anu")?.photo == cropped }
+        // 5e. Excel: a changed cell comes back after a look, and one undo takes it away
+        val sheet = File(app.cacheDir, "s.xlsx"); ui { m.export(Uri.fromFile(sheet), Export.EXCEL) }; until("an Excel file") { sheet.length() > 1000 && m.busy == null }; ui { m.notice = null; m.openFile(Uri.fromFile(sheet)) }; until("nothing changed") { m.notice?.text == "Nothing was changed in that file" }
+        val edited = File(app.cacheDir, "e.xlsx"); java.util.zip.ZipFile(sheet).use { z -> java.util.zip.ZipOutputStream(edited.outputStream()).use { o -> z.entries().toList().forEach { e -> o.putNextEntry(java.util.zip.ZipEntry(e.name)); val b = z.getInputStream(e).readBytes(); o.write(if (e.name.endsWith("sheet1.xml")) String(b).replace("98480 00077", "98480 11177").toByteArray() else b); o.closeEntry() } } }
+        ui { m.notice = null; m.openFile(Uri.fromFile(edited)) }; sees("Changes from Excel"); sees("98480 11177"); shot("45-excel"); tap("Apply"); until("the new number") { m.people.any { p -> p.phones.any { it.value == "98480 11177" } } }; tap("Undo"); until("the old number") { m.people.any { p -> p.phones.any { it.value == "98480 00077" } } }
+        val page = File(app.cacheDir, "o.html"); ui { m.export(Uri.fromFile(page), Export.OPENER) }; until("the page for computers") { page.exists() && page.length() > 5000 && m.busy == null }; ui { m.notice = null }
+        // 5f. Fonts
+        ui { m.home(); m.go(Screen.Fonts) }; shot("46-fonts"); for (l in com.adabala.parichayalu.ui.Lettering.entries.drop(1)) { ui { com.adabala.parichayalu.ui.Letters.choose(app, l); m.home() }; if (l.name in setOf("ANEK", "LEXEND")) shot("46-${l.name.lowercase()}") }; ui { com.adabala.parichayalu.ui.Letters.choose(app, com.adabala.parichayalu.ui.Lettering.PHONE) }
+
         // 6. Join a double, then undo it
         ui { m.home(); m.go(Screen.Same) }; tap("Suresh K and Suresh".takeIf { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } ?: "Suresh and Suresh K")
         sees("Is this the same person?"); shot("10-compare"); tap("Join them"); until("one fewer") { m.people.size == 7 }

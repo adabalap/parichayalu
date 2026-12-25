@@ -91,6 +91,8 @@ fun AppUi(m: AppModel) {
                 is Screen.Qr -> m.person(s.id)?.let { QrScreen(m, it) } ?: LaunchedEffect(Unit) { m.back() }
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
+                is Screen.Review -> ReviewScreen(m, s.plan)
+                Screen.Fonts -> FontsScreen(m)
                 Screen.Calls -> CallsScreen(m)
                 is Screen.Speed -> SpeedScreen(m, s.key)
                 is Screen.Clip -> ClipScreen(m, s)
@@ -128,7 +130,7 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Image(painterResource(R.drawable.ic_back), null, Modifier.fillMaxSize()); Image(painterResource(R.drawable.ic_front), null, Modifier.requiredSize(66.dp)) }
                 Column(Modifier.padding(start = 14.dp)) { Text("పరిచయాలు", style = Type.head, color = c.ink); Text(if (m.people.size == 1) "1 person" else "${m.people.size} people", style = Type.small, color = c.soft) }
             }
-            Item(Glyph.CROWD, "Everyone", here == Screen.People()) { m.tab(Screen.People()) }
+            Item(Glyph.CROWD, "Everyone", here == Screen.People(group = EVERYONE)) { m.tab(Screen.People(group = EVERYONE)) }
             Item(Glyph.STAR, "People on Home") { m.home(); m.go(if (m.across == 0) Screen.Arrange else Screen.Members(HOME)) }
             Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 4.dp))
             m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0) { m.tab(Screen.People(group = g)) } }
@@ -288,6 +290,12 @@ private fun OrganiseScreen(m: AppModel) {
                 }, m.autoOn) { on -> if (on) autoAsking = true else m.stopAutoBackUp() }
                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Back up now", { asking = true }, Modifier.weight(1.3f), enabled = m.people.isNotEmpty()); Pill("Restore", { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), solid = false) }
             }
+            Section("Edit in Excel") {
+                Go("Save an Excel file", "Everyone, one row each. Edit it on a computer or here.", Glyph.GRID, { exports.getValue(Export.EXCEL).launch(Export.EXCEL.file) })
+                Go("Bring back an edited Excel file", "You'll see every change before it happens", Glyph.CHECK, { open.launch(arrayOf(Export.EXCEL.mime, "application/octet-stream", "application/zip")) })
+                Go("Open a backup on a computer", "Saves a page that opens your encrypted backup in a browser", Glyph.LOCK, { exports.getValue(Export.OPENER).launch(Export.OPENER.file) })
+                Text("The Excel file isn't encrypted. Delete it when you're done.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
             Section("Move people") {
                 Go("Bring people in", "From this phone, Google, Outlook or Samsung", Glyph.ADD, { m.go(Screen.Bring) })
                 Text("Save everyone to a file", style = Type.body, color = c.ink, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
@@ -310,6 +318,7 @@ private fun SettingsScreen(m: AppModel) {
     Scaffold(topBar = { TopBar("Settings", m::back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Section("Colours") { Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Colours(m) } }
+            Section("Font") { Go(Letters.now.title, Letters.now.note, Glyph.EDIT, { m.go(Screen.Fonts) }) }
             Section("Home screen") {
                 val looks = listOf(3 to "Big tiles", 4 to "Small tiles", 0 to "Flower")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { looks.forEachIndexed { i, (n, name) -> SegmentedButton(m.across == n, { m.layOut(n) }, SegmentedButtonDefaults.itemShape(i, looks.size), icon = {}) { Text(name, maxLines = 1) } } }
@@ -413,6 +422,42 @@ private fun PhoneApp(m: AppModel) {
                 Text("The line appears only after Android has blocked it once.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 Pill("Open App info", { visit(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))) }, Modifier.padding(16.dp), solid = false)
             }
+        }
+    }
+}
+
+/** What an edited Excel file would do, before it does it. */
+@Composable
+private fun ReviewScreen(m: AppModel, plan: SheetPlan) {
+    val c = LocalPalette.current
+    var remove by remember { mutableStateOf(false) }
+    val any = plan.edits.isNotEmpty() || plan.added.isNotEmpty() || remove
+    Scaffold(topBar = { TopBar("Changes from Excel", m::back, close = true) { Button({ m.apply(plan, remove) }, Modifier.padding(end = 8.dp), enabled = any) { Text("Apply") } } }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item { Text(listOf("${plan.edits.size} changed", "${plan.added.size} new").joinToString(", ") + ". You can undo it all in one step.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            if (plan.missing.isNotEmpty()) item { Panel(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Toggle(if (plan.missing.size == 1) "Also delete ${plan.missing[0].label}" else "Also delete ${plan.missing.size} people", "Their rows aren't in the file any more: " + plan.missing.take(4).joinToString(", ") { it.label } + (if (plan.missing.size > 4) " and others" else ""), remove) { remove = it } } }
+            items(plan.problems) { p -> ListItem({ Text(p) }, overlineContent = { Text("Left out") }, colors = Clear) }
+            items(plan.added) { p -> ListItem({ Text(p.label) }, overlineContent = { Text("New") }, supportingContent = { Text((p.phones.map { it.value } + p.company + p.jobTitle).filter { it.isNotEmpty() }.joinToString(", ")) }, leadingContent = { Face(p, 44.dp, m.teluguLetters) }, colors = Clear) }
+            items(plan.edits) { e -> ListItem({ Text(e.after.label) }, supportingContent = { Text(e.what.joinToString("\n")) }, leadingContent = { Face(e.after, 44.dp, m.teluguLetters) }, colors = Clear) }
+        }
+    }
+}
+
+@Composable
+private fun FontsScreen(m: AppModel) {
+    val c = LocalPalette.current
+    val ctx = LocalContext.current
+    Scaffold(topBar = { TopBar("Font", m::back) }) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Lettering.entries.forEach { l ->
+                val on = Letters.now == l; val f = remember(l) { Letters.family(l) }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(if (on) c.scheme.secondaryContainer else c.scheme.surfaceContainer).selectable(on, role = Role.RadioButton) { Letters.choose(ctx, l) }.padding(20.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) { Text(l.title, style = Type.head.copy(fontFamily = f), color = c.ink, modifier = Modifier.weight(1f)); if (on) Icon(Glyph.CHECK.icon, "In use", tint = c.primary) }
+                    Text("Meera Nair, లక్ష్మి, 98480 00005", style = Type.body.copy(fontFamily = f), color = c.ink, modifier = Modifier.padding(top = 6.dp))
+                    Text(l.note, style = Type.small.copy(fontFamily = f), color = c.soft, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+            Text("The Google fonts are part of the app, so nothing is downloaded. They are free under the SIL Open Font License.", style = Type.small, color = c.soft, modifier = Modifier.padding(8.dp))
         }
     }
 }

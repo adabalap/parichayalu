@@ -18,6 +18,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.ContactsContract.PhoneLookup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -36,17 +49,59 @@ private val Hangup = Color(0xFFD93025)
 
 /** [private] says whether the phone is locked or the book is, and so whether notes must stay hidden. */
 @Composable
-fun CallScreen(telugu: Boolean, private: () -> Boolean) {
-    val c = LocalPalette.current
+fun CallScreen(telugu: Boolean, look: Look, hue: Float, private: () -> Boolean) {
     var last by remember { mutableStateOf<Talk?>(null) }
     Hub.front?.let { last = it }
     val t = Hub.front ?: last ?: return
+    val photo = portrait(t)
+    val big = photo != null && minOf(photo.width, photo.height) >= 400
+    Box(Modifier.fillMaxSize()) {
+        if (photo == null) { Caller(t, telugu, null, private); return@Box }
+        OverPhoto(look, hue) {
+            val c = LocalPalette.current
+            Box(Modifier.fillMaxSize().background(c.ground)) {
+                if (big) { // sharp enough to fill the top of the screen
+                    Image(photo, null, Modifier.fillMaxWidth().fillMaxHeight(0.66f), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.3f))
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.66f).background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.18f to Color.Transparent, 0.45f to Color.Transparent, 1f to c.ground)))
+                } else { // a small one stays small and sharp, over a soft copy of itself
+                    Image(photo, null, Modifier.fillMaxSize().blur(48.dp), contentScale = ContentScale.Crop); Box(Modifier.fillMaxSize().background(c.ground.copy(alpha = 0.72f)))
+                }
+                Caller(t, telugu, if (big) null else photo, private, overPhoto = true)
+            }
+        }
+    }
+}
+
+/** The caller's photo. If the book only has a small copy, the phone's own contacts may have the original. */
+@Composable
+private fun portrait(t: Talk): ImageBitmap? {
+    val ctx = LocalContext.current
+    val ours = t.who?.let { rememberPhoto(it) }
+    val theirs by produceState<ImageBitmap?>(null, t.number, ours) {
+        if (t.number.isEmpty() || ours != null && ours.width >= 400) return@produceState
+        value = withContext(Dispatchers.IO) { runCatching {
+            ctx.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(t.number)), arrayOf(PhoneLookup.PHOTO_URI), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                ?.let { ctx.contentResolver.openInputStream(Uri.parse(it)) }?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+        }.getOrNull() }
+    }
+    return theirs?.takeIf { it.width > (ours?.width ?: 0) } ?: ours
+}
+
+@Composable
+private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () -> Boolean, overPhoto: Boolean = false) {
+    val c = LocalPalette.current
     val gone = Hub.talks.isEmpty() || t.over
     var keys by remember(t.call) { mutableStateOf(false) }
     var replying by remember(t.call) { mutableStateOf(false) }
     val now by produceState(System.currentTimeMillis(), t.live) { while (true) { value = System.currentTimeMillis(); delay(1000 - value % 1000) } }
-    Surface(Modifier.fillMaxSize(), color = c.ground) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // without a photo, the screen takes a breath of the person's own colour
+    val own = c.calm(t.who?.id ?: t.number).fill
+    Column(Modifier.fillMaxSize().then(if (overPhoto) Modifier else Modifier.background(c.ground).background(Brush.verticalGradient(0f to own, 0.6f to c.ground))).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (keys && !gone) Tones(t, Modifier.weight(1f)) { keys = false }
+        else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
+            if (small != null) Image(small, null, Modifier.size(208.dp).clip(RoundedCornerShape(56.dp)), contentScale = ContentScale.Crop)
+            else if (!overPhoto) Letter(t, telugu, t.ringing && !gone)
+            Text(t.name, style = Letters.scale.headlineLarge, color = c.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 24.dp))
             Text(when {
                 gone -> t.why ?: "Call ended"
                 t.ringing -> "Incoming call"
@@ -54,45 +109,39 @@ fun CallScreen(telugu: Boolean, private: () -> Boolean) {
                 t.held -> "On hold"
                 t.live -> if (t.since > 0) clock((now - t.since) / 1000) else "Connected"
                 else -> "Calling"
-            } + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone) c.scheme.error else c.soft, modifier = Modifier.padding(top = 16.dp))
-            if (keys && !gone) Tones(t, Modifier.weight(1f)) { keys = false }
-            else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-                Bloom(t, telugu, turning = t.ringing && !gone)
-                Text(t.name, style = Type.title, color = c.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft, modifier = Modifier.padding(top = 4.dp))
-                Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
-                    Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${o.name}, ${if (o.held) "on hold" else "talking"}", style = Type.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        if (o.held && t.live) Link("Swap", { o.call.unhold() })
-                    } }
-                }
-                // what you wanted to remember, at the moment it helps
-                val note = t.who?.let { p -> p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
-                if (note != null && !gone && !private()) Panel(Modifier.padding(top = 20.dp)) { Text(note, style = Type.body, color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
-                if (t.ringing && Hub.talks.any { it.live }) Text("Answering puts the other call on hold.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 12.dp))
+            } + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
+            if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft)
+            Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
+                Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${o.name}, ${if (o.held) "on hold" else "talking"}", style = Type.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (o.held && t.live) Link("Swap", { o.call.unhold() })
+                } }
             }
-            if (!gone) when {
-                t.ringing -> Ringing(t, replying) { replying = it }
-                t.state == Call.STATE_SELECT_PHONE_ACCOUNT -> Sims(t)
-                else -> Talking(t, keys) { keys = it }
-            }
+            // what you wanted to remember, at the moment it helps
+            val note = t.who?.let { p -> p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
+            if (note != null && !gone && !private()) Panel(Modifier.padding(top = 16.dp)) { Text(note, style = Type.body, color = c.ink, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+            if (t.ringing && Hub.talks.any { it.live }) Text("Answering puts the other call on hold.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 12.dp))
+            Spacer(Modifier.height(20.dp))
+        }
+        if (!gone) when {
+            t.ringing -> Ringing(t, replying) { replying = it }
+            t.state == Call.STATE_SELECT_PHONE_ACCOUNT -> Sims(t)
+            else -> Talking(t, keys) { keys = it }
         }
     }
     Hub.waiting?.let { (call, rest) -> Ask("Send $rest?", "The number asks to send these digits now.", "Send", { Hub.waiting = null; call.postDialContinue(true) }) { Hub.waiting = null; call.postDialContinue(false) } }
 }
 
-/** The caller at the heart of the flower. It turns while the phone rings, and rests once you talk. */
+/** Nobody's photo: their letter, with a slow ring around it while the phone rings. */
 @Composable
-private fun Bloom(t: Talk, telugu: Boolean, turning: Boolean) {
+private fun Letter(t: Talk, telugu: Boolean, ringing: Boolean) {
     val c = LocalPalette.current
-    val spin = if (turning) rememberInfiniteTransition(label = "ring").animateFloat(0f, 45f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "turn").value else 0f
-    val far by animateFloatAsState(if (turning) 1f else 0.82f, spring(0.6f, 120f), label = "open")
-    Box(Modifier.padding(vertical = 4.dp).size(244.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) { for (i in 0 until 8) petal(8, -90f + spin + i * 45f, size.minDimension / 2 * far, Rainbow[((i - 0) % 8)].fill, if (c.dark) 0.6f else 0.5f) }
-        Box(Modifier.size(120.dp).clip(CircleShape).background(c.ground), contentAlignment = Alignment.Center) {
-            if (t.who != null) Face(t.who, 110.dp, telugu)
-            else Box(Modifier.size(110.dp).clip(CircleShape).background(c.panel), contentAlignment = Alignment.Center) { Icon((if (t.group) Glyph.CROWD else Glyph.PERSON).icon, null, Modifier.size(48.dp), tint = c.soft) }
-        }
+    val out = if (ringing) rememberInfiniteTransition(label = "ring").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearOutSlowInEasing)), label = "out").value else 0f
+    val tint = c.calm(t.who?.id ?: t.number)
+    Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
+        if (ringing) Canvas(Modifier.matchParentSize()) { drawCircle(tint.on.copy(alpha = 0.22f * (1 - out)), size.minDimension / 2 * (0.65f + 0.35f * out)) }
+        if (t.who != null) Face(t.who, 156.dp, telugu)
+        else Box(Modifier.size(156.dp).clip(CircleShape).background(c.panel), contentAlignment = Alignment.Center) { Icon((if (t.group) Glyph.CROWD else Glyph.PERSON).icon, null, Modifier.size(60.dp), tint = c.soft) }
     }
 }
 

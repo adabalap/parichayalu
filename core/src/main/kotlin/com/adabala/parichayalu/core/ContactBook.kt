@@ -64,6 +64,9 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
 
     fun delete(ids: List<String>) = commit("Deleted", emptyList(), ids)
 
+    /** Everything an edited spreadsheet changed, as one step. */
+    fun fromSheet(save: List<Contact>, delete: List<String>) = commit("Edited in Excel", save, delete)
+
     /** Adds contacts from a file as one change. A contact that is already here is never overwritten. */
     fun import(contacts: List<Contact>): Long? {
         val seen = HashSet<String>()

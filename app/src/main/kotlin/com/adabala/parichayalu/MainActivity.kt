@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
         setContent { ParichayaluTheme(model.look, model.hue, model.mode, model.close.map { it.id }) { LockGate(model) { AppUi(model) } } }
     }
 
-    override fun onStart() { super.onStart(); model.returned() }
+    override fun onStart() { super.onStart(); com.adabala.parichayalu.ui.Letters.look(this); model.returned() }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) model.left() }
 
     override fun onNewIntent(intent: Intent) {

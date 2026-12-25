@@ -32,7 +32,7 @@ class CallActivity : ComponentActivity() {
             ParichayaluTheme(look, prefs.getFloat("hue", 200f), mode, emptyList()) {
                 val none = Hub.talks.isEmpty()
                 LaunchedEffect(none) { if (none) { delay(1400); finish() } }
-                CallScreen(prefs.getBoolean("telugu", true), private = { getSystemService(KeyguardManager::class.java).isDeviceLocked || prefs.getBoolean("lock", false) })
+                CallScreen(prefs.getBoolean("telugu", true), look, prefs.getFloat("hue", 200f), private = { getSystemService(KeyguardManager::class.java).isDeviceLocked || prefs.getBoolean("lock", false) })
             }
         }
     }

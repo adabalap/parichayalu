@@ -53,16 +53,18 @@ import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
-private const val CLOSE = "\u0000close"
+/** Asked for by name, so it isn't replaced by the family tab. */
+const val EVERYONE = "\u0000all"
 /** The people on Home, chosen the same way as a group's. */
 const val HOME = "\u0000home"
 
 @Composable
 fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
+    val family = m.family
     val c = LocalPalette.current
     val ctx = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var group by remember(start) { mutableStateOf(start) }
+    var group by remember(start) { mutableStateOf(when (start) { EVERYONE -> null; null -> family.takeIf { !focus && m.people.any { p -> it in p.groups } }; else -> start }) }
     var renaming by remember { mutableStateOf(false) }
     var dropping by remember { mutableStateOf(false) }
     var ringing by remember { mutableStateOf(false) }
@@ -71,14 +73,14 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
     var deleting by remember { mutableStateOf(false) }
     val box = remember { FocusRequester() }
     LaunchedEffect(focus) { if (focus) box.requestFocus() }
-    val found = remember(m.people, query, group) { m.find(query).filter { p -> group == null || (if (group == CLOSE) p.starred else group in p.groups) } }
+    val found = remember(m.people, query, group) { m.find(query).filter { p -> group == null || query.isNotBlank() || group in p.groups } /* a search looks at everyone */ }
     val chosen = m.people.filter { it.id in picked }
     BackHandler(picked.isNotEmpty()) { picked = emptySet() }
     fun toggle(id: String) { picked = if (id in picked) picked - id else picked + id }
 
     Tabs(m, Screen.People(), top = {
         if (chosen.isNotEmpty()) TopBar("${chosen.size} selected", { picked = emptySet() }, close = true) {
-            IconTap(Glyph.STAR_ON, "Add to close people", { m.saveAll(chosen.map { it.copy(starred = true) }, "Added to close people"); picked = emptySet() })
+            IconTap(Glyph.STAR_ON, "Show on Home", { m.saveAll(chosen.map { it.copy(starred = true) }, "Added to Home"); picked = emptySet() })
             IconTap(Glyph.LIST, "Add to a group", { grouping = true })
             IconTap(Glyph.SHARE, "Share", { m.send(chosen, ctx) })
             IconTap(Glyph.DELETE, "Delete", { deleting = true })
@@ -87,7 +89,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
                 leadingIcon = { IconTap(Glyph.MENU, "Menu", LocalMenu.current) }, trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { query = "" }) else Icon(Glyph.SEARCH.icon, null) },
                 colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (listOf(null to "Everyone", CLOSE to "Close") + m.groups.map { it to it }).forEach { (k, name) -> FilterChip(group == k, { group = if (group == k) null else k }, { Text(name) }, leadingIcon = if (group == k) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
+                (listOf(family to family, null to "Everyone") + m.groups.filter { it != family }.map { it to it }).forEach { (k, name) -> FilterChip(group == k, { group = if (group == k) null else k }, { Text(name) }, leadingIcon = if (group == k) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
             }
         }
     }) { pad ->
@@ -102,7 +104,7 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (query.isBlank()) (if (found.size == 1) "1 person" else "${found.size} people") else "${found.size} found", style = Type.label, color = c.soft, modifier = Modifier.weight(1f))
                     val g = group
-                    if (g != null && g != CLOSE && query.isBlank()) {
+                    if (g != null && query.isBlank()) {
                         Link("Choose people", { m.go(Screen.Members(g)) })
                         Box {
                             var open by remember { mutableStateOf(false) }
@@ -123,12 +125,12 @@ fun PeopleScreen(m: AppModel, focus: Boolean, start: String? = null) {
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (p.privacy == Privacy.PRIVATE) Icon(Glyph.LOCK.icon, "Private", Modifier.size(16.dp), tint = c.soft)
-                            if (p.starred) Icon(Glyph.STAR_ON.icon, "Close", Modifier.padding(start = 8.dp).size(18.dp), tint = c.primary)
+                            if (p.starred) Icon(Glyph.STAR_ON.icon, "On Home", Modifier.padding(start = 8.dp).size(18.dp), tint = c.primary)
                         }
                     }, colors = ListItemDefaults.colors(containerColor = if (on) c.scheme.secondaryContainer else Color.Transparent))
                 }
             }
-            if (found.isEmpty() && query.isBlank() && group != null) item { Text(if (group == CLOSE) "Star someone on their page to see them here." else "Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            if (found.isEmpty() && query.isBlank() && group != null) item { Text("Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty()) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
         }
         if (letters) LetterRail(starts.keys.toList(), Modifier.align(Alignment.TopEnd).padding(bottom = 88.dp)) { l -> scope.launch { state.scrollToItem(starts.getValue(l)) } }
@@ -164,7 +166,7 @@ private fun LetterRail(letters: List<Char>, modifier: Modifier, onLetter: (Char)
     }
 }
 
-private val Ideas = listOf("Relatives", "Colleagues", "High school", "College", "Friends", "Neighbours", "Helpers")
+private val Ideas = listOf("Family", "Relatives", "Colleagues", "High school", "College", "Friends", "Neighbours", "Helpers")
 
 @Composable
 private fun NameDialog(title: String, action: String, start: String, close: () -> Unit, onDone: (String) -> Unit) {
@@ -243,7 +245,7 @@ fun PersonScreen(m: AppModel, p: Contact) {
     val who = p.name.given.ifEmpty { p.label }
     Scaffold(topBar = {
         TopBar("", m::back) {
-            IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove from close people" else "Add to close people", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.primary else c.soft)
+            IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Take off Home" else "Show on Home", { m.save(p.copy(starred = !p.starred)) }, tint = if (p.starred) c.primary else c.soft)
             IconTap(Glyph.SHARE, "Share contact card", { m.send(listOf(p), ctx) }); IconTap(Glyph.EDIT, "Edit", { m.go(Screen.Edit(p, false)) })
             Box {
                 var open by remember { mutableStateOf(false) }

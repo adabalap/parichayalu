@@ -77,8 +77,9 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
     val groups = remember { mutableStateListOf<String>().apply { addAll(start.groups) } }
     var grouping by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var cropping by remember { mutableStateOf<Uri?>(null) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) photo = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }.getOrNull()?.let { com.adabala.parichayalu.data.PhoneContacts.shrink(it) } ?: photo.also { m.notice = Notice("That picture could not be opened") }
+        cropping = uri
     }
 
     // Only what this screen shows is changed. Everything else on the contact is carried over.
@@ -183,6 +184,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
             state.selectedDateMillis?.let { val d = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString(); if (which < 0) birthday = d else dates[which] = dates[which].copy(value = d) }; picking = null
         }) { Text("Set") } }, dismissButton = { TextButton({ picking = null }) { Text("Cancel") } }) { DatePicker(state) }
     }
+    cropping?.let { uri -> CropDialog(uri, { cropping = null; m.notice = Notice("That picture could not be opened") }, { cropping = null }) { photo = it; cropping = null } }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> if (g !in groups) groups += g }
     if (leaving) Ask("Leave without saving?", "Your changes to ${now.label.ifEmpty { "this person" }} will be lost.", "Leave", { leaving = false; m.back() }) { leaving = false }
 }
