@@ -55,6 +55,8 @@ fun CallScreen(telugu: Boolean, look: Look, hue: Float, private: () -> Boolean) 
     val t = Hub.front ?: last ?: return
     val photo = portrait(t)
     val big = photo != null && minOf(photo.width, photo.height) >= 400
+    val view = androidx.compose.ui.platform.LocalView.current; val dark = LocalPalette.current.dark || photo != null
+    LaunchedEffect(dark) { (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = !dark } }
     Box(Modifier.fillMaxSize()) {
         if (photo == null) { Caller(t, telugu, null, private); return@Box }
         OverPhoto(look, hue) {
@@ -62,7 +64,7 @@ fun CallScreen(telugu: Boolean, look: Look, hue: Float, private: () -> Boolean) 
             Box(Modifier.fillMaxSize().background(c.ground)) {
                 if (big) { // sharp enough to fill the top of the screen
                     Image(photo, null, Modifier.fillMaxWidth().fillMaxHeight(0.66f), contentScale = ContentScale.Crop, alignment = BiasAlignment(0f, -0.3f))
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.66f).background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.18f to Color.Transparent, 0.45f to Color.Transparent, 1f to c.ground)))
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.66f).background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.35f), 0.18f to Color.Transparent, 0.38f to Color.Transparent, 0.72f to c.ground.copy(alpha = 0.72f), 1f to c.ground)))
                 } else { // a small one stays small and sharp, over a soft copy of itself
                     Image(photo, null, Modifier.fillMaxSize().blur(48.dp), contentScale = ContentScale.Crop); Box(Modifier.fillMaxSize().background(c.ground.copy(alpha = 0.72f)))
                 }
@@ -96,7 +98,7 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
     val now by produceState(System.currentTimeMillis(), t.live) { while (true) { value = System.currentTimeMillis(); delay(1000 - value % 1000) } }
     // without a photo, the screen takes a breath of the person's own colour
     val own = c.calm(t.who?.id ?: t.number).fill
-    Column(Modifier.fillMaxSize().then(if (overPhoto) Modifier else Modifier.background(c.ground).background(Brush.verticalGradient(0f to own, 0.6f to c.ground))).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().then(if (overPhoto) Modifier.background(c.ground.copy(alpha = if (keys && !gone) 0.8f else 0f)) else Modifier.background(c.ground).background(Brush.verticalGradient(0f to own, 0.6f to c.ground))).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (keys && !gone) Tones(t, Modifier.weight(1f)) { keys = false }
         else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
             if (small != null) Image(small, null, Modifier.size(208.dp).clip(RoundedCornerShape(56.dp)), contentScale = ContentScale.Crop)

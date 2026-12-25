@@ -64,7 +64,8 @@ sealed interface Screen {
     data object Home : Screen
     data class People(val focus: Boolean = false, val group: String? = null) : Screen
     data class Person(val id: String) : Screen
-    data class Edit(val contact: Contact, val isNew: Boolean) : Screen
+    /** [photo] is a picture to crop for them straight away. */
+    data class Edit(val contact: Contact, val isNew: Boolean, val photo: Uri? = null) : Screen
     data object Bring : Screen
     data object Pick : Screen
     data object Same : Screen

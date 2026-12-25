@@ -51,7 +51,7 @@ private val PlaceLabels = listOf("home", "work", "other")
 private val PhoneLabels = listOf("mobile", "home", "work", "main", "other")
 
 @Composable
-fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
+fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
     val oldBirthday = start.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty()
@@ -77,7 +77,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
     val groups = remember { mutableStateListOf<String>().apply { addAll(start.groups) } }
     var grouping by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
-    var cropping by remember { mutableStateOf<Uri?>(null) }
+    var cropping by remember { mutableStateOf(picture) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         cropping = uri
     }
