@@ -84,7 +84,8 @@ class JourneyTest {
 
         // 5. Find across scripts, and by what you remember
         ui { m.go(Screen.People()) }; shot("07-people")
-        rule.onNodeWithText("Name, తెలుగు, place, note or number").performTextInput("laxmi"); sees("1 found"); sees("లక్ష్మి")
+        rule.onNodeWithText("Name, తెలుగు, place, note or number").performTextInput("laxmi"); sees("2 found") // herself, then Anu, who is linked to her
+        assertEquals("లక్ష్మి", m.search.find("laxmi").first().label)
         rule.onNode(hasSetTextAction()).performTextReplacement("plumber kompally"); sees("Yadagiri"); shot("08-search")
         ui { m.home(); m.go(Screen.Person("anu")) }; sees("Parent"); shot("09-person")
 

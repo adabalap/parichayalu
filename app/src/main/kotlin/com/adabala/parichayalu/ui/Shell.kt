@@ -44,6 +44,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import android.Manifest
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.adabala.parichayalu.Export
 import java.time.Instant
 import java.time.LocalDate
@@ -54,6 +56,13 @@ import java.time.format.DateTimeFormatter
 fun AppUi(m: AppModel) {
     val c = LocalPalette.current
     BackHandler(m.stack.size > 1) { m.back() }
+    val view = LocalView.current
+    val top = m.stack.last()
+    val onColour = !m.locked && (top == Screen.Bring || (top == Screen.Home && m.people.isEmpty()) || (top is Screen.Person && powder(top.id).on == Color.White))
+    val bottomOnColour = onColour && top !is Screen.Person
+    LaunchedEffect(onColour, bottomOnColour, c.dark, top) {
+        (view.context as? android.app.Activity)?.window?.let { w -> WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !onColour && (!c.dark || top is Screen.Person); isAppearanceLightNavigationBars = !bottomOnColour && !c.dark } }
+    }
     Box(Modifier.fillMaxSize().background(c.ground)) {
         if (m.locked) LockedScreen(m)
         else if (m.ready) AnimatedContent(m.stack.last(), contentKey = { s -> when (s) { is Screen.Person -> "p" + s.id; is Screen.Compare -> "c" + s.pair.ids; else -> s::class } },

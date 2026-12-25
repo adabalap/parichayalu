@@ -91,14 +91,13 @@ fun PersonScreen(m: AppModel, p: Contact) {
     Column(Modifier.fillMaxSize().background(c.ground).verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp)).background(hue.fill)) {
             if (p.photo?.base64.isNullOrEmpty()) Text(Telugu.initial(p.label, m.teluguLetters), style = Type.hero.copy(fontSize = Type.hero.fontSize * 4.6f, lineHeight = Type.hero.fontSize * 4.8f), color = hue.on.copy(alpha = 0.2f),
-                maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.TopEnd).padding(top = 20.dp, end = 4.dp))
-            Column(Modifier.statusBarsPadding().padding(bottom = 24.dp)) {
-                Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp)) {
-                    IconTap(Glyph.BACK, "Back", m::back, tint = hue.on); Spacer(Modifier.weight(1f))
-                    IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove from close people" else "Add to close people", { m.save(p.copy(starred = !p.starred)) }, tint = hue.on)
-                    IconTap(Glyph.EDIT, "Edit", { m.go(Screen.Edit(p, false)) }, tint = hue.on)
-                }
-                Spacer(Modifier.height(if (p.photo?.base64.isNullOrEmpty()) 78.dp else 8.dp))
+                maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 4.dp).height(268.dp))
+            Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp)) {
+                IconTap(Glyph.BACK, "Back", m::back, tint = hue.on); Spacer(Modifier.weight(1f))
+                IconTap(if (p.starred) Glyph.STAR_ON else Glyph.STAR, if (p.starred) "Remove from close people" else "Add to close people", { m.save(p.copy(starred = !p.starred)) }, tint = hue.on)
+                IconTap(Glyph.EDIT, "Edit", { m.go(Screen.Edit(p, false)) }, tint = hue.on)
+            }
+            Column(Modifier.align(Alignment.BottomStart).statusBarsPadding().padding(top = 62.dp, bottom = 22.dp)) {
                 if (!p.photo?.base64.isNullOrEmpty()) Face(p, 112.dp, m.teluguLetters, Modifier.padding(horizontal = 24.dp).border(3.dp, hue.on, CircleShape))
                 Text(p.label, style = if (p.label.length > 14) Type.title else Type.hero, color = hue.on, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp))
                 val line = m.upcoming.firstOrNull { it.contact.id == p.id }?.let(::describe) ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ")

@@ -16,7 +16,7 @@ adb logcat -c
 adb shell am instrument -w $PKG.test/androidx.test.runner.AndroidJUnitRunner | tee smoke/journey.txt
 shot() { sleep "${2:-5}"; adb exec-out screencap -p > "smoke/$1.png"; }
 adb shell am start -W -n $PKG/.MainActivity; shot 20-relaunch
-adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact --es phone 9848011111 --es name "New Caller" -p $PKG; shot 21-create-contact
+adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact --es phone 9848011111 --es name Caller -p $PKG; shot 21-create-contact
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home
 adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
 adb logcat -d > /tmp/logcat.txt

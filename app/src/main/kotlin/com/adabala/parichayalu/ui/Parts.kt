@@ -129,7 +129,7 @@ fun PersonRow(c: Contact, telugu: Boolean, onClick: () -> Unit, modifier: Modifi
     Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 24.dp, vertical = 9.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Face(c, 48.dp, telugu)
         Column(Modifier.weight(1f)) {
-            Text(c.label, style = Type.strong, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.label, style = Type.strong.copy(lineHeight = 28.sp), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             about(c)?.let { Text(it, style = Type.small, color = p.soft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         trailing()

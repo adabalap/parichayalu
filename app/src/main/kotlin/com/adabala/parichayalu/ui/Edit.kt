@@ -81,7 +81,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
         TopBar(::leave) {
             Pill("Save", {
                 m.save(now) { m.back(); if (isNew) m.go(Screen.Person(now.id)) }
-            }, enabled = now.hasContent && changed)
+            }, modifier = Modifier.padding(end = 4.dp), enabled = now.hasContent && changed)
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(if (isNew) "Who is it?" else "Edit", style = Type.title, color = c.ink)

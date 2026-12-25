@@ -53,7 +53,7 @@ import kotlin.math.sin
 @Composable
 fun HomeScreen(m: AppModel) {
     val c = LocalPalette.current
-    val close = m.people.filter { it.starred }.take(8)
+    val close = remember(m.people) { apart(m.people.filter { it.starred }.take(8)) }
     Column(Modifier.fillMaxSize().background(c.ground).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("పరిచయాలు", style = Type.title.copy(fontSize = Type.head.fontSize * 1.3f), color = c.ink, modifier = Modifier.weight(1f))
@@ -76,6 +76,19 @@ fun HomeScreen(m: AppModel) {
             Box(Modifier.size(44.dp).clip(CircleShape).background(c.marigold), contentAlignment = Alignment.Center) { GlyphIcon(Glyph.SEARCH, c.onMarigold) }
         }
     }
+}
+
+/** Seats people so that neighbours have different colours where possible. */
+private fun apart(people: List<Contact>): List<Contact> {
+    val left = people.toMutableList()
+    val out = ArrayList<Contact>()
+    while (left.isNotEmpty()) {
+        val counts = left.groupingBy { powder(it.id) }.eachCount()
+        val last = out.lastOrNull()?.let { powder(it.id) }
+        val next = left.filter { powder(it.id) != last }.ifEmpty { left }.maxBy { counts.getValue(powder(it.id)) * 2 + (if (left.size == 1 && out.isNotEmpty()) 0 else if (out.isNotEmpty() && powder(it.id) == powder(out[0].id)) 1 else 0) }
+        out += next; left -= next
+    }
+    return out
 }
 
 /** The closest people as petals of a muggu, one powder each. It opens once when the screen appears. */
