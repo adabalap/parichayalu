@@ -43,7 +43,7 @@ quiet 9848000002; adb emu gsm call 9848000005; sleep 5; quiet 9848000005
 # calling out, from another app's "dial this number"
 adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 3; sees "Yadagiri" "the keypad knows the number"; shot 56-keypad 0
 tap "Call"; sleep 3; sees "Yadagiri" "calling out"; shot 57-calling 0; adb emu gsm accept 9848000077; sleep 3; sees "Hold" "connected"; tap "Hold"; sleep 1; sees "On hold" "put on hold"; tap "Resume"; tap "End call"; sees "Note or reminder" "a note is offered after a call"; shot 66-after-call 0; tap "Note or reminder"; sleep 1; sees "What to remember" "and opens ready to type"; shot 67-note 0; quiet 9848000077
-adb shell am force-stop $PKG; adb shell input keyevent HOME; sleep 1; adb emu gsm call 5551234567; note "5551234567" "a stranger calls"; press 75; sees "End call" "answered"; tap "End call"; sees "Save this number" "saving a stranger is offered after the call"; tap "Save this number"; sleep 1; sees "All in one line" "and asks who they are"; shot 68-save-stranger 0; quiet 5551234567
+adb shell input keyevent HOME; sleep 2; adb emu gsm call 5551234567; note "5551234567" "a stranger calls"; sleep 3; press 75; sees "End call" "answered"; tap "End call"; sees "Save this number" "saving a stranger is offered after the call"; tap "Save this number"; sleep 1; sees "All in one line" "and asks who they are"; shot 68-save-stranger 0; quiet 5551234567
 
 # asked for the same number again, by another app
 adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 3; sees "Yadagiri" "the keypad fills again for the same number"

@@ -216,7 +216,8 @@ private fun NoteDialog(m: AppModel, p: Contact, close: () -> Unit) {
         val day = on.takeIf { remind }; m.note(p, text.trim(), day); close()
         if (day != null && android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
     }, enabled = text.isNotBlank()) { Text("Save") } }, text = { Column {
-        Field("What to remember", text, { text = it }, caps = KeyboardCapitalization.Sentences, lines = 3)
+        val box = remember { FocusRequester() }; LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
+        Field("What to remember", text, { text = it }, Modifier.focusRequester(box), caps = KeyboardCapitalization.Sentences, lines = 3)
         if (on != null) FilterChip(remind, { remind = !remind }, { Text("Remind me ${dayText(on)}") }, Modifier.padding(top = 8.dp), leadingIcon = { Icon((if (remind) Glyph.CHECK else Glyph.DATE).icon, null, Modifier.size(18.dp)) })
         else Text("Add a day for a reminder, like \"call back Tuesday\".", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
     } })
@@ -355,7 +356,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
                 Link("Link someone", { linking = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
             }
             val facts = p.phones.map { e -> Fact(Glyph.CALL, e.label.ifEmpty { "Phone" }, e.value) { dial(e.value) } } + p.emails.map { e -> Fact(Glyph.MAIL, e.label.ifEmpty { "Email" }, e.value) { mail(e.value) } } +
-                p.addresses.map { a -> listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ").let { t -> Fact(Glyph.PLACE, a.label.ifEmpty { "Address" }, t) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t))))) missing() } } } +
+                p.addresses.map { a -> listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ").let { t -> Fact(Glyph.PLACE, a.label.ifEmpty { if (t == a.extended) "Area" else "Address" }, t) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t))))) missing() } } } +
                 p.dates.map { Fact(Glyph.DATE, it.label.ifEmpty { "Date" }, niceDate(it.value)) } + p.websites.map { w -> Fact(Glyph.LINK, "Website", w.value) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse(if (w.value.startsWith("http://", true) || w.value.startsWith("https://", true)) w.value else "https://" + w.value)))) missing() } } +
                 p.ims.map { Fact(Glyph.CHAT, it.label.ifEmpty { "Chat" }, it.value) } + p.nicknames.map { Fact(Glyph.PERSON, "Also known as", it) } + p.departments.map { Fact(Glyph.WORK, "Department", it) } + p.pastCompanies.map { Fact(Glyph.WORK, "Was at", it) } +
                 (if (p.expiresOn.isNotEmpty()) listOf(Fact(Glyph.HISTORY, "Temporary until", niceDate(p.expiresOn))) else emptyList())

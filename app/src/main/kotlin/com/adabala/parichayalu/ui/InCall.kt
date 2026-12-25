@@ -112,7 +112,7 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                 t.held -> "On hold"
                 t.live -> if (t.since > 0) clock((now - t.since) / 1000) else "Connected"
                 else -> "Calling"
-            } + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
+            } + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
             if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft)
             Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
                 Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
