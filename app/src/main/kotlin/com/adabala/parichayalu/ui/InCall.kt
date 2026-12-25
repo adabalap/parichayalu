@@ -61,15 +61,15 @@ fun CallScreen(telugu: Boolean, private: () -> Boolean) {
                 Bloom(t, telugu, turning = t.ringing && !gone)
                 Text(t.name, style = Type.title, color = c.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft, modifier = Modifier.padding(top = 4.dp))
-                // what you wanted to remember, at the moment it helps
-                val note = t.who?.let { p -> p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
-                if (note != null && !gone && !private()) Panel(Modifier.padding(top = 20.dp)) { Text(note, style = Type.body, color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
                 Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
                     Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("${o.name}, ${if (o.held) "on hold" else "talking"}", style = Type.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         if (o.held && t.live) Link("Swap", { o.call.unhold() })
                     } }
                 }
+                // what you wanted to remember, at the moment it helps
+                val note = t.who?.let { p -> p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
+                if (note != null && !gone && !private()) Panel(Modifier.padding(top = 20.dp)) { Text(note, style = Type.body, color = c.ink, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
                 if (t.ringing && Hub.talks.any { it.live }) Text("Answering puts the other call on hold.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 12.dp))
             }
             if (!gone) when {

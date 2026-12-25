@@ -44,7 +44,7 @@ fun LockGate(m: AppModel, content: @Composable () -> Unit) {
 
     var bare by remember { mutableStateOf(false) }
     val asked = m.stack.last() as? Screen.Keypad // another app wants to dial a number
-    if (m.phoneApp && (bare || asked != null)) { androidx.activity.compose.BackHandler { bare = false; if (asked != null) m.back() }; KeypadScreen(m, asked?.number.orEmpty(), names = false) { bare = false; if (asked != null) m.back() }; return }
+    if (m.phoneApp && (bare || asked != null)) { androidx.activity.compose.BackHandler { bare = false; if (asked != null) m.back() }; KeypadScreen(m, asked?.number.orEmpty(), asked?.asked ?: 0, names = false) { bare = false; if (asked != null) m.back() }; return }
 
     val pin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (it.resultCode == Activity.RESULT_OK) m.unlocked() }
     fun ask() {

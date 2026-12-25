@@ -56,10 +56,10 @@ fun Keys(modifier: Modifier = Modifier, onLong: ((Char) -> Unit)? = null, onKey:
 
 /** With [names] off it is a bare keypad: it works while the book is locked, and shows nobody. */
 @Composable
-fun KeypadScreen(m: AppModel, start: String, names: Boolean = true, onBack: () -> Unit = m::back) {
+fun KeypadScreen(m: AppModel, start: String, asked: Long = 0, names: Boolean = true, onBack: () -> Unit = m::back) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
-    var typed by remember(start) { mutableStateOf(Keypad.diallable(start)) }
+    var typed by remember(start, asked) { mutableStateOf(Keypad.diallable(start)) }
     val pad = remember(m.people, names) { if (names) Keypad(m.people) else null }
     val found = remember(pad, typed) { pad?.find(typed).orEmpty() }
     fun call(n: String) { if (n.isNotEmpty()) { if (Line.call(ctx, n)) typed = "" else m.notice = Notice("This device can't make calls") } }

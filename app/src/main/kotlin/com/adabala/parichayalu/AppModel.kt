@@ -72,7 +72,8 @@ sealed interface Screen {
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
     data object Calls : Screen
-    data class Keypad(val number: String = "") : Screen
+    /** [asked] tells two requests for the same number apart, so the second one fills the keypad again. */
+    data class Keypad(val number: String = "", val asked: Long = System.nanoTime()) : Screen
     data class Members(val group: String) : Screen
     data class Problems(val list: List<ImportProblem>) : Screen
 }

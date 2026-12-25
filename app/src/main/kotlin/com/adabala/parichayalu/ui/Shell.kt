@@ -92,7 +92,7 @@ fun AppUi(m: AppModel) {
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
                 Screen.Calls -> CallsScreen(m)
-                is Screen.Keypad -> KeypadScreen(m, s.number)
+                is Screen.Keypad -> KeypadScreen(m, s.number, s.asked)
                 is Screen.Members -> MembersScreen(m, s.group)
             }
             }
