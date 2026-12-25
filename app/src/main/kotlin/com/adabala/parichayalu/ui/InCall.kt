@@ -88,11 +88,11 @@ private fun Bloom(t: Talk, telugu: Boolean, turning: Boolean) {
     val c = LocalPalette.current
     val spin = if (turning) rememberInfiniteTransition(label = "ring").animateFloat(0f, 45f, infiniteRepeatable(tween(2600, easing = LinearEasing)), label = "turn").value else 0f
     val far by animateFloatAsState(if (turning) 1f else 0.82f, spring(0.6f, 120f), label = "open")
-    Box(Modifier.padding(vertical = 8.dp).size(280.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.padding(vertical = 4.dp).size(244.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) { for (i in 0 until 8) petal(8, -90f + spin + i * 45f, size.minDimension / 2 * far, Rainbow[((i - 0) % 8)].fill, if (c.dark) 0.6f else 0.5f) }
-        Box(Modifier.size(136.dp).clip(CircleShape).background(c.ground), contentAlignment = Alignment.Center) {
-            if (t.who != null) Face(t.who, 124.dp, telugu)
-            else Box(Modifier.size(124.dp).clip(CircleShape).background(c.panel), contentAlignment = Alignment.Center) { Icon((if (t.group) Glyph.CROWD else Glyph.PERSON).icon, null, Modifier.size(48.dp), tint = c.soft) }
+        Box(Modifier.size(120.dp).clip(CircleShape).background(c.ground), contentAlignment = Alignment.Center) {
+            if (t.who != null) Face(t.who, 110.dp, telugu)
+            else Box(Modifier.size(110.dp).clip(CircleShape).background(c.panel), contentAlignment = Alignment.Center) { Icon((if (t.group) Glyph.CROWD else Glyph.PERSON).icon, null, Modifier.size(48.dp), tint = c.soft) }
         }
     }
 }

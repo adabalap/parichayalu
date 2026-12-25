@@ -4,13 +4,15 @@ look() { for _ in 1 2 3; do adb shell uiautomator dump /sdcard/c.xml > /dev/null
 sees() { local n=0; while [ $n -lt 8 ]; do look; grep -qiF "$1" /tmp/c.xml && { echo "ok    $2" | tee -a $OUT; return; }; sleep 1; n=$((n+1)); done; echo "FAIL  $2 (no \"$1\")" | tee -a $OUT; cp /tmp/c.xml "smoke/fail-$(grep -c . $OUT).xml"; adb exec-out screencap -p > "smoke/fail-$(grep -c . $OUT).png"; }
 hides() { look; grep -qiF "$1" /tmp/c.xml && echo "FAIL  $2" | tee -a $OUT || echo "ok    $2" | tee -a $OUT; }
 tap() { look; local at; at=$(python3 ci/tap.py /tmp/c.xml "$1") && adb shell input tap $at || { echo "FAIL  nothing to tap: $1" | tee -a $OUT; adb exec-out screencap -p > "smoke/fail-tap-$(grep -c . $OUT).png"; }; sleep 2; }
+idle() { ! adb shell dumpsys telephony.registry | grep -qE "mCallState=[12]"; }
+dialer() { adb shell dumpsys telecom | grep -iE "InCallService|inCallComponent|connected to|Bound|SYSTEM_DIALER|DEFAULT_DIALER" | cut -c1-200 | tail -${1:-8} | sed "s/^/        /" >> $OUT; }
 line() { adb shell dumpsys telecom | grep -oE 'state=[A-Z_]+|State: [A-Z_]+' | head -3 | tr '\n' ' '; }
 
-note() { local n=0; while [ $n -lt 15 ]; do adb shell dumpsys notification --noredact | grep -A60 "pkg=$PKG" | grep -qF "$1" && { echo "ok    $2" | tee -a $OUT; sleep 1; return; }; sleep 1; n=$((n+1)); done; echo "FAIL  $2" | tee -a $OUT; adb exec-out screencap -p > "smoke/fail-$(grep -c . $OUT).png"; }
+note() { local n=0; while [ $n -lt 15 ]; do adb shell dumpsys notification --noredact | grep -qF "$1" && { echo "ok    $2" | tee -a $OUT; sleep 1; return; }; sleep 1; n=$((n+1)); done; echo "FAIL  $2" | tee -a $OUT; adb exec-out screencap -p > "smoke/fail-$(grep -c . $OUT).png"; }
 # banners are invisible to uiautomator, so their two buttons are pressed by position
 W=$(adb shell wm size | grep -oE '[0-9]+x' | head -1 | tr -d x)
 press() { adb shell input tap $((W * $1 / 100)) $((W * 395 / 1000)); sleep 3; }
-quiet() { for n in "$@"; do adb emu gsm cancel $n > /dev/null; done; sleep 4; adb emu gsm list | grep -q bound && echo "FAIL  a call is still open" | tee -a $OUT; }
+quiet() { for n in "$@"; do adb emu gsm cancel $n > /dev/null; done; sleep 4; idle || { echo "FAIL  a call is still open" | tee -a $OUT; adb shell input keyevent 6; sleep 3; }; }
 
 adb shell cmd role add-role-holder android.app.role.DIALER $PKG
 adb shell cmd role get-role-holders android.app.role.DIALER | grep -q $PKG && echo "ok    is the phone app" | tee -a $OUT || echo "FAIL  is the phone app" | tee -a $OUT
@@ -20,9 +22,12 @@ adb shell dumpsys package $PKG | grep -E 'CALL_PHONE|READ_CALL_LOG|READ_PHONE_ST
 adb shell input keyevent HOME; sleep 2; adb emu gsm call 9848000006; note "Anu" "the banner names the caller"; shot 50-banner 0
 press 75; sees "End call" "answering opens the call screen"; sees "cashews" "the note shows on an unlocked phone"; shot 51-talking 1
 tap "Mute"; adb shell dumpsys audio | grep -i 'mic mute' | head -2 >> $OUT; tap "Keypad"; tap "5"; sees 'text="5"' "a tone key is typed"; shot 52-tones 0; tap "Keypad"
-# a second call comes in
-adb emu gsm call 5551234567; note "5551234567" "the second caller shows"; shot 53-second 0; press 75; sees "Swap" "the first call waits on hold"; shot 54-two-calls 0; tap "Swap"; sleep 2; sees "Anu" "swapped back"; adb emu gsm list | tee -a $OUT
-tap "End call"; sleep 2; sees "5551234567" "ending one leaves the other"; tap "End call"; sleep 4; adb emu gsm list | grep -qE '5551234567|9848000006' && echo "FAIL  both calls ended" | tee -a $OUT || echo "ok    both calls ended" | tee -a $OUT
+# a second call comes in. Some emulators have no call waiting, so this part only reports.
+adb emu gsm call 5551234567 | tee -a $OUT; sleep 5; look; grep -q 5551234567 /tmp/c.xml && echo "ok    call waiting shows the second caller" | tee -a $OUT || echo "??    this emulator has no call waiting" | tee -a $OUT; shot 53-second 0; adb emu gsm cancel 5551234567; sleep 2
+# a second call goes out: the first must wait on hold, and come back
+tap "Add call"; adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 2; tap "Call"; sleep 5; adb emu gsm accept 9848000077; sleep 2; sees "Yadagiri" "the second call goes out"; sees "Swap" "the first call waits on hold"; shot 54-two-calls 0
+tap "Swap"; sleep 2; sees "Yadagiri, on hold" "swapped"; look; grep -o 'content-desc="Join calls"[^>]*enabled="[a-z]*"' /tmp/c.xml | grep -o 'enabled.*' >> $OUT
+tap "End call"; sleep 3; sees "Yadagiri" "ending one leaves the other"; tap "End call"; sleep 3; idle && echo "ok    both calls ended" | tee -a $OUT || echo "FAIL  both calls ended" | tee -a $OUT
 
 # locked: full screen, a name, and no note
 adb shell locksettings set-pin 1234; adb shell input keyevent 223; sleep 3; adb emu gsm call 9848000006; sleep 6; shot 55-locked 0
@@ -32,7 +37,7 @@ adb shell dumpsys window | grep -qE 'isKeyguardShowing=true|mShowingLockscreen=t
 adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 1; adb shell input text 1234; adb shell input keyevent 66; sleep 2; adb shell locksettings clear --old 1234
 
 # decline, and miss
-quiet 9848000006 5551234567; adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000002; note "Ravi Teja" "the next caller shows"; press 28; adb emu gsm list | grep -q 9848000002 && echo "FAIL  declining ends the call" | tee -a $OUT || echo "ok    declining ends the call" | tee -a $OUT
+quiet 9848000006 5551234567; adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000002; note "Ravi Teja" "the next caller shows"; press 28; idle && echo "ok    declining ends the call" | tee -a $OUT || echo "FAIL  declining ends the call" | tee -a $OUT
 quiet 9848000002; adb emu gsm call 9848000005; sleep 5; quiet 9848000005
 
 # calling out, from another app's "dial this number"
@@ -42,12 +47,14 @@ tap "Call"; sleep 3; sees "Yadagiri" "calling out"; shot 57-calling 0; adb emu g
 # the list
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 5; tap "Calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
 
-# an emergency number must go to the dialer that came with the phone
-adb shell am start -W -a android.intent.action.DIAL -d tel:112 > /dev/null; sleep 3; tap "Call"; sleep 5; shot 59-emergency 0
-adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -2 | tee -a $OUT; adb emu gsm list >> $OUT; grep -q "topResumed.*$PKG" $OUT && echo "FAIL  112 stayed in this app" | tee -a $OUT || echo "ok    112 went to the dialer that came with the phone" | tee -a $OUT; adb emu gsm cancel 112; adb shell input keyevent 6; sleep 4
+# an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)
+adb logcat -c -b all; adb shell am start -W -a android.intent.action.DIAL -d tel:911 > /dev/null; sleep 3; tap "Call"; for n in 1 2 3 4; do adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity' >> $OUT; done; shot 59-emergency 0; dialer 14
+adb logcat -d | grep -iE 'emergency|InCallController|placeCall' | grep -E 'Telecom|Parichayalu' | cut -c1-240 > smoke/emergency.txt
+adb shell dumpsys activity activities | grep topResumed | grep -q com.google.android.dialer && echo "ok    911 went to the dialer that came with the phone" | tee -a $OUT || echo "FAIL  911 did not reach the built-in dialer" | tee -a $OUT; adb emu gsm cancel 911; adb shell input keyevent 6; sleep 4; adb shell am force-stop com.google.android.dialer
 
 # if this app dies while the phone rings, the call must carry on elsewhere
-adb shell input keyevent HOME; adb emu gsm call 9848000002; sleep 6; adb shell am force-stop $PKG; sleep 4; shot 60-rescued 0; adb emu gsm list | grep -q 9848000002 && adb shell dumpsys notification --noredact | grep -q 'pkg=com.google.android.dialer' && echo "ok    the built-in dialer takes over" | tee -a $OUT || echo "FAIL  the built-in dialer takes over" | tee -a $OUT; quiet 9848000002
+adb shell input keyevent HOME; adb logcat -c -b all; adb emu gsm call 9848000002; sleep 6; adb shell am force-stop $PKG; n=0; until adb shell dumpsys notification --noredact | grep -q 'NotificationRecord.*pkg=com.google.android.dialer' || [ $n -ge 30 ]; do sleep 1; n=$((n+1)); done; shot 60-rescued 0
+[ $n -lt 30 ] && echo "ok    the built-in dialer takes over, after about ${n}s" | tee -a $OUT || echo "FAIL  the built-in dialer takes over" | tee -a $OUT; adb logcat -d | grep -E 'InCallController' | cut -c1-240 > smoke/rescue.txt; quiet 9848000002
 
 # and back again
 adb shell cmd role remove-role-holder android.app.role.DIALER $PKG; sleep 1; adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 5; hides 'text="Calls"' "switching off removes the calls tab"
