@@ -169,7 +169,7 @@ class JourneyTest {
         ui { m.home(); m.go(Screen.Fonts) }; shot("46-fonts"); for (l in com.adabala.parichayalu.ui.Lettering.entries.drop(1)) { ui { com.adabala.parichayalu.ui.Letters.choose(app, l); m.home() }; if (l.name in setOf("ANEK", "LEXEND")) shot("46-${l.name.lowercase()}") }; ui { com.adabala.parichayalu.ui.Letters.choose(app, com.adabala.parichayalu.ui.Lettering.PHONE) }
 
         // 5g. One line becomes a person, and a group divides itself
-        ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS); val had = m.people.toList(); ui { m.home(); m.go(Screen.Edit(Contact(), true)) }; rule.onNodeWithText("All in one line").performTextInput("Kiran electrician Miyapur 98480 00088"); sees("98480 00088, Electrician, Miyapur"); shot("60-one-line"); tap("Save")
+        ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS); val earlier = m.people.toList(); ui { m.home(); m.go(Screen.Edit(Contact(), true)) }; rule.onNodeWithText("All in one line").performTextInput("Kiran electrician Miyapur 98480 00088"); sees("98480 00088, Electrician, Miyapur"); shot("60-one-line"); tap("Save")
         until("Kiran") { m.people.any { it.label == "Kiran" && it.jobTitle == "Electrician" && it.area == "Miyapur" && it.groups.isEmpty() } }; shot("61-kiran")
         // a note with a day in it
         tap("Note or reminder"); rule.onNodeWithText("What to remember").performTextInput("Pay for the fan tomorrow"); sees("Remind me tomorrow"); shot("62-note"); tap("Save"); until("the reminder") { m.people.first { it.label == "Kiran" }.followUps.singleOrNull()?.on == LocalDate.now().plusDays(1).toString() }
@@ -177,8 +177,8 @@ class JourneyTest {
         ui { val k = m.people.first { it.label == "Kiran" }; m.save(k.withFollowUps(listOf(FollowUp(LocalDate.now().toString(), "Pay for the fan")))) }; until("due today") { m.insights.any { it is Insight.Due } }; com.adabala.parichayalu.data.Reminder.ring(app); ui { m.home() }; sees("Pay for the fan"); shot("63-insights")
         assertTrue("the morning note shows", app.getSystemService(android.app.NotificationManager::class.java).run { !areNotificationsEnabled() || activeNotifications.any { it.id == 2 } })
         ui { m.saveAll(listOf("Ravi" to "Plumber" to "KPHB", "Yadagiri" to "Plumber" to "Kompally", "Kiran" to "Electrician" to "Miyapur").map { (a, area) -> val p = m.people.first { it.label.startsWith(a.first) }; p.copy(jobTitle = a.second, addresses = listOf(Address(extended = area)), groups = p.groups + "Helpers") }, "x"); m.notice = null }
-        ui { m.tab(Screen.People(group = "Helpers")) }; sees("Plumber 2"); shot("64-helpers"); tap("Plumber 2"); sees("Kompally 1"); shot("65-plumbers"); ui { m.home() }; ui { m.delete(m.people.filter { p -> had.none { it.id == p.id } }.map { it.id }, "x"); m.saveAll(had, "x"); }
-        until("as before") { m.people.size == had.size && "Helpers" !in m.groups }; ui { m.notice = null }
+        ui { m.tab(Screen.People(group = "Helpers")) }; sees("Plumber 2"); shot("64-helpers"); tap("Plumber 2"); sees("Kompally 1"); shot("65-plumbers"); ui { m.home() }; ui { m.delete(m.people.filter { p -> earlier.none { it.id == p.id } }.map { it.id }, "x"); m.saveAll(earlier, "x"); }
+        until("as before") { m.people.size == earlier.size && "Helpers" !in m.groups }; ui { m.notice = null }
 
         // 6. Join a double, then undo it
         ui { m.home(); m.go(Screen.Same) }; tap("Suresh K and Suresh".takeIf { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } ?: "Suresh and Suresh K")
