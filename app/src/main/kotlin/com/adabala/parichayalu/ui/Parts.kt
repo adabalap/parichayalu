@@ -146,8 +146,9 @@ fun IconTap(glyph: Glyph, label: String, onClick: () -> Unit, modifier: Modifier
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TopBar(title: String, onBack: (() -> Unit)?, close: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) =
-    TopAppBar({ Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { if (onBack != null) IconTap(if (close) Glyph.CLOSE else Glyph.BACK, if (close) "Close" else "Back", onBack) }, actions = actions)
+fun TopBar(title: String, onBack: (() -> Unit)?, close: Boolean = false, clear: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) =
+    TopAppBar({ Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = { if (onBack != null) IconTap(if (close) Glyph.CLOSE else Glyph.BACK, if (close) "Close" else "Back", onBack) }, actions = actions,
+        colors = if (clear) androidx.compose.material3.TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent) else androidx.compose.material3.TopAppBarDefaults.topAppBarColors())
 
 /** The most useful one line about someone. */
 fun about(c: Contact): String? = c.notes.firstOrNull()?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }

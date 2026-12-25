@@ -210,7 +210,7 @@ private fun OrganiseScreen(m: AppModel) {
     }
     val exports = Export.entries.associateWith { k -> rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(k.mime)) { it?.let { uri -> m.export(uri, k) } } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(m::openFile) }
-    Tabs(m, Screen.Organise, top = { TopBar("Organise", null) { IconTap(Glyph.GEAR, "Settings", { m.go(Screen.Settings) }) } }) { pad ->
+    Tabs(m, Screen.Organise, top = { TopBar("Organise", null, clear = true) { IconTap(Glyph.GEAR, "Settings", { m.go(Screen.Settings) }) } }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Section("You") {
                 val me = m.person(m.me)
