@@ -111,21 +111,27 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun startNewBook() = viewModelScope.launch { withContext(io) { Vault.setAside(context) }; open() }
 
     // ---------- moving around ----------
-    private fun trace(w: String) { android.util.Log.i("Parichayalu", w + " " + stack.map { it::class.java.simpleName } + " " + Throwable().stackTrace.drop(2).take(7).joinToString(" < ") { it.fileName + ":" + it.lineNumber }) }
-    fun go(s: Screen) { trace("go"); stack += s }
-    fun back() { trace("back"); if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun home() { trace("home"); while (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun go(s: Screen) { stack += s }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    /** Goes home when work started on [from] ends, unless the person has moved on in the meantime. */
+    private fun homeFrom(from: Screen) { if (stack.last() == from) home() }
     fun person(id: String?) = people.firstOrNull { it.id == id }
 
     // ---------- running work ----------
+    private val running = ArrayList<String>()
+
+    /** Two pieces of work can overlap, so finishing one must not hide the other. */
+    private fun showBusy() { busy = running.lastOrNull() }
+
     private fun work(label: String?, block: suspend () -> Unit) = viewModelScope.launch {
-        busy = label
+        if (label != null) { running += label; showBusy() }
         try { block() } catch (e: BackupException) {
             notice = Notice(e.message!!)
         } catch (e: Exception) {
             android.util.Log.e("Parichayalu", "work", e)
             notice = Notice("That didn't work. Nothing was changed.")
-        } finally { busy = null }
+        } finally { if (label != null) { running -= label; showBusy() } }
     }
 
     private suspend fun refresh() {
@@ -133,11 +139,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val b = book ?: return
         val all = withContext(io) { b.all() }
         val byName = withContext(Dispatchers.Default) { all.sortedBy { it.label.lowercase() } }
-        people = byName
-        search = withContext(Dispatchers.Default) { Search(byName) }
-        upcoming = Calendar.upcoming(byName, today)
-        lapsed = Calendar.lapsed(byName, today)
-        duplicates = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
+        val index = withContext(Dispatchers.Default) { Search(byName) }
+        val pairs = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
+        // everything on screen changes together
+        people = byName; search = index; duplicates = pairs
+        upcoming = Calendar.upcoming(byName, today); lapsed = Calendar.lapsed(byName, today)
         if (sharing) share()
     }
 
@@ -196,16 +202,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun loadPhone() = work("Reading names") { phonePeople = withContext(Dispatchers.IO) { phone.list() } }
 
     fun copyFromPhone(chosen: List<PhonePerson>) = work("Copying ${chosen.size} people") {
+        val from = stack.last()
         val (contacts, failed) = withContext(Dispatchers.IO) {
-            phone.copy(chosen) { n -> if (n % 10 == 0) viewModelScope.launch { if (busy != null) busy = "Copied $n of ${chosen.size}" } }
+            phone.copy(chosen) { n -> if (n % 10 == 0 && n < chosen.size) viewModelScope.launch { if (running.isNotEmpty()) busy = "Copied $n of ${chosen.size}" } }
         }
         busy = "Saving"
         val id = withContext(io) { book!!.import(contacts) }
-        refresh(); home()
+        refresh(); homeFrom(from)
         undoable(if (failed.isEmpty()) "Copied ${contacts.size} people" else "Copied ${contacts.size}. Could not read ${failed.size}: ${failed.take(3).joinToString()}", id)
     }
 
     fun openFile(uri: Uri) = work("Opening the file") {
+        val from = stack.last()
         val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
         if (bytes.size > 8 && String(bytes, 0, 8, Charsets.ISO_8859_1) == "PRCHBK01") { sealed = bytes; return@work }
         val result = withContext(Dispatchers.Default) {
@@ -213,25 +221,26 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val r = if (head.contains("BEGIN:VCARD", true)) VCard.read(bytes) else ContactsCsv.read(bytes)
             ImportResult(r.contacts.map { it.copy(photo = it.photo?.let(PhoneContacts::shrink)) }, r.problems)
         }
-        addAll(result)
+        addAll(result, from)
     }
 
-    private suspend fun addAll(r: ImportResult) {
+    private suspend fun addAll(r: ImportResult, from: Screen) {
         if (r.contacts.isEmpty()) { notice = Notice(r.problems.firstOrNull()?.reason ?: "There is nobody in this file"); return }
         val before = people.size
         val id = withContext(io) { book!!.import(r.contacts) }
         refresh()
         val added = people.size - before
-        home()
+        homeFrom(from)
         if (r.problems.isNotEmpty()) go(Screen.Problems(r.problems))
         undoable(if (added == 0) "Everyone in this file is already in your book" else "Added $added people", id)
     }
 
     fun restore(passphrase: String) = work("Unlocking the backup") {
         val file = sealed ?: return@work
+        val from = stack.last()
         val contacts = withContext(Dispatchers.Default) { Backup.open(file, passphrase.toCharArray()) }
         sealed = null
-        addAll(ImportResult(contacts, emptyList()))
+        addAll(ImportResult(contacts, emptyList()), from)
     }
 
     // ---------- taking people out ----------

@@ -63,7 +63,7 @@ class JourneyTest {
         ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.READ_CONTACTS); ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.WRITE_CONTACTS)
         listOf("లక్ష్మి" to "9848000001", "Ravi Teja" to "9848000002", "Suresh" to "09848000012", "Dr. Prasad" to "04023450000", "Meera Nair" to "9848000005", "Not this one" to "9848000099").forEach { (n, p) -> addToPhone(n, p) }
         ui { m.home(); m.go(Screen.Bring) }; shot("04-bring"); tap("Copy from this phone"); tap("Not this one"); shot("05-pick"); tap("Copy 5 people")
-        until("6 people") { m.people.size == 6 }; assertNull(m.people.firstOrNull { it.label == "Not this one" })
+        until("6 people") { m.people.size == 6 && m.busy == null }; assertNull(m.people.firstOrNull { it.label == "Not this one" })
         val suresh = m.people.first { it.label == "Suresh" }; assertEquals("mobile", suresh.phones.single().label)
         ui { m.go(Screen.Pick) }; sees("5 are already in your book"); ui { m.home() }
 
@@ -109,7 +109,9 @@ class JourneyTest {
         val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }
         ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size && m.busy == null }; assertEquals(all.toSet(), m.people.toSet())
         val csv = File(app.cacheDir, "g.csv"); ui { m.export(Uri.fromFile(csv), Export.GOOGLE) }; until("export") { csv.exists() && csv.length() > 100 && m.busy == null }
-        ui { m.go(Screen.History) }; sees("Deleted"); shot("14-history")
+        ui { m.home(); m.go(Screen.Settings) }; tap("History and undo"); sees("Deleted"); shot("14-history")
+        ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery"); m.home(); m.go(Screen.People()) } // moving on while it works
+        until("second restore") { m.busy == null && m.sealed == null }; assertEquals(Screen.People(), m.stack.last()); assertEquals(all.size, m.people.size)
 
         // 9. The file on disk is unreadable without the key, and opens again with it
         val raw = app.getDatabasePath("book.db").readBytes(); val text = String(raw, Charsets.ISO_8859_1)
