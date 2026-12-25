@@ -50,6 +50,15 @@ data class Palette(val scheme: ColorScheme, val dark: Boolean, val seats: Map<St
     val primary get() = scheme.primary
 
     /** Close people are spread evenly round the rainbow; everyone else keeps a colour of their own. */
+    /** The same colour as a pale ground with deep letters, for lists, where eight bright circles would shout. */
+    fun calm(id: String): Tint {
+        val t = of(id).fill
+        val ground = androidx.compose.ui.graphics.lerp(scheme.surface, t, if (dark) 0.26f else 0.16f)
+        var ink = t; var step = 0
+        while (contrast(ink, ground) < 5f && step++ < 20) ink = androidx.compose.ui.graphics.lerp(ink, if (dark) Color.White else Color.Black, 0.1f)
+        return Tint(ground, ink)
+    }
+
     fun of(id: String) = Rainbow[seats[id] ?: ((id.hashCode() and 0x7fffffff) % Rainbow.size)]
 }
 

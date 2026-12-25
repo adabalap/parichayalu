@@ -74,6 +74,8 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
     val dates = remember { mutableStateListOf<Entry>().apply { addAll(others) } }
     var nicknames by remember { mutableStateOf(start.nicknames.joinToString(", ")) }
     var more by remember { mutableStateOf(addresses.isNotEmpty() || websites.isNotEmpty() || dates.isNotEmpty() || nicknames.isNotEmpty()) }
+    val groups = remember { mutableStateListOf<String>().apply { addAll(start.groups) } }
+    var grouping by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) photo = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }.getOrNull()?.let { com.adabala.parichayalu.data.PhoneContacts.shrink(it) } ?: photo.also { m.notice = Notice("That picture could not be opened") }
@@ -89,7 +91,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
             else (if (birthday == oldBirthday) start.dates.filter { it.label == "birthday" } else if (birthday.isEmpty()) emptyList() else listOf(Entry(birthday, "birthday"))) + dates.filter { it.value.isNotEmpty() }.map { it.copy(label = it.label.ifBlank { "other" }) },
         addresses = addresses.toList(), websites = websites.filter { it.value.isNotBlank() },
         nicknames = if (nicknames == start.nicknames.joinToString(", ")) start.nicknames else nicknames.split(','),
-        expiresOn = expires, photo = photo,
+        expiresOn = expires, photo = photo, groups = groups.toList(),
     ).tidy()
     val now = result()
     val changed = now != start.tidy() || (isNew && start.hasContent)
@@ -100,55 +102,68 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
         TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ m.save(now) { m.back(); if (isNew) m.go(Screen.Person(now.id)) } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
     }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (now.label.isNotEmpty() || photo != null) Face(now, 72.dp, m.teluguLetters)
-                Link(if (photo == null) "Add a photo" else "Change photo", { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                if (photo != null) Link("Remove", { photo = null })
+            val choose = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(104.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = Role.Button, onClick = choose).semantics { contentDescription = if (photo == null) "Add a photo" else "Change photo" }) {
+                    if (now.label.isNotEmpty() || photo != null) Face(now, 96.dp, m.teluguLetters, Modifier.align(Alignment.Center))
+                    else Box(Modifier.size(96.dp).align(Alignment.Center).clip(CircleShape).background(c.panel), contentAlignment = Alignment.Center) { Icon(Glyph.PERSON.icon, null, Modifier.size(40.dp), tint = c.soft) }
+                    Box(Modifier.size(34.dp).align(Alignment.BottomEnd).clip(CircleShape).background(c.ground), contentAlignment = Alignment.Center) { Box(Modifier.size(28.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon((if (photo == null) Glyph.ADD else Glyph.EDIT).icon, null, Modifier.size(16.dp), tint = c.scheme.onPrimary) } }
+                }
+                if (photo != null) Link("Remove photo", { photo = null })
             }
-            Field("Name", given, { given = it }, caps = KeyboardCapitalization.Words)
-            Field("Family name", family, { family = it }, caps = KeyboardCapitalization.Words)
-            phones.forEachIndexed { i, e ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Field("Number", e.value, { phones[i] = e.copy(value = it) }, Modifier.weight(1f), KeyboardType.Phone)
-                    LabelMenu(e.label, PhoneLabels) { phones[i] = e.copy(label = it) }
+            Panel {
+                Line(Glyph.PERSON, "Name", given, { given = it }, caps = KeyboardCapitalization.Words); Rule()
+                Line(null, "Family name", family, { family = it }, caps = KeyboardCapitalization.Words)
+            }
+            Panel {
+                phones.forEachIndexed { i, e -> if (i > 0) Rule(); Line(if (i == 0) Glyph.CALL else null, "Number", e.value, { phones[i] = e.copy(value = it) }, KeyboardType.Phone) { LabelMenu(e.label, PhoneLabels) { phones[i] = e.copy(label = it) } } }
+                if (phones.last().value.isNotBlank()) Link("Another number", { phones += Entry("", "mobile") }, Modifier.padding(start = 48.dp))
+                Rule()
+                emails.forEachIndexed { i, e -> if (i > 0) Rule(); Line(if (i == 0) Glyph.MAIL else null, "Email", e.value, { emails[i] = e.copy(value = it) }, KeyboardType.Email) }
+                if (emails.last().value.isNotBlank()) Link("Another email", { emails += Entry("") }, Modifier.padding(start = 48.dp))
+            }
+            Panel {
+                Line(Glyph.EDIT, "What to remember", notes, { notes = it }, caps = KeyboardCapitalization.Sentences, lines = if (notes.isEmpty()) 1 else 2, wraps = true)
+                if (notes.isEmpty()) Text("Where you met, or who introduced you. You can search for it later.", style = Type.small, color = c.soft, modifier = Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
+            }
+            Panel {
+                Line(Glyph.WORK, "Work", job, { job = it }, caps = KeyboardCapitalization.Sentences); Rule()
+                Line(null, "Company", company, { company = it }, caps = KeyboardCapitalization.Words); Rule()
+                Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Glyph.DATE.icon, null, Modifier.padding(start = 20.dp).size(24.dp), tint = c.soft)
+                    Column(Modifier.weight(1f).padding(start = 16.dp)) { if (birthday.isEmpty()) Text("Birthday", style = Type.body, color = c.soft) else { Text("Birthday", style = MaterialTheme.typography.bodySmall, color = c.soft); Text(niceDate(birthday), style = Type.body, color = c.ink) } }
+                    if (birthday.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear birthday", { birthday = "" }, tint = c.soft)
+                    Link(if (birthday.isEmpty()) "Choose" else "Change", { picking = -1 })
                 }
             }
-            Link("Another number", { phones += Entry("", "mobile") }, glyph = Glyph.ADD)
-            Field("What to remember", notes, { notes = it }, caps = KeyboardCapitalization.Sentences, lines = 3)
-            Text("Where you met, what they do, who introduced you. You can search for any of it later.", style = Type.small, color = c.soft)
-            emails.forEachIndexed { i, e -> Field("Email", e.value, { emails[i] = e.copy(value = it) }, keyboard = KeyboardType.Email) }
-            if (emails.last().value.isNotBlank()) Link("Another email", { emails += Entry("") }, glyph = Glyph.ADD)
-            Field("Work", job, { job = it }, caps = KeyboardCapitalization.Sentences)
-            Field("Company", company, { company = it }, caps = KeyboardCapitalization.Words)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Birthday", style = Type.small, color = c.soft); Text(if (birthday.isEmpty()) "Not set" else niceDate(birthday), style = Type.body, color = c.ink) }
-                if (birthday.isNotEmpty()) Link("Clear", { birthday = "" })
-                Link("Choose", { picking = -1 })
+            Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (m.groups + groups).distinct().sorted().forEach { g -> val on = g in groups
+                    FilterChip(on, { if (on) groups -= g else groups += g }, { Text(g) }, leadingIcon = if (on) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
+                AssistChip({ grouping = true }, { Text(if (m.groups.isEmpty()) "Add to a group" else "New group") }, leadingIcon = { Icon(Glyph.ADD.icon, null, Modifier.size(18.dp)) })
             }
             if (!more) Link("Address, website, other dates", { more = true; if (addresses.isEmpty()) addresses += Address(label = "home") }, glyph = Glyph.ADD)
             else {
                 addresses.forEachIndexed { i, a ->
-                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(c.scheme.surfaceContainer)) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) { Text("Address", style = Type.strong, color = c.ink, modifier = Modifier.weight(1f)); LabelMenu(a.label, PlaceLabels) { addresses[i] = a.copy(label = it) }; IconTap(Glyph.CLOSE, "Remove address", { addresses.removeAt(i) }) }
-                            Field("House and street", a.street, { addresses[i] = a.copy(street = it) }, caps = KeyboardCapitalization.Words, lines = 2)
-                            Field("City or town", a.city, { addresses[i] = a.copy(city = it) }, caps = KeyboardCapitalization.Words)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Field("State", a.region, { addresses[i] = a.copy(region = it) }, Modifier.weight(1.3f), caps = KeyboardCapitalization.Words); Field("PIN code", a.postcode, { addresses[i] = a.copy(postcode = it) }, Modifier.weight(1f)) }
-                            Field("Country", a.country, { addresses[i] = a.copy(country = it) }, caps = KeyboardCapitalization.Words)
+                    Panel {
+                        Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Glyph.PLACE.icon, null, Modifier.padding(start = 20.dp).size(24.dp), tint = c.soft)
+                            Text("Address", style = Type.strong, color = c.ink, modifier = Modifier.weight(1f).padding(start = 16.dp)); LabelMenu(a.label, PlaceLabels) { addresses[i] = a.copy(label = it) }; IconTap(Glyph.CLOSE, "Remove address", { addresses.removeAt(i) }, tint = c.soft)
                         }
+                        Line(null, "House and street", a.street, { addresses[i] = a.copy(street = it) }, caps = KeyboardCapitalization.Words, wraps = true); Rule()
+                        Line(null, "City or town", a.city, { addresses[i] = a.copy(city = it) }, caps = KeyboardCapitalization.Words); Rule()
+                        Line(null, "State", a.region, { addresses[i] = a.copy(region = it) }, caps = KeyboardCapitalization.Words); Rule()
+                        Line(null, "PIN code", a.postcode, { addresses[i] = a.copy(postcode = it) }); Rule()
+                        Line(null, "Country", a.country, { addresses[i] = a.copy(country = it) }, caps = KeyboardCapitalization.Words)
                     }
                 }
-                websites.forEachIndexed { i, w -> Row(verticalAlignment = Alignment.CenterVertically) { Field("Website", w.value, { websites[i] = w.copy(value = it) }, Modifier.weight(1f), KeyboardType.Uri); IconTap(Glyph.CLOSE, "Remove website", { websites.removeAt(i) }) } }
-                dates.forEachIndexed { i, d ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Field("What day is it?", d.label, { dates[i] = d.copy(label = it) }, Modifier.weight(1f), caps = KeyboardCapitalization.Sentences)
-                        Link(if (d.value.isEmpty()) "Choose" else niceDate(d.value), { picking = i }); IconTap(Glyph.CLOSE, "Remove date", { dates.removeAt(i) })
-                    }
-                }
-                Field("Also known as", nicknames, { nicknames = it }, caps = KeyboardCapitalization.Words)
+                if (websites.isNotEmpty()) Panel { websites.forEachIndexed { i, w -> if (i > 0) Rule(); Line(if (i == 0) Glyph.LINK else null, "Website", w.value, { websites[i] = w.copy(value = it) }, KeyboardType.Uri) { IconTap(Glyph.CLOSE, "Remove website", { websites.removeAt(i) }, tint = c.soft) } } }
+                if (dates.isNotEmpty()) Panel { dates.forEachIndexed { i, d -> if (i > 0) Rule()
+                    Line(if (i == 0) Glyph.DATE else null, "What day is it?", d.label, { dates[i] = d.copy(label = it) }, caps = KeyboardCapitalization.Sentences) { Link(if (d.value.isEmpty()) "Choose" else niceDate(d.value), { picking = i }); IconTap(Glyph.CLOSE, "Remove date", { dates.removeAt(i) }, tint = c.soft) } } }
+                Panel { Line(Glyph.TAG, "Also known as", nicknames, { nicknames = it }, caps = KeyboardCapitalization.Words) }
                 FlowRow { Link("Address", { addresses += Address(label = "home") }, glyph = Glyph.ADD); Link("Website", { websites += Entry("") }, glyph = Glyph.ADD); Link("Date", { dates += Entry("", "anniversary") }, glyph = Glyph.ADD) }
             }
-            Text("Keep them", style = Type.strong, color = c.ink, modifier = Modifier.padding(top = 8.dp))
+            Text("Keep this person", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val today = LocalDate.now()
                 val options = listOf("Always" to "", "A week" to today.plusWeeks(1).toString(), "A month" to today.plusMonths(1).toString(), "A year" to today.plusYears(1).toString())
@@ -168,6 +183,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
             state.selectedDateMillis?.let { val d = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString(); if (which < 0) birthday = d else dates[which] = dates[which].copy(value = d) }; picking = null
         }) { Text("Set") } }, dismissButton = { TextButton({ picking = null }) { Text("Cancel") } }) { DatePicker(state) }
     }
+    if (grouping) GroupDialog(m, { grouping = false }) { g -> if (g !in groups) groups += g }
     if (leaving) Ask("Leave without saving?", "Your changes to ${now.label.ifEmpty { "this person" }} will be lost.", "Leave", { leaving = false; m.back() }) { leaving = false }
 }
 
@@ -175,7 +191,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean) {
 private fun LabelMenu(label: String, options: List<String>, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        Link(label.ifEmpty { "Type" }.replaceFirstChar(Char::uppercase), { open = true })
+        TextButton({ open = true }, Modifier.heightIn(min = 48.dp)) { Text(label.ifEmpty { "Type" }.replaceFirstChar(Char::uppercase), color = LocalPalette.current.soft); Icon(Glyph.DOWN.icon, null, Modifier.size(20.dp), tint = LocalPalette.current.soft) }
         DropdownMenu(open, { open = false }) { (options + label).filter { it.isNotEmpty() }.distinct().forEach { l -> DropdownMenuItem({ Text(l.replaceFirstChar(Char::uppercase)) }, { onPick(l); open = false }) } }
     }
 }

@@ -52,7 +52,7 @@ import java.util.concurrent.Executors
 
 sealed interface Screen {
     data object Home : Screen
-    data class People(val focus: Boolean = false) : Screen
+    data class People(val focus: Boolean = false, val group: String? = null) : Screen
     data class Person(val id: String) : Screen
     data class Edit(val contact: Contact, val isNew: Boolean) : Screen
     data object Bring : Screen
@@ -66,6 +66,8 @@ sealed interface Screen {
     data object Default : Screen
     data object Arrivals : Screen
     data class Qr(val id: String) : Screen
+    data object Arrange : Screen
+    data class Members(val group: String) : Screen
     data class Problems(val list: List<ImportProblem>) : Screen
 }
 
@@ -75,6 +77,9 @@ enum class Export(val file: String, val mime: String) {
 
 /** A short message at the bottom of the screen, with an optional action. */
 data class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
+
+/** The flower has room for this many people. */
+const val PETALS = 8
 
 class AppModel(app: Application) : AndroidViewModel(app) {
     private val context: Context get() = getApplication()
@@ -163,11 +168,68 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val index = withContext(Dispatchers.Default) { Search(byName) }
         val pairs = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
         // everything on screen changes together
+        reseat(people, byName)
         people = byName; search = index; duplicates = pairs
-        close = byName.filter { it.starred }.take(8); groups = byName.flatMap { it.groups }.distinct().sorted()
+        gather(); regroup()
         upcoming = Calendar.upcoming(byName, today); lapsed = Calendar.lapsed(byName, today)
         auto.changed(withContext(io) { vault!!.lastChangeId() })
         if (sharing) share()
+    }
+
+    // ---------- the flower on Home ----------
+    /** Who sits on which petal, clockwise from the top. Null until the person arranges it: then it's their starred people. */
+    private var seats: List<String>? = prefs.getString("seats", null)?.split('\n')?.filter { it.isNotEmpty() }
+    var arranged by mutableStateOf(seats != null); private set
+    /** The opening bloom plays once, not on every visit. */
+    var bloomed = false
+
+    private fun gather() { close = seats?.mapNotNull(::person) ?: people.filter { it.starred }.take(PETALS) }
+    private fun keepSeats(ids: List<String>?) { seats = ids?.distinct()?.take(PETALS); arranged = seats != null; prefs.edit().putString("seats", seats?.joinToString("\n")).apply() }
+
+    /** A newly starred person takes a free petal, and someone who loses their star leaves theirs. */
+    private fun reseat(before: List<Contact>, now: List<Contact>) {
+        val s = seats ?: return
+        if (before.isEmpty()) return
+        val had = before.filter { it.starred }.map { it.id }.toSet()
+        val gone = now.filter { !it.starred && it.id in had }.map { it.id }.toSet()
+        val next = s - gone + now.filter { it.starred && it.id !in had }.map { it.id }
+        if (next.distinct() != s) keepSeats(next)
+    }
+
+    /** Puts [ids] on the petals in this order. Null goes back to the starred people, A to Z. */
+    fun seat(ids: List<String>?) {
+        keepSeats(ids); gather()
+        val fresh = close.filter { !it.starred }
+        if (fresh.isNotEmpty()) work(null) { withContext(io) { book!!.saveAll(fresh.map { it.copy(starred = true) }) }; refresh() }
+    }
+
+    // ---------- groups ----------
+    /** Groups the person made, kept here too so an empty one doesn't vanish. */
+    private var made: Set<String>
+        get() = prefs.getStringSet("groups", null).orEmpty()
+        set(v) { prefs.edit().putStringSet("groups", v).apply() }
+    private fun regroup() { groups = (people.flatMap { it.groups } + made).distinct().sorted() }
+
+    /** The name to use: an existing group's, if only the capitals differ. */
+    fun makeGroup(name: String): String { val n = groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim(); made = made + n; regroup(); return n }
+
+    fun renameGroup(old: String, to: String) {
+        val name = to.trim(); made = made - old + name
+        val list = people.filter { old in it.groups }.map { p -> p.copy(groups = p.groups.map { if (it == old) name else it }.distinct()) }
+        if (list.isEmpty()) regroup() else saveAll(list, "Renamed to $name")
+    }
+
+    /** The people stay. Only the group goes. */
+    fun dropGroup(name: String) {
+        made = made - name
+        val list = people.filter { name in it.groups }.map { it.copy(groups = it.groups - name) }
+        if (list.isEmpty()) regroup() else saveAll(list, "$name removed")
+    }
+
+    fun setMembers(group: String, ids: Set<String>) {
+        made = made + group
+        val list = people.filter { (group in it.groups) != (it.id in ids) }.map { it.copy(groups = if (it.id in ids) it.groups + group else it.groups - group) }
+        if (list.isEmpty()) regroup() else saveAll(list, "$group updated")
     }
 
     private suspend fun share() {
@@ -220,6 +282,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // the fuller record leads, so its name and details stay on top
         val main = d.ids.maxBy { id -> person(id)?.let { it.label.length + it.phones.size * 5 + it.emails.size * 5 + (if (it.photo != null) 20 else 0) } ?: 0 }
         val id = withContext(io) { book!!.merge(main, d.ids - main) }
+        seats?.takeIf { s -> s.any { it in d.ids } }?.let { s -> keepSeats(s.map { if (it in d.ids) main else it }) }
         refresh(); undoable("Now one ${person(main)?.label}", id)
     }
 

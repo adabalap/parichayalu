@@ -126,6 +126,18 @@ class JourneyTest {
         rule.onNode(hasSetTextAction()).performTextReplacement(""); rule.onNodeWithText("Yadagiri").performTouchInput { longClick() }; tap("Dr. Prasad"); sees("2 selected"); shot("08b-select")
         rule.onNodeWithContentDescription("Add to a group").performClick(); rule.onNodeWithText("New group").performTextInput("Useful"); tap("Add"); until("a group of two") { m.groups == listOf("Useful") && m.people.count { "Useful" in it.groups } == 2 }
         ui { m.notice = null }; tap("Useful"); sees("2 people"); shot("08c-group"); tap("Everyone")
+
+        // 5b. The side menu, a group from start to finish, and the flower
+        ui { m.home() }; rule.onNodeWithContentDescription("Menu").performClick(); sees("Make this my contacts app"); shot("40-menu"); tap("New group"); shot("40b-new-group"); tap("High school")
+        tap("Ravi Teja"); tap("Meera Nair"); shot("41-members"); tap("Save 2"); until("two in the group") { m.people.count { "High school" in it.groups } == 2 }; assertEquals(Screen.People(group = "High school"), m.stack.last())
+        ui { m.notice = null }; sees("2 people"); shot("41b-group"); rule.onNodeWithContentDescription("Group options").performClick(); tap("Rename group"); rule.onNodeWithText("Group name").performTextReplacement("School"); tap("Rename"); until("the new name") { m.people.count { "School" in it.groups } == 2 && m.groups == listOf("School", "Useful") }
+        sees("2 people"); ui { m.notice = null }; rule.onNodeWithContentDescription("Group options").performClick(); tap("Remove group"); tap("Remove"); until("the group gone") { m.groups == listOf("Useful") }; assertEquals("only the group goes", 8, m.people.size); tap("Undo"); until("the group back") { m.people.count { "School" in it.groups } == 2 }
+        assertEquals(listOf("a", "x", "c"), com.adabala.parichayalu.ui.seated(listOf("a", "b", "c"), 1, "x")); assertEquals(listOf("c", "b", "a"), com.adabala.parichayalu.ui.seated(listOf("a", "b", "c"), 0, "c")); assertEquals(listOf("b", "a"), com.adabala.parichayalu.ui.seated(listOf("a", "b"), 2, "a"))
+        val first = m.close.map { it.id }; ui { m.notice = null; m.home(); m.go(Screen.Arrange) }; shot("42-arrange"); rule.onNodeWithContentDescription(m.close[0].label).performClick(); sees("instead of"); shot("42b-choose"); tap("Yadagiri")
+        until("Yadagiri at the top, and starred") { m.close[0].label == "Yadagiri" && m.people.first { it.label == "Yadagiri" }.starred }; assertEquals("nobody else moves", first.drop(1), m.close.drop(1).map { it.id })
+        ui { m.save(m.person(first[1])!!.copy(starred = false)) }; until("their petal is free") { m.close.none { it.id == first[1] } }; ui { m.save(m.person(first[1])!!.copy(starred = true)) }; until("and theirs again") { m.close.last().id == first[1] }
+        ui { m.home() }; shot("43-flower"); rule.onRoot().performTouchInput { swipe(androidx.compose.ui.geometry.Offset(width * 0.3f, height * 0.3f), androidx.compose.ui.geometry.Offset(width * 0.75f, height * 0.33f), 300) }; assertEquals("turning the flower stays on Home", listOf<Screen>(Screen.Home), m.stack.toList()); shot("43b-turned")
+        rule.onNodeWithContentDescription("Yadagiri").performClick(); sees("terrace line"); ui { m.seat(null) }; assertEquals(m.people.filter { it.starred }.map { it.id }, m.close.map { it.id })
         ui { m.home(); m.go(Screen.Person("anu")) }; sees("Parent"); shot("09-person")
 
         // 6. Join a double, then undo it

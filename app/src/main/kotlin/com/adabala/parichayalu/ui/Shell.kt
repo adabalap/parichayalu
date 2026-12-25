@@ -45,23 +45,37 @@ import com.adabala.parichayalu.*
 import com.adabala.parichayalu.R
 import com.adabala.parichayalu.core.*
 import java.time.*
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun AppUi(m: AppModel) {
     val c = LocalPalette.current
     BackHandler(m.stack.size > 1) { m.back() }
     val view = LocalView.current
     LaunchedEffect(c.dark) { (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !c.dark; isAppearanceLightNavigationBars = !c.dark } } }
-    val tabbed = m.people.isNotEmpty() && m.stack.last().let { it == Screen.Home || it is Screen.People || it == Screen.Organise }
+    val tabbed = m.ready && !m.locked && m.people.isNotEmpty() && m.stack.last().let { it == Screen.Home || it is Screen.People || it == Screen.Organise }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val open = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
+    fun shutMenu() { scope.launch { drawer.close() } }
+    BackHandler(open) { shutMenu() }
+    ModalNavigationDrawer({ SideMenu(m, if (open) Modifier else Modifier.clearAndSetSemantics { }, ::shutMenu) }, drawerState = drawer, gesturesEnabled = tabbed || open) {
+    CompositionLocalProvider(LocalMenu provides { scope.launch { drawer.open() } }) {
     Box(Modifier.fillMaxSize().background(c.ground)) {
         if (m.locked) LockedScreen(m)
-        else if (m.ready) AnimatedContent(m.stack.last(), contentKey = { s -> when (s) { is Screen.Person -> "p" + s.id; is Screen.Compare -> "c" + s.pair.ids; else -> s::class } },
+        else if (m.ready) androidx.compose.animation.SharedTransitionLayout { val shared = this
+        AnimatedContent(m.stack.last(), contentKey = { s -> when (s) { is Screen.Person -> "p" + s.id; is Screen.Compare -> "c" + s.pair.ids; else -> s::class } },
             transitionSpec = { fun top(x: Screen) = x == Screen.Home || x is Screen.People || x == Screen.Organise
-                if (top(initialState) && top(targetState)) fadeIn(tween(150)) togetherWith fadeOut(tween(100)) else (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 10 }) togetherWith fadeOut(tween(120)) }, label = "screen") { s ->
+                fun zooms(x: Screen, y: Screen) = (x == Screen.Home || x is Screen.People) && y is Screen.Person
+                if (top(initialState) && top(targetState)) fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                else if (zooms(initialState, targetState) || zooms(targetState, initialState)) fadeIn(tween(280)) togetherWith fadeOut(tween(200))
+                else (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 10 }) togetherWith fadeOut(tween(120)) }, label = "screen") { s ->
+            CompositionLocalProvider(LocalZoom provides (shared to this)) {
             when (s) {
                 Screen.Home -> if (m.people.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
-                is Screen.People -> PeopleScreen(m, s.focus)
+                is Screen.People -> PeopleScreen(m, s.focus, s.group)
                 is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it) } ?: Gone(m)
                 is Screen.Edit -> EditScreen(m, s.contact, s.isNew)
                 Screen.Bring -> BringScreen(m, first = false)
@@ -76,7 +90,11 @@ fun AppUi(m: AppModel) {
                 Screen.Arrivals -> ArrivalsScreen(m)
                 is Screen.Qr -> m.person(s.id)?.let { QrScreen(m, it) } ?: LaunchedEffect(Unit) { m.back() }
                 is Screen.Problems -> ProblemsScreen(m, s.list)
+                Screen.Arrange -> ArrangeScreen(m)
+                is Screen.Members -> MembersScreen(m, s.group)
             }
+            }
+        }
         }
         val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = if (tabbed) 92.dp else 12.dp)
         m.busy?.let { b -> Snackbar(low, action = { CircularProgressIndicator(Modifier.padding(end = 16.dp).size(22.dp), color = c.scheme.inversePrimary, strokeWidth = 3.dp) }) { Text(b) } }
@@ -87,6 +105,38 @@ fun AppUi(m: AppModel) {
         }
         m.sealed?.let { PassphraseDialog("Open your backup", "Type the passphrase you chose when you made it.", confirm = false, action = "Restore", { m.restore(it) }) { m.sealed = null } }
     }
+    }
+    }
+}
+
+/** Everyone, each group, and the rest of the app, one swipe from the left. */
+@Composable
+private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
+    val c = LocalPalette.current
+    var naming by remember { mutableStateOf(false) }
+    val counts = remember(m.people) { m.people.flatMap { it.groups }.groupingBy { it }.eachCount() }
+    val here = m.stack.last()
+    @Composable fun Item(glyph: Glyph, text: String, on: Boolean = false, badge: Int? = null, run: () -> Unit) =
+        NavigationDrawerItem({ Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }, on, { close(); run() }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Icon(glyph.icon, null) }, badge?.let { b -> { Text("$b") } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
+    ModalDrawerSheet(modifier.widthIn(max = 320.dp), drawerContainerColor = c.scheme.surfaceContainerLow) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            Row(Modifier.padding(start = 24.dp, top = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Image(painterResource(R.drawable.ic_back), null, Modifier.fillMaxSize()); Image(painterResource(R.drawable.ic_front), null, Modifier.requiredSize(66.dp)) }
+                Column(Modifier.padding(start = 14.dp)) { Text("పరిచయాలు", style = Type.head, color = c.ink); Text(if (m.people.size == 1) "1 person" else "${m.people.size} people", style = Type.small, color = c.soft) }
+            }
+            Item(Glyph.CROWD, "Everyone", here == Screen.People()) { m.tab(Screen.People()) }
+            Item(Glyph.STAR, "Your flower") { m.home(); m.go(Screen.Arrange) }
+            Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 4.dp))
+            m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0) { m.tab(Screen.People(group = g)) } }
+            NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Icon(Glyph.ADD.icon, null) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
+            HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
+            m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
+            Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
+            Item(Glyph.CHECK, "Make this my contacts app") { m.go(Screen.Default) }
+            Item(Glyph.GEAR, "Settings") { m.go(Screen.Settings) }
+        }
+    }
+    if (naming) NewGroupDialog(m) { naming = false; close() }
 }
 
 @Composable
@@ -220,8 +270,8 @@ private fun OrganiseScreen(m: AppModel) {
                 Go("My card", if (me == null) "Open yourself in People, then choose \"This is me\" from the menu" else "Show a QR code others can scan", Glyph.PERSON, { if (me == null) m.tab(Screen.People()) else m.go(Screen.Qr(me.id)) })
             }
             Section("Tidy up") {
-                Go("Same person?", if (m.duplicates.isEmpty()) "No doubles found" else "Compare and join doubles", Glyph.PERSON, { m.go(Screen.Same) }, m.duplicates.size)
-                Go("History and undo", "Every change you've made", Glyph.LIST, { m.go(Screen.History) })
+                Go("Same person?", if (m.duplicates.isEmpty()) "No doubles found" else "Compare and join doubles", Glyph.CROWD, { m.go(Screen.Same) }, m.duplicates.size)
+                Go("History and undo", "Every change you've made", Glyph.HISTORY, { m.go(Screen.History) })
             }
             Section("Backup") {
                 Text(m.lastBackup?.let { "Last backup: ${niceDate(it)}" } ?: "No backup yet. If you lose this phone or uninstall the app, the book is gone.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

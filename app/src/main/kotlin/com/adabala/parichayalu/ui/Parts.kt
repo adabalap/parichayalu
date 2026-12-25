@@ -28,7 +28,11 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
@@ -43,7 +47,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -68,27 +71,35 @@ import androidx.compose.ui.unit.sp
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Telugu
 
-/** Material's "star border". The core icon set only has the filled one. */
-private val HollowStar = ImageVector.Builder("HollowStar", 24.dp, 24.dp, 24f, 24f).addPath(
-    androidx.compose.ui.graphics.vector.PathParser().parsePathString("M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z").toNodes(),
-    fill = androidx.compose.ui.graphics.SolidColor(Color.Black)).build()
+/** Material shapes the core icon set doesn't have. */
+private fun drawn(name: String, path: String) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(androidx.compose.ui.graphics.vector.PathParser().parsePathString(path).toNodes(), fill = androidx.compose.ui.graphics.SolidColor(Color.Black)).build()
+
+private val HollowStar = drawn("Star", "M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z")
+private val Crowd = drawn("People", "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z")
+private val Bubble = drawn("Chat", "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H5.17L4 17.17V4h16v12z")
+private val Case = drawn("Work", "M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zM10 4h4v2h-4V4zm10 15H4V8h16v11z")
+private val Tag = drawn("Label", "M17.63 5.84C17.27 5.33 16.67 5 16 5L5 5.01C3.9 5.01 3 5.9 3 7v10c0 1.1.9 1.99 2 1.99L16 19c.67 0 1.27-.33 1.63-.84L22 12l-4.37-6.16zM16 17H5V7h11l3.55 5L16 17z")
+private val Chain = drawn("Link", "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z")
+private val Clock = drawn("History", "M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z")
 
 enum class Glyph(val icon: ImageVector) {
     BACK(Icons.AutoMirrored.Outlined.ArrowBack), STAR(HollowStar), STAR_ON(Icons.Filled.Star), SEARCH(Icons.Outlined.Search), GEAR(Icons.Outlined.Settings), CLOSE(Icons.Outlined.Close),
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check), MORE(Icons.Outlined.MoreVert), LOCK(Icons.Outlined.Lock),
+    MENU(Icons.Outlined.Menu), DATE(Icons.Outlined.DateRange), PLACE(Icons.Outlined.Place), DOWN(Icons.Outlined.ArrowDropDown), CROWD(Crowd), CHAT(Bubble), WORK(Case), TAG(Tag), LINK(Chain), HISTORY(Clock),
 }
 
 /** A person's circle: their photo, or their first letter on their own colour. */
 @Composable
-fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier) {
-    val p = LocalPalette.current.of(c.id)
+fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier, bright: Boolean = false) {
+    val palette = LocalPalette.current
+    val p = remember(c.id, palette, bright) { if (bright) palette.of(c.id) else palette.calm(c.id) }
     val photo = remember(c.photo) {
         c.photo?.base64?.takeIf { it.isNotEmpty() }?.let { b -> runCatching { Base64.decode(b, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() } }.getOrNull() }
     }
     Box(modifier.size(size).clip(CircleShape).background(p.fill).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontWeight = FontWeight.Medium, fontSize = (size.value * 0.45f).sp, lineHeight = size.value.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
+        else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontWeight = FontWeight.Medium, fontSize = (size.value * 0.4f).sp, lineHeight = size.value.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
     }
 }
 
@@ -113,16 +124,56 @@ fun about(c: Contact): String? = c.notes.firstOrNull()?.lineSequence()?.firstOrN
     ?: listOf(c.jobTitle, c.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null }
     ?: c.groups.firstOrNull() ?: c.phones.firstOrNull()?.value ?: c.emails.firstOrNull()?.value
 
-/** A titled card, the building block of the longer screens. */
+private val Soft = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
+
+/** A rounded panel that holds related rows. */
 @Composable
-fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().padding(top = 16.dp)) {
-    Text(title, style = Type.label, color = LocalPalette.current.primary, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(LocalPalette.current.scheme.surfaceContainer)) { Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), content = content) }
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    Card(modifier.fillMaxWidth(), shape = Soft, colors = CardDefaults.cardColors(LocalPalette.current.scheme.surfaceContainer)) { Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), content = content) }
+
+/** A titled panel, the building block of the longer screens. */
+@Composable
+fun Section(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Column(modifier.fillMaxWidth().padding(top = 20.dp)) {
+    Text(title, style = Type.label, color = LocalPalette.current.soft, modifier = Modifier.padding(start = 16.dp, bottom = 8.dp))
+    Panel(content = content)
 }
+
+/** Text fields without boxes or underlines: the panel they sit on is the shape. */
+@Composable
+private fun bare(ground: Color) = androidx.compose.material3.TextFieldDefaults.colors(focusedContainerColor = ground, unfocusedContainerColor = ground, disabledContainerColor = ground,
+    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent)
 
 @Composable
 fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1) =
-    OutlinedTextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, minLines = lines, keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
+    androidx.compose.material3.TextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, minLines = lines, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+        colors = bare(LocalPalette.current.panel), keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
+
+/** One line of a form: an icon for the first of its kind, the words, and whatever belongs at the end. */
+@Composable
+fun Line(glyph: Glyph?, label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1, wraps: Boolean = false, end: @Composable RowScope.() -> Unit = {}) =
+    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.padding(start = 20.dp).size(24.dp)) { if (glyph != null) Icon(glyph.icon, null, tint = LocalPalette.current.soft) }
+        androidx.compose.material3.TextField(value, onChange, Modifier.weight(1f), label = { Text(label) }, singleLine = !wraps, minLines = lines, colors = bare(Color.Transparent),
+            keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
+        end()
+    }
+
+@Composable
+fun Rule() = androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 60.dp), color = LocalPalette.current.line.copy(alpha = 0.6f))
+
+/** Set while one screen gives way to another, so a face can grow from a list or the flower into its page. */
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+val LocalZoom = androidx.compose.runtime.compositionLocalOf<Pair<androidx.compose.animation.SharedTransitionScope, androidx.compose.animation.AnimatedVisibilityScope>?> { null }
+
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.zoom(id: String): Modifier {
+    val (shared, seen) = LocalZoom.current ?: return this
+    return with(shared) { this@zoom.sharedBounds(rememberSharedContentState("face-$id"), seen) }
+}
+
+/** Opens the side menu. */
+val LocalMenu = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
 fun Ask(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
