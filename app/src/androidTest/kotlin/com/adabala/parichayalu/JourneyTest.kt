@@ -1,0 +1,119 @@
+package com.adabala.parichayalu
+
+import android.content.ContentProviderOperation
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.provider.ContactsContract.CommonDataKinds.StructuredName
+import android.provider.ContactsContract.Data
+import android.provider.ContactsContract.PhoneLookup
+import android.provider.ContactsContract.RawContacts
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.adabala.parichayalu.core.*
+import com.adabala.parichayalu.data.Vault
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.time.LocalDate
+
+/** One person's first day with the app, on a freshly installed copy. Every name is invented. */
+@RunWith(AndroidJUnit4::class)
+class JourneyTest {
+    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val ins = InstrumentationRegistry.getInstrumentation()
+    private val app get() = ins.targetContext
+    private val m by lazy { ViewModelProvider(rule.activity)[AppModel::class.java] }
+
+    private fun shot(name: String) {
+        rule.waitForIdle(); Thread.sleep(900)
+        val dir = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        ins.uiAutomation.takeScreenshot()?.let { b -> File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+    private fun until(what: String, ok: () -> Boolean) { try { rule.waitUntil(20_000) { ok() } } catch (e: Throwable) { shot("failed"); throw AssertionError("Waited for: $what. Notice: ${m.notice?.text}", e) } }
+    private fun tap(text: String) { until("\"$text\"") { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }; rule.onAllNodesWithText(text)[0].apply { runCatching { performScrollTo() } }.performClick() }
+    private fun sees(text: String) = until("\"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun ui(block: () -> Unit) { rule.runOnUiThread(block); rule.waitForIdle() }
+
+    private fun addToPhone(name: String, number: String) = app.contentResolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(
+        ContentProviderOperation.newInsert(RawContacts.CONTENT_URI).withValue(RawContacts.ACCOUNT_TYPE, null).withValue(RawContacts.ACCOUNT_NAME, null).build(),
+        ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, name).build(),
+        ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, number).withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()))
+
+    private fun callerId(number: String): String? = app.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+
+    @Test fun firstDay() {
+        // 1. Nothing is read from the phone before the person chooses
+        sees("Your book is empty"); assertFalse(m.allowed(android.Manifest.permission.READ_CONTACTS)); shot("01-first-open")
+
+        // 2. Add one person by hand
+        tap("Add one person"); sees("Who is it?")
+        rule.onNodeWithText("Name").performTextInput("Yadagiri"); rule.onNodeWithText("Number").performTextInput("98480 00077")
+        rule.onNodeWithText("What to remember").performScrollTo().performTextInput("Plumber, fixed the terrace line at the Kompally flat")
+        shot("02-add"); tap("Save"); sees("Remember"); sees("terrace line"); shot("03-person")
+
+        // 3. Copy from the phone
+        ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.READ_CONTACTS); ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.WRITE_CONTACTS)
+        listOf("లక్ష్మి" to "9848000001", "Ravi Teja" to "9848000002", "Suresh" to "09848000012", "Dr. Prasad" to "04023450000", "Meera Nair" to "9848000005", "Not this one" to "9848000099").forEach { (n, p) -> addToPhone(n, p) }
+        ui { m.home(); m.go(Screen.Bring) }; shot("04-bring"); tap("Copy from this phone"); tap("Not this one"); shot("05-pick"); tap("Copy 5 people")
+        until("6 people") { m.people.size == 6 }; assertNull(m.people.firstOrNull { it.label == "Not this one" })
+        val suresh = m.people.first { it.label == "Suresh" }; assertEquals("mobile", suresh.phones.single().label)
+        ui { m.go(Screen.Pick) }; sees("5 are already in your book"); ui { m.home() }
+
+        // 4. Fill in some lives, as edits would
+        val today = LocalDate.now()
+        ui {
+            fun p(n: String) = m.people.first { it.label == n }
+            m.save(p("లక్ష్మి").copy(starred = true, notes = listOf("Mother")))
+            m.save(p("Ravi Teja").copy(starred = true, notes = listOf("Neighbour, second floor")))
+            m.save(p("Dr. Prasad").copy(starred = true, notes = listOf("Family doctor")))
+            m.save(p("Meera Nair").copy(starred = true, notes = listOf("College friend, Chennai")))
+            m.save(Contact(id = "anu", name = Name(given = "Anu"), starred = true, phones = listOf(Entry("9848000006", "mobile")), dates = listOf(Entry(today.minusYears(40).toString(), "birthday")), notes = listOf("Allergic to cashews. Moved to Pune in June.")))
+            m.save(Contact(id = "s2", name = Name(given = "Suresh", family = "K"), starred = true, phones = listOf(Entry("+91 98480 00012", "mobile")), company = "Acme"))
+            m.relate("anu", p("లక్ష్మి").id, "parent")
+        }
+        until("the edits") { m.people.size == 8 && m.person("anu")?.relations?.size == 1 && m.duplicates.isNotEmpty() }
+        ui { m.notice = null }; sees("Anu turns 40 today"); shot("06-home")
+
+        // 5. Find across scripts, and by what you remember
+        ui { m.go(Screen.People()) }; shot("07-people")
+        rule.onNodeWithText("Name, తెలుగు, place, note or number").performTextInput("laxmi"); sees("1 found"); sees("లక్ష్మి")
+        rule.onNode(hasSetTextAction()).performTextReplacement("plumber kompally"); sees("Yadagiri"); shot("08-search")
+        ui { m.home(); m.go(Screen.Person("anu")) }; sees("Parent"); shot("09-person")
+
+        // 6. Join a double, then undo it
+        ui { m.home(); m.go(Screen.Same) }; tap("Suresh K and Suresh".takeIf { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } ?: "Suresh and Suresh K")
+        sees("Is this the same person?"); shot("10-compare"); tap("Join them"); until("one fewer") { m.people.size == 7 }
+        val one = m.people.single { it.label.startsWith("Suresh") }; assertEquals(1, one.phones.size); assertEquals("Acme", one.company)
+        tap("Undo"); until("both back") { m.people.size == 8 }
+
+        // 7. Caller ID: off, on, private, off again
+        assertNull(callerId("9848000006")); ui { m.home(); m.go(Screen.Settings) }; tap("Share names with other apps"); tap("Share")
+        until("caller ID") { callerId("9848000006") == "Anu" }; ui { m.notice = null }; shot("11-settings")
+        ui { m.go(Screen.Person("anu")) }; tap("Nothing"); until("Anu hidden") { callerId("9848000006") == null }; rule.onNodeWithText("Nothing").performScrollTo(); shot("12-visibility")
+        assertEquals("a name the app shared must not be offered for copying", 6, com.adabala.parichayalu.data.PhoneContacts(app).list().size)
+        ui { m.setSharing(false) }; until("withdrawn") { callerId("9848000077".replace("98480000", "98480000")) == null }
+        assertEquals("the phone's own contacts are untouched", "Ravi Teja", callerId("9848000002"))
+
+        // 8. Backup, wrong passphrase, restore, export
+        val file = Uri.fromFile(File(app.cacheDir, "b.prchbk")); ui { m.backUp(file, "correct horse battery") }; until("backup") { m.lastBackup != null }
+        ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; shot("13-restore"); ui { m.restore("wrong passphrase") }; until("refusal") { m.notice?.text?.startsWith("Wrong passphrase") == true }
+        val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }
+        ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size }; assertEquals(all.toSet(), m.people.toSet())
+        val csv = File(app.cacheDir, "g.csv"); ui { m.export(Uri.fromFile(csv), Export.GOOGLE) }; until("export") { csv.exists() && csv.length() > 100 && m.busy == null }
+        ui { m.go(Screen.History) }; sees("Deleted"); shot("14-history")
+
+        // 9. The file on disk is unreadable without the key, and opens again with it
+        val raw = app.getDatabasePath("book.db").readBytes(); val text = String(raw, Charsets.ISO_8859_1)
+        assertFalse(text.startsWith("SQLite format")); assertFalse("Yadagiri" in text); assertFalse("CREATE TABLE" in text)
+        assertEquals(m.people.toSet(), Vault.open(app).all().toSet())
+        ui { m.home() }
+    }
+}

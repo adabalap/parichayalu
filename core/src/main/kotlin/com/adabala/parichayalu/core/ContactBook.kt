@@ -9,6 +9,8 @@ interface ContactStore {
     fun get(id: String): Contact?
     fun apply(save: List<Contact>, delete: List<String>, change: Change?, dropChange: Long? = null)
     fun changes(): List<Change>
+    fun change(id: Long): Change? = changes().firstOrNull { it.id == id }
+    fun lastChangeId(): Long = changes().maxOfOrNull { it.id } ?: 0
 }
 
 class MemoryStore : ContactStore {
@@ -40,7 +42,7 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
         val ids = tidy.map { it.id } + delete
         val before = ids.mapNotNull { store.get(it) }.associateBy { it.id }
         if (tidy.isEmpty() && delete.none { it in before }) return null
-        val change = Change((store.changes().maxOfOrNull { it.id } ?: 0) + 1, now(), action, before, tidy.associateBy { it.id })
+        val change = Change(store.lastChangeId() + 1, now(), action, before, tidy.associateBy { it.id })
         store.apply(tidy, delete, change)
         return change.id
     }
@@ -87,7 +89,7 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
     }
 
     fun undo(changeId: Long): UndoResult {
-        val change = store.changes().first { it.id == changeId }
+        val change = requireNotNull(store.change(changeId))
         val moved = (change.before.keys + change.after.keys).filter { store.get(it) != change.after[it] }
         if (moved.isNotEmpty()) return UndoResult.Blocked(moved)
         store.apply(change.before.values.toList(), change.after.keys.filter { it !in change.before }, null, changeId)

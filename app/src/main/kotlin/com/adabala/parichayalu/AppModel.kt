@@ -1,0 +1,294 @@
+package com.adabala.parichayalu
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.adabala.parichayalu.core.Backup
+import com.adabala.parichayalu.core.BackupException
+import com.adabala.parichayalu.core.Calendar
+import com.adabala.parichayalu.core.Change
+import com.adabala.parichayalu.core.Contact
+import com.adabala.parichayalu.core.ContactBook
+import com.adabala.parichayalu.core.ContactsCsv
+import com.adabala.parichayalu.core.Duplicate
+import com.adabala.parichayalu.core.Entry
+import com.adabala.parichayalu.core.ImportProblem
+import com.adabala.parichayalu.core.ImportResult
+import com.adabala.parichayalu.core.Name
+import com.adabala.parichayalu.core.Phones
+import com.adabala.parichayalu.core.Search
+import com.adabala.parichayalu.core.UndoResult
+import com.adabala.parichayalu.core.Upcoming
+import com.adabala.parichayalu.core.VCard
+import com.adabala.parichayalu.data.PhoneContacts
+import com.adabala.parichayalu.data.PhonePerson
+import com.adabala.parichayalu.data.PhoneSync
+import com.adabala.parichayalu.data.Vault
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.util.concurrent.Executors
+
+sealed interface Screen {
+    data object Home : Screen
+    data class People(val focus: Boolean = false) : Screen
+    data class Person(val id: String) : Screen
+    data class Edit(val contact: Contact, val isNew: Boolean) : Screen
+    data object Bring : Screen
+    data object Pick : Screen
+    data object Same : Screen
+    data class Compare(val pair: Duplicate) : Screen
+    data object History : Screen
+    data object Settings : Screen
+    data class Problems(val list: List<ImportProblem>) : Screen
+}
+
+enum class Export(val file: String, val mime: String) {
+    VCARD("Parichayalu.vcf", "text/x-vcard"), GOOGLE("Parichayalu-Google.csv", "text/csv"), OUTLOOK("Parichayalu-Outlook.csv", "text/csv")
+}
+
+/** A short message at the bottom of the screen, with an optional action. */
+data class Notice(val text: String, val action: String? = null, val run: () -> Unit = {})
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    private val context: Context get() = getApplication()
+    private val io = Executors.newSingleThreadExecutor().asCoroutineDispatcher() // one writer, always
+    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val phone = PhoneContacts(app)
+    private val sync = PhoneSync(app)
+    private var vault: Vault? = null
+    private var book: ContactBook? = null
+    private val phones = Phones()
+
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+    var ready by mutableStateOf(false); private set
+    var locked by mutableStateOf(false); private set
+    var people by mutableStateOf<List<Contact>>(emptyList()); private set
+    var search by mutableStateOf(Search(emptyList())); private set
+    var duplicates by mutableStateOf<List<Duplicate>>(emptyList()); private set
+    var upcoming by mutableStateOf<List<Upcoming>>(emptyList()); private set
+    var lapsed by mutableStateOf<List<Contact>>(emptyList()); private set
+    var history by mutableStateOf<List<Change>?>(null); private set
+    var phonePeople by mutableStateOf<List<PhonePerson>?>(null); private set
+    /** What the app is busy with, or null. */
+    var busy by mutableStateOf<String?>(null); private set
+    var notice by mutableStateOf<Notice?>(null)
+    /** A backup waiting for its passphrase. */
+    var sealed by mutableStateOf<ByteArray?>(null)
+    var teluguLetters by mutableStateOf(prefs.getBoolean("telugu", true)); private set
+    var sharing by mutableStateOf(prefs.getBoolean("sharing", false)); private set
+    var sharedCount by mutableStateOf<Int?>(null); private set
+    var lastBackup by mutableStateOf(prefs.getString("backup", null)); private set
+    private val notSame = prefs.getStringSet("notSame", emptySet())!!.toMutableSet()
+
+    init { open() }
+
+    fun open() = viewModelScope.launch {
+        locked = false
+        try {
+            withContext(io) { vault = Vault.open(context).also { book = ContactBook(it) } }
+            refresh()
+        } catch (e: Exception) {
+            android.util.Log.e("Parichayalu", "open", e)
+            locked = true
+        }
+        ready = true
+    }
+
+    fun startNewBook() = viewModelScope.launch { withContext(io) { Vault.setAside(context) }; open() }
+
+    // ---------- moving around ----------
+    fun go(s: Screen) { stack += s }
+    fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    fun person(id: String?) = people.firstOrNull { it.id == id }
+
+    // ---------- running work ----------
+    private fun work(label: String?, block: suspend () -> Unit) = viewModelScope.launch {
+        busy = label
+        try { block() } catch (e: BackupException) {
+            notice = Notice(e.message!!)
+        } catch (e: Exception) {
+            android.util.Log.e("Parichayalu", "work", e)
+            notice = Notice("That didn't work. Nothing was changed.")
+        } finally { busy = null }
+    }
+
+    private suspend fun refresh() {
+        val today = LocalDate.now()
+        val b = book ?: return
+        val all = withContext(io) { b.all() }
+        val byName = withContext(Dispatchers.Default) { all.sortedBy { it.label.lowercase() } }
+        people = byName
+        search = withContext(Dispatchers.Default) { Search(byName) }
+        upcoming = Calendar.upcoming(byName, today)
+        lapsed = Calendar.lapsed(byName, today)
+        duplicates = withContext(Dispatchers.Default) { b.findDuplicates().filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
+        if (sharing) share()
+    }
+
+    private suspend fun share() {
+        if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) { setSharing(false); return }
+        sharedCount = withContext(io) { sync.publish(book!!.all()) }
+    }
+
+    fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun undoable(text: String, change: Long?) {
+        notice = if (change == null) Notice(text) else Notice(text, "Undo") { undo(change) }
+    }
+
+    // ---------- the book ----------
+    fun save(c: Contact, done: String? = null, then: () -> Unit = {}) = work(null) {
+        val id = withContext(io) { book!!.save(c) }
+        refresh(); then()
+        if (done != null) undoable(done, id)
+    }
+
+    fun delete(ids: List<String>, text: String) = work(null) {
+        val id = withContext(io) { book!!.delete(ids) }
+        refresh(); undoable(text, id)
+    }
+
+    fun relate(id: String, other: String, type: String) = work(null) { withContext(io) { book!!.relate(id, other, type) }; refresh() }
+
+    fun unrelate(c: Contact, index: Int) = save(c.copy(relations = c.relations.filterIndexed { i, _ -> i != index }), "Link removed")
+
+    fun conflicts(d: Duplicate) = book!!.previewMerge(d.ids.first(), d.ids.drop(1))
+
+    fun merge(d: Duplicate) = work(null) {
+        // the fuller record leads, so its name and details stay on top
+        val main = d.ids.maxBy { id -> person(id)?.let { it.label.length + it.phones.size * 5 + it.emails.size * 5 + (if (it.photo != null) 20 else 0) } ?: 0 }
+        val id = withContext(io) { book!!.merge(main, d.ids - main) }
+        refresh(); undoable("Now one ${person(main)?.label}", id)
+    }
+
+    fun notSame(d: Duplicate) {
+        notSame += d.ids.sorted().joinToString("|")
+        prefs.edit().putStringSet("notSame", notSame.toSet()).apply()
+        duplicates = duplicates - d
+    }
+
+    fun undo(change: Long) = work(null) {
+        val r = withContext(io) { book!!.undo(change) }
+        refresh(); if (history != null) loadHistory()
+        notice = Notice(if (r is UndoResult.Done) "Undone" else "Someone in this change was edited later. Undo the later change first.")
+    }
+
+    fun loadHistory() = viewModelScope.launch { history = withContext(io) { book!!.history() } }
+    fun clearHistory() = work("Clearing history") { withContext(io) { vault!!.clearHistory() }; loadHistory(); notice = Notice("History cleared") }
+
+    // ---------- bringing people in ----------
+    fun loadPhone() = work("Reading names") { phonePeople = withContext(Dispatchers.IO) { phone.list() } }
+
+    fun copyFromPhone(chosen: List<PhonePerson>) = work("Copying ${chosen.size} people") {
+        val (contacts, failed) = withContext(Dispatchers.IO) {
+            phone.copy(chosen) { n -> if (n % 10 == 0) viewModelScope.launch { if (busy != null) busy = "Copied $n of ${chosen.size}" } }
+        }
+        busy = "Saving"
+        val id = withContext(io) { book!!.import(contacts) }
+        refresh(); home()
+        undoable(if (failed.isEmpty()) "Copied ${contacts.size} people" else "Copied ${contacts.size}. Could not read ${failed.size}: ${failed.take(3).joinToString()}", id)
+    }
+
+    fun openFile(uri: Uri) = work("Opening the file") {
+        val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
+        if (bytes.size > 8 && String(bytes, 0, 8, Charsets.ISO_8859_1) == "PRCHBK01") { sealed = bytes; return@work }
+        val result = withContext(Dispatchers.Default) {
+            val head = com.adabala.parichayalu.core.decodeText(bytes).take(2000)
+            val r = if (head.contains("BEGIN:VCARD", true)) VCard.read(bytes) else ContactsCsv.read(bytes)
+            ImportResult(r.contacts.map { it.copy(photo = it.photo?.let(PhoneContacts::shrink)) }, r.problems)
+        }
+        addAll(result)
+    }
+
+    private suspend fun addAll(r: ImportResult) {
+        if (r.contacts.isEmpty()) { notice = Notice(r.problems.firstOrNull()?.reason ?: "There is nobody in this file"); return }
+        val before = people.size
+        val id = withContext(io) { book!!.import(r.contacts) }
+        refresh()
+        val added = people.size - before
+        home()
+        if (r.problems.isNotEmpty()) go(Screen.Problems(r.problems))
+        undoable(if (added == 0) "Everyone in this file is already in your book" else "Added $added people", id)
+    }
+
+    fun restore(passphrase: String) = work("Unlocking the backup") {
+        val file = sealed ?: return@work
+        val contacts = withContext(Dispatchers.Default) { Backup.open(file, passphrase.toCharArray()) }
+        sealed = null
+        addAll(ImportResult(contacts, emptyList()))
+    }
+
+    // ---------- taking people out ----------
+    fun backUp(to: Uri, passphrase: String) = work("Making the backup") {
+        val file = withContext(Dispatchers.Default) { Backup.create(people, passphrase.toCharArray()) }
+        writeChecked(to, file)
+        lastBackup = LocalDate.now().toString()
+        prefs.edit().putString("backup", lastBackup).apply()
+        notice = Notice("Backup saved and checked: ${people.size} people")
+    }
+
+    fun export(to: Uri, kind: Export) = work("Saving the file") {
+        val text = withContext(Dispatchers.Default) {
+            when (kind) { Export.VCARD -> VCard.write(people); Export.GOOGLE -> ContactsCsv.writeGoogle(people); Export.OUTLOOK -> "\uFEFF" + ContactsCsv.writeOutlook(people) }
+        }
+        writeChecked(to, text.toByteArray())
+        notice = Notice("Saved ${people.size} people")
+    }
+
+    private suspend fun writeChecked(to: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(to, "wt")!!.use { it.write(bytes) }
+        val back = context.contentResolver.openInputStream(to)!!.use { it.readBytes() }
+        if (!back.contentEquals(bytes)) throw BackupException("The file did not save correctly. Try another place.")
+    }
+
+    // ---------- settings ----------
+    fun setTelugu(on: Boolean) { teluguLetters = on; prefs.edit().putBoolean("telugu", on).apply() }
+
+    fun setSharing(on: Boolean) {
+        if (on == sharing) return
+        sharing = on; prefs.edit().putBoolean("sharing", on).apply()
+        work(if (on) "Sharing names" else null) { if (on) share() else { sharedCount = null; if (allowed(Manifest.permission.WRITE_CONTACTS)) withContext(io) { sync.withdraw() } } }
+    }
+
+    fun whatsApp(c: Contact): String? = c.phones.firstNotNullOfOrNull { phones.whatsAppLink(it.value) }
+
+    // ---------- requests from other apps ----------
+    fun handle(intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_INSERT, Intent.ACTION_INSERT_OR_EDIT -> {
+                fun extra(k: String) = intent.getCharSequenceExtra(k)?.toString().orEmpty()
+                go(Screen.Edit(Contact(name = Name(given = extra(ContactsContract.Intents.Insert.NAME)),
+                    phones = listOf(extra(ContactsContract.Intents.Insert.PHONE)).filter { it.isNotEmpty() }.map { Entry(it, "mobile") },
+                    emails = listOf(extra(ContactsContract.Intents.Insert.EMAIL)).filter { it.isNotEmpty() }.map { Entry(it) },
+                    company = extra(ContactsContract.Intents.Insert.COMPANY)), isNew = true))
+            }
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
+            Intent.ACTION_VIEW -> intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }
+        }
+    }
+
+    private fun whenOpen(uri: Uri) = viewModelScope.launch { while (!ready) kotlinx.coroutines.delay(50); openFile(uri) }
+
+    private fun show(uri: Uri) = work(null) {
+        while (!ready) kotlinx.coroutines.delay(50)
+        if (!allowed(Manifest.permission.READ_CONTACTS)) { notice = Notice("To open people from other apps, turn on sharing in Settings"); return@work }
+        val (id, numbers) = withContext(Dispatchers.IO) { phone.resolve(uri) }
+        val c = person(id) ?: people.firstOrNull { p -> p.phones.any { a -> numbers.any { b -> phones.same(a.value, b) } } }
+        if (c != null) go(Screen.Person(c.id)) else notice = Notice("This person is not in your book", "Add people") { go(Screen.Bring) }
+    }
+}

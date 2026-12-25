@@ -1,38 +1,34 @@
 # Parichayalu (పరిచయాలు)
 
-A private, portable contacts app for Android. Licensed under GPL-3.0.
+A private contacts app for Android. Your people live in an encrypted book on your phone, and leave it only when you say so.
 
-Parichayalu is a modified version of [Fossify Contacts](https://github.com/FossifyOrg/Contacts) and includes
-[Fossify Commons](https://github.com/FossifyOrg/Commons) 7.1.4, both GPL-3.0. Changed since December 2026.
-It is not made or endorsed by Fossify.
+- **Starts empty.** It reads the phone's contacts only when you choose to copy from them.
+- **No internet permission.** It cannot send anything anywhere, and every build checks this.
+- **Remembers people, not only numbers.** Notes, family links, dates, and search in Telugu or English spelling.
+- **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Backups are encrypted with your passphrase.
+- **You decide what others see.** Share nothing, a name and number, or all details, for each person.
 
-## Status
+## Layout
 
-| Part | State |
+| Folder | What it is |
 | --- | --- |
-| `core/`: import/export, backup, matching, merge, undo, publishing rules | Written and unit tested |
-| `app/`, `commons/`: rebranded fork | Compiles; not yet tested on phones |
-| Screens and storage using `core/` | Not started: the app still uses Fossify's importer and unencrypted database |
-| Medha add-on | Not started |
-
-**Do not move real contacts into this build yet.**
+| `core/` | Plain Kotlin with no Android: file formats, backup, search, matching, merge, undo, sharing rules |
+| `app/` | The Android app: encrypted storage, phone contacts, screens (Jetpack Compose) |
+| `ci/` | The test that uses the app on an emulator |
 
 ## Build
 
-`./gradlew :core:test` runs the tests. `./gradlew :app:assembleFossDebug` builds the app.
-Pushing to GitHub does both. The APK attached to a run is signed with a throwaway key, so it will not install over another build.
+`./gradlew :core:test` runs the engine's tests. `./gradlew :app:assembleDebug` builds the app.
+Pushing to `main` does both, runs the app on an emulator, and puts an unsigned build and its screenshots on the `test-builds` branch.
 
-## Still to do in the app
+## Good to know
 
-1. Room database for the `core` model, encrypted with SQLCipher and an Android Keystore key, implementing `ContactStore`
-2. Import, export, backup and restore screens using `VCard`, `ContactsCsv` and `Backup`
-3. An account in Android's contacts, kept up to date from `Publisher.plan`
-4. Merge preview, history and relationship screens
-5. Remove Fossify's donation, "Thank You" and "More apps" links; set `my_email` in `commons/src/main/res/values/donottranslate.xml`
+- Backups hold people, not the undo history. The format is described in `core/.../Backup.kt`.
+- The history keeps deleted people until you clear it.
+- Phone matching assumes India for numbers without a country code.
+- vCards nested inside vCards (`AGENT`, rare) are not supported.
 
-## Known limits of `core/`
+## Licence
 
-- vCards nested inside vCards (`AGENT`, rare) are not supported
-- Google CSV and Outlook CSV cannot carry everything; the complete vCard inside a backup does
-- Backups hold contacts, not the undo history
-- Phone matching assumes India unless told otherwise
+GPL-3.0, see `LICENSE`. The Anek Telugu font is by Ek Type under the SIL Open Font License, see `licenses/`.
+Versions before 0.2.0 were based on Fossify Contacts. None of that code remains.

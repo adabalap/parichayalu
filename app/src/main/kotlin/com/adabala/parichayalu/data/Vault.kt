@@ -1,0 +1,144 @@
+package com.adabala.parichayalu.data
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import com.adabala.parichayalu.core.Change
+import com.adabala.parichayalu.core.Contact
+import com.adabala.parichayalu.core.ContactStore
+import com.adabala.parichayalu.core.VCard
+import net.zetetic.database.sqlcipher.SQLiteDatabase
+import java.io.File
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** The book exists but this phone cannot unlock it. Nothing is deleted. */
+class VaultLocked(cause: Throwable?) : Exception("The book could not be opened", cause)
+
+/**
+ * The encrypted book. The database is SQLCipher (AES-256) with a random key, and that key is itself
+ * encrypted by a key held in Android's Keystore, which other apps and a copied file cannot use.
+ */
+class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
+    private val contacts = LinkedHashMap<String, Contact>()
+
+    init {
+        db.execSQL("CREATE TABLE IF NOT EXISTS contact (id TEXT PRIMARY KEY NOT NULL, card TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS change (id INTEGER PRIMARY KEY NOT NULL, at INTEGER NOT NULL, action TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS change_item (change_id INTEGER NOT NULL, contact_id TEXT NOT NULL, before TEXT, after TEXT, PRIMARY KEY (change_id, contact_id))")
+        db.version = 1
+        db.rawQuery("SELECT card FROM contact", null).use { while (it.moveToNext()) read(it.getString(0))?.let { c -> contacts[c.id] = c } }
+    }
+
+    private fun write(c: Contact) = VCard.write(listOf(c), complete = true)
+    private fun read(card: String?): Contact? = card?.let { VCard.read(it).contacts.single() }
+
+    @Synchronized override fun all() = contacts.values.toList()
+    @Synchronized override fun get(id: String) = contacts[id]
+
+    @Synchronized override fun apply(save: List<Contact>, delete: List<String>, change: Change?, dropChange: Long?) {
+        db.beginTransaction()
+        try {
+            delete.forEach { db.execSQL("DELETE FROM contact WHERE id = ?", arrayOf<Any>(it)) }
+            save.forEach { db.execSQL("INSERT OR REPLACE INTO contact (id, card) VALUES (?, ?)", arrayOf<Any>(it.id, write(it))) }
+            change?.let { c ->
+                db.execSQL("INSERT INTO change (id, at, action) VALUES (?, ?, ?)", arrayOf<Any>(c.id, c.at, c.action))
+                (c.before.keys + c.after.keys).forEach { id ->
+                    db.execSQL("INSERT INTO change_item (change_id, contact_id, before, after) VALUES (?, ?, ?, ?)",
+                        arrayOf<Any?>(c.id, id, c.before[id]?.let(::write), c.after[id]?.let(::write)))
+                }
+            }
+            dropChange?.let {
+                db.execSQL("DELETE FROM change WHERE id = ?", arrayOf<Any>(it))
+                db.execSQL("DELETE FROM change_item WHERE change_id = ?", arrayOf<Any>(it))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        delete.forEach(contacts::remove)
+        save.forEach { contacts[it.id] = it }
+    }
+
+    override fun changes(): List<Change> {
+        val ids = ArrayList<Long>()
+        db.rawQuery("SELECT id FROM change ORDER BY id DESC LIMIT 100", null).use { while (it.moveToNext()) ids += it.getLong(0) }
+        return ids.mapNotNull(::change)
+    }
+
+    override fun change(id: Long): Change? {
+        val before = LinkedHashMap<String, Contact>()
+        val after = LinkedHashMap<String, Contact>()
+        db.rawQuery("SELECT contact_id, before, after FROM change_item WHERE change_id = ?", arrayOf(id.toString())).use {
+            while (it.moveToNext()) {
+                if (!it.isNull(1)) read(it.getString(1))?.let { c -> before[c.id] = c }
+                if (!it.isNull(2)) read(it.getString(2))?.let { c -> after[c.id] = c }
+            }
+        }
+        return db.rawQuery("SELECT at, action FROM change WHERE id = ?", arrayOf(id.toString())).use {
+            if (it.moveToFirst()) Change(id, it.getLong(0), it.getString(1), before, after) else null
+        }
+    }
+
+    override fun lastChangeId(): Long = db.rawQuery("SELECT COALESCE(MAX(id), 0) FROM change", null).use { it.moveToFirst(); it.getLong(0) }
+
+    /** Deleted people and old versions live on in the history until it is cleared. */
+    fun clearHistory() {
+        db.execSQL("DELETE FROM change_item"); db.execSQL("DELETE FROM change"); db.execSQL("VACUUM")
+    }
+
+    companion object {
+        private const val ALIAS = "parichayalu-book"
+        private const val DB = "book.db"
+
+        fun open(context: Context): Vault {
+            val dbFile = context.getDatabasePath(DB).apply { parentFile?.mkdirs() }
+            val keyFile = AtomicFile(File(context.noBackupFilesDir, "book.key"))
+            try {
+                val key = if (keyFile.baseFile.exists()) unwrap(keyFile.readFully())
+                else {
+                    check(!dbFile.exists()) { "The key is missing" }
+                    ByteArray(32).also(SecureRandom()::nextBytes).also { fresh ->
+                        val out = keyFile.startWrite(); out.write(wrap(fresh)); keyFile.finishWrite(out)
+                    }
+                }
+                val pass = "x'" + key.joinToString("") { "%02x".format(it) } + "'"
+                // The default handler deletes a database it cannot read. Ours never deletes anything.
+                val db = SQLiteDatabase.openOrCreateDatabase(dbFile.path, pass.toByteArray(), null, { _, _ -> }, null)
+                return Vault(db)
+            } catch (e: Exception) {
+                throw VaultLocked(e)
+            }
+        }
+
+        /** Starts a new book and keeps the locked one beside it, in case it can be recovered. */
+        fun setAside(context: Context) {
+            val stamp = System.currentTimeMillis()
+            context.getDatabasePath(DB).let { if (it.exists()) it.renameTo(File(it.path + ".locked-$stamp")) }
+            File(context.noBackupFilesDir, "book.key").let { if (it.exists()) it.renameTo(File(it.path + ".locked-$stamp")) }
+        }
+
+        private fun keystoreKey(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+                init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+            }.generateKey()
+        }
+
+        private fun wrap(key: ByteArray): ByteArray {
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, keystoreKey()) }
+            return c.iv + c.doFinal(key)
+        }
+
+        private fun unwrap(data: ByteArray): ByteArray =
+            Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, keystoreKey(), GCMParameterSpec(128, data, 0, 12)) }
+                .doFinal(data, 12, data.size - 12)
+    }
+}

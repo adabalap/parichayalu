@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Contacts leave this phone only in the user's own encrypted backup. -->
+<!-- The book leaves this phone only in the backup you make yourself. -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />

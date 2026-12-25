@@ -1,0 +1,26 @@
+package com.adabala.parichayalu
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.adabala.parichayalu.ui.AppUi
+import com.adabala.parichayalu.ui.ParichayaluTheme
+
+class MainActivity : ComponentActivity() {
+    private val model: AppModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        if (savedInstanceState == null) model.handle(intent)
+        setContent { ParichayaluTheme { AppUi(model) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        model.handle(intent)
+    }
+}

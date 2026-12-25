@@ -17,21 +17,26 @@ jobs:
         with: { distribution: temurin, java-version: 21 }
       - run: chmod +x gradlew
       - run: ./gradlew :core:test
-      - run: ./gradlew :app:assembleFossDebug
+      - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: The app must not be able to reach the internet
+        run: |
+          APK=$(find app/build/outputs/apk/release -name '*.apk')
+          "$(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)aapt2" dump permissions "$APK" | tee /tmp/permissions
+          ! grep -q 'android.permission.INTERNET' /tmp/permissions
       - uses: actions/upload-artifact@v4
-        with:
-          name: parichayalu-debug-apk
-          path: app/build/outputs/apk/foss/debug/*.apk
+        with: { name: release, path: app/build/outputs/apk/release/*.apk }
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: app/build/outputs/apk/**/*debug*.apk }
 
-  # Opens the app on an emulator, so a build that crashes on launch is caught here and not on a phone.
+  # Uses the app on an emulator the way a person would, so faults are caught here and not on a phone.
   smoke:
     needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: parichayalu-debug-apk, path: apk }
-      - run: bash ci/smoke.sh apk/*.apk
+        with: { name: apks, path: apks }
+      - run: bash ci/smoke.sh
         timeout-minutes: 25
       - uses: actions/upload-artifact@v4
         if: always()
@@ -51,8 +56,8 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           cd files
-          mv parichayalu-debug-apk/*.apk parichayalu-ci.apk && rmdir parichayalu-debug-apk
-          echo "Built from ${GITHUB_SHA}. Signed with a throwaway key: for testing only." > README.md
+          mv "$(find release -name '*.apk' | head -1)" parichayalu-unsigned.apk && rm -rf release apks
+          echo "Built from ${GITHUB_SHA}. Unsigned, so it will not install as it is." > README.md
           git init -q -b test-builds && git add -A
           git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Build ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}" test-builds
