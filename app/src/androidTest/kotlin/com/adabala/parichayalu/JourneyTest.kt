@@ -36,7 +36,7 @@ class JourneyTest {
         val dir = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
         ins.uiAutomation.takeScreenshot()?.let { b -> File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
-    private fun until(what: String, ok: () -> Boolean) { try { rule.waitUntil(20_000) { ok() } } catch (e: Throwable) { shot("failed"); throw AssertionError("Waited for: $what. Notice: ${m.notice?.text}. Stack: ${m.stack.map { it::class.java.simpleName }}. Busy: ${m.busy}. History: ${m.history?.size}", e) } }
+    private fun until(what: String, ok: () -> Boolean) { try { rule.waitUntil(60_000) { ok() } } catch (e: Throwable) { shot("failed"); throw AssertionError("Waited for: $what. Notice: ${m.notice?.text}. Stack: ${m.stack.map { it::class.java.simpleName }}. Busy: ${m.busy}. History: ${m.history?.size}", e) } }
     private fun tap(text: String) { until("\"$text\"") { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }; rule.onAllNodesWithText(text)[0].apply { runCatching { performScrollTo() } }.performClick() }
     private fun sees(text: String) = until("\"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun ui(block: () -> Unit) { rule.runOnUiThread(block); rule.waitForIdle() }

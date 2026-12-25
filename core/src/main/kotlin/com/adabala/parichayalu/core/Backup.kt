@@ -33,10 +33,11 @@ object Backup {
         val nonce = ByteArray(12).also(random::nextBytes)
         val header = ByteBuffer.allocate(HEADER).put(MAGIC).putInt(ITERATIONS).put(salt).put(nonce).put(0).array()
         val body = ("COUNT:${contacts.size}\r\n" + VCard.write(tidy, complete = true)).toByteArray()
-        val cipher = cipher(Cipher.ENCRYPT_MODE, passphrase, salt, nonce, ITERATIONS, header)
+        val key = key(passphrase, salt, ITERATIONS)
+        val cipher = cipher(Cipher.ENCRYPT_MODE, key, nonce, header)
         val file = ByteArrayOutputStream().apply { write(header); write(cipher.doFinal(body)) }.toByteArray()
         // A backup nobody has opened is a guess, so open it before saying it worked.
-        if (open(file, passphrase) != tidy) throw BackupException("The backup did not match your contacts, so it was not saved")
+        if (read(file, key, nonce, header) != tidy) throw BackupException("The backup did not match your contacts, so it was not saved")
         return file
     }
 
@@ -48,8 +49,12 @@ object Backup {
         if (iterations !in 100_000..10_000_000) throw BackupException("This backup is damaged")
         val salt = ByteArray(16).also { buffer.get(it) }
         val nonce = ByteArray(12).also { buffer.get(it) }
+        return read(file, key(passphrase, salt, iterations), nonce, header)
+    }
+
+    private fun read(file: ByteArray, key: SecretKeySpec, nonce: ByteArray, header: ByteArray): List<Contact> {
         val body = try {
-            String(cipher(Cipher.DECRYPT_MODE, passphrase, salt, nonce, iterations, header).doFinal(file, HEADER, file.size - HEADER))
+            String(cipher(Cipher.DECRYPT_MODE, key, nonce, header).doFinal(file, HEADER, file.size - HEADER))
         } catch (_: AEADBadTagException) {
             throw BackupException("Wrong passphrase, or the backup is damaged")
         }
@@ -59,12 +64,14 @@ object Backup {
         return result.contacts
     }
 
-    private fun cipher(mode: Int, pass: CharArray, salt: ByteArray, nonce: ByteArray, iterations: Int, aad: ByteArray): Cipher {
+    /** Deliberately slow, so guessing passphrases is expensive. */
+    private fun key(pass: CharArray, salt: ByteArray, iterations: Int): SecretKeySpec {
         val spec = PBEKeySpec(pass, salt, iterations, 256)
         val key = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
         spec.clearPassword()
-        return Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce)); updateAAD(aad)
-        }
+        return SecretKeySpec(key, "AES")
     }
+
+    private fun cipher(mode: Int, key: SecretKeySpec, nonce: ByteArray, aad: ByteArray): Cipher =
+        Cipher.getInstance("AES/GCM/NoPadding").apply { init(mode, key, GCMParameterSpec(128, nonce)); updateAAD(aad) }
 }
