@@ -269,7 +269,7 @@ class JourneyTest {
         for (far in listOf("http://10.0.2.2/", "http://example.com/", "https://example.com/", "https://www.google.com/")) assertThrows(far, java.io.IOException::class.java) { (java.net.URL(far).openConnection() as java.net.HttpURLConnection).run { connectTimeout = 5000; readTimeout = 5000; responseCode } }
 
         // and the whole book back to where it was
-        ui { m.home(); m.notice = null; m.go(Screen.History) }; sees("Before tidying"); shot("99b-history"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Before tidying")); val mark = m.history!!.first { it.action == "Point: Before tidying" }.id
+        ui { m.home(); m.notice = null; m.go(Screen.History) }; until("the history") { m.history?.any { it.action == "Point: Before tidying" } == true }; rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Before tidying")); sees("Before tidying"); shot("99b-history"); val mark = m.history!!.first { it.action == "Point: Before tidying" }.id
         ui { m.goBack(mark) }; until("as it was") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() && calm.all { m.person(it.id) == it } }; ui { m.dropGroup("Colleagues"); m.dropGroup("Nagaram HC"); m.notice = null; m.home() }
         // someone WhatsApp knows: the row it leaves is what starts the call
         val known = app.contentResolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(

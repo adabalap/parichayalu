@@ -70,7 +70,7 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
 
     override fun changes(): List<Change> {
         val ids = ArrayList<Long>()
-        db.rawQuery("SELECT id FROM change ORDER BY id DESC LIMIT 100", null).use { while (it.moveToNext()) ids += it.getLong(0) }
+        db.rawQuery("SELECT id FROM change WHERE id IN (SELECT id FROM change ORDER BY id DESC LIMIT 100) OR action LIKE 'Point: %' ORDER BY id DESC" /* points stay listed however old they are */, null).use { while (it.moveToNext()) ids += it.getLong(0) }
         return ids.mapNotNull(::change)
     }
 

@@ -40,6 +40,6 @@ object Insights {
             val gaps = days.zipWithNext { a, b -> ChronoUnit.DAYS.between(b, a).toInt() }.sorted(); val usually = gaps[gaps.size / 2]; val since = ChronoUnit.DAYS.between(days.first(), today).toInt()
             if (usually > 45 || since < usually * 2 || since < usually + 4) null else Insight.Quiet(p, usually, since)
         }.sortedByDescending { it.days.toDouble() / it.usually }
-        return (due + missed.take(3) + quiet.take(2) + unsaved.take(1)).take(limit)
+        return (due.filter { it.late >= 0 } + missed.take(3) + due.filter { it.late < 0 } + quiet.take(2) + unsaved.take(1)).take(limit) // today before tomorrow
     }
 }
