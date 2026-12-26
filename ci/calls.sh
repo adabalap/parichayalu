@@ -29,6 +29,11 @@ tap "Add call"; adb shell am start -W -a android.intent.action.DIAL -d tel:98480
 tap "Swap"; sleep 2; sees "Yadagiri, on hold" "swapped"; look; grep -o 'content-desc="Join calls"[^>]*enabled="[a-z]*"' /tmp/c.xml | grep -o 'enabled.*' >> $OUT
 tap "End call"; sleep 3; sees "Yadagiri" "ending one leaves the other"; tap "End call"; sleep 3; idle && echo "ok    both calls ended" | tee -a $OUT || echo "FAIL  both calls ended" | tee -a $OUT
 
+# both joined into one group call, with a face for each. Some emulators can't join, so this part may only report.
+adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000006; note "Anu" "a first caller for the group"; sleep 2; press 75; tap "Add call"; adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 2; tap "Call"; sleep 5; adb emu gsm accept 9848000077; sleep 3; tap "Join calls"; sleep 5; look; shot 76-group 0
+grep -qE 'Anu and Yadagiri|Yadagiri and Anu' /tmp/c.xml && echo "ok    a group call names everyone on it" | tee -a $OUT || echo "??    no group call on this emulator" | tee -a $OUT
+quiet 9848000006 9848000077; adb shell input keyevent 6; sleep 2
+
 # the call screen and the banner never show together: ids 1 and 3 are the loud and the quiet notification
 has() { adb shell cmd notification list | grep -q "|$PKG|$1|"; }
 adb shell input keyevent HOME; sleep 2; adb emu gsm call 9848000006; note "Anu" "a call while another app is open"; has 1 && echo "ok    a banner shows over another app" | tee -a $OUT || echo "FAIL  a banner shows over another app" | tee -a $OUT

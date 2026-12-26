@@ -48,7 +48,10 @@ import com.adabala.parichayalu.core.Brain
 import com.adabala.parichayalu.core.Caller
 import com.adabala.parichayalu.core.Cue
 import com.adabala.parichayalu.data.Callers
+import com.adabala.parichayalu.data.SharedNames
+import com.adabala.parichayalu.core.Elsewhere
 import com.adabala.parichayalu.core.Rule
+import com.adabala.parichayalu.core.Shared
 import com.adabala.parichayalu.data.Medha
 import com.adabala.parichayalu.data.MedhaException
 import com.adabala.parichayalu.data.MedhaState
@@ -114,6 +117,7 @@ sealed interface Screen {
     data class Rule(val rule: com.adabala.parichayalu.core.Rule) : Screen
     data object Medha : Screen
     data object Readers : Screen
+    data object Sync : Screen
     data class Review(val plan: com.adabala.parichayalu.core.SheetPlan) : Screen
     data object Fonts : Screen
     data object Calls : Screen
@@ -303,6 +307,23 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadIdeas() { val s = prefs.getString("ideas", null) ?: return; ideas = withContext(Dispatchers.IO) { runCatching { String(Vault.unseal(android.util.Base64.decode(s, android.util.Base64.NO_WRAP))) }.getOrDefault("") }.lines().mapNotNull { l -> l.split('\t', limit = 3).takeIf { it.size == 3 }?.let { Brain.Idea(it[0], it[2], it[1]) } } }
     fun dropIdea(i: Brain.Idea) = keepIdeas(ideas - i)
 
+    var briefOn by mutableStateOf(prefs.getBoolean("brief", true)); private set
+    fun showBrief(on: Boolean) { briefOn = on; prefs.edit().putBoolean("brief", on).apply() }
+    /** Lets Medha place a line the plain rules couldn't, such as "ring the plumber after lunch". Falls back to [q]. */
+    fun reconsider(text: String, q: Cue, done: (Cue) -> Unit) {
+        if (!medhaReady || q.people.size == 1 && !Cue.vague(text, q)) { done(q); return }
+        val list = people; val self = person(me)
+        thinking = true
+        viewModelScope.launch {
+            val better = withContext(Dispatchers.IO) { runCatching { Brain(medhaFull, medha).understand(text, list, java.time.LocalDateTime.now(), self) }.getOrNull() }
+            thinking = false; done(better ?: q)
+        }
+    }
+    fun recall(c: Contact, done: (String) -> Unit) {
+        val last = callsWith(c).firstOrNull()?.let { "last call: ${when (it.kind) { CallKind.OUTGOING -> "you called them"; CallKind.MISSED -> "you missed theirs"; CallKind.DECLINED -> "you declined theirs"; else -> "they called you" }}, ${com.adabala.parichayalu.ui.whenCalled(it.at)}" }.orEmpty()
+        ponder({ it.recall(c, last, LocalDate.now()) }) { done(it.ifEmpty { "There isn't enough written down yet." }) }
+    }
+
     /** What to do with a line said to Home: a question is asked, an order to change many people becomes a rule, and anything else is returned to be kept. */
     fun hear(text: String): Cue? {
         if (Cue.asks(text)) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse.query = text.trimEnd('?', ' '); if (medhaReady && wish(browse.query)?.people.isNullOrEmpty()) askMedha(browse); return null }
@@ -349,6 +370,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Home mentions tidying only when there is more to do than last time. */
     fun sawTidy() { tidySeen = untidy.size; prefs.edit().putInt("tidySeen", tidySeen).apply() }
 
+    /** Where Home is scrolled to, kept while someone is open. */
+    val homeList = androidx.compose.foundation.lazy.LazyListState()
     var talks by mutableStateOf(Talks(emptyList(), emptyList(), phones)); private set
     private var wishes: Wishes? = null
     private suspend fun listen() {
@@ -453,7 +476,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val today = LocalDate.now()
             val soon = withContext(Dispatchers.Default) { Calendar.upcoming(list, today) to Calendar.lapsed(list, today) }
             val pairs = withContext(Dispatchers.Default) { Merger(phones).findDuplicates(list).filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
-            upcoming = soon.first; lapsed = soon.second; duplicates = pairs
+            val crowded = withContext(Dispatchers.Default) { Shared.find(list, phones, settledShared) }
+            // a number shared by different people is one question, not a pair for each two of them
+            upcoming = soon.first; lapsed = soon.second; duplicates = pairs.filterNot { it.match == com.adabala.parichayalu.core.Match.POSSIBLE && it.reason.startsWith("Same ") && it.reason != "Same name" }; shared = crowded
             untidy = withContext(Dispatchers.Default) { Tidy.find(list, phones) }.filter { it.key.substringBeforeLast(' ', it.key) !in fine }
             if (settled) kotlinx.coroutines.delay(600)
             settled = true
@@ -650,6 +675,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         duplicates = duplicates - d
     }
 
+    // ---------- numbers that several people have ----------
+    var shared by mutableStateOf<List<Shared>>(emptyList()); private set
+    private var settledShared: Set<String>
+        get() = prefs.getStringSet("sharedFine", null).orEmpty()
+        set(v) { prefs.edit().putStringSet("sharedFine", v).apply() }
+    /** What to look at in the book: doubles, and numbers that several people have. */
+    val doubles get() = duplicates.size + shared.size
+    fun toDesk(s: Shared, name: String) { shared = shared - s; saveAll(s.toDesk(name), "$name added, and ${s.people.size} people tidied") }
+    fun toOwner(s: Shared, p: Contact) { shared = shared - s; saveAll(s.toOwner(p.id), "Now only on ${p.label}") }
+    fun keepShared(s: Shared, name: String) {
+        shared = shared - s; settledShared = settledShared + s.key
+        if (!s.email) { SharedNames.keep(context, s.value, name); sharedNames = SharedNames.all(context) }
+        notice = Notice("Kept on everyone")
+    }
+    private var sharedNames by mutableStateOf(SharedNames.all(app))
+    /** The name chosen for a number that several people really share. */
+    fun sharedName(number: String): String? = if (sharedNames.isEmpty()) null else sharedNames[phones.normalize(number)]
+
     fun undo(change: Long) = work(null) {
         val r = withContext(io) { book!!.undo(change) }
         refresh(); if (history != null) loadHistory()
@@ -748,6 +791,35 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val known = people.flatMap { p -> p.phones.map { phones.normalize(it.value) } }.toSet()
         val numbers = withContext(Dispatchers.IO) { phone.numbers(fresh.map { it.id }) }
         arrivals = fresh.filter { p -> numbers[p.id].orEmpty().none { phones.normalize(it) in known } }
+        if (bringIn && arrivals.size in 1..50) bringQuietly()
+    }
+
+    // ---------- sync ----------
+    /** What the last look at the phone's other apps found. [absent] people were there all along and never copied. */
+    data class Synced(val more: List<Edit>, val absent: Int, val arrivals: Int) { val nothing get() = more.isEmpty() && absent == 0 && arrivals == 0 }
+    var synced by mutableStateOf<Synced?>(null); private set
+    var syncedAt by mutableStateOf(prefs.getLong("syncedAt", 0).takeIf { it > 0 }); private set
+    var bringIn by mutableStateOf(prefs.getBoolean("bringIn", false)); private set
+    fun bringInAlways(on: Boolean) { bringIn = on; prefs.edit().putBoolean("bringIn", on).apply(); if (on) checkPhone() }
+    private suspend fun bringQuietly() {
+        val list = arrivals; seen = seen + list.map { it.bookId }; arrivals = emptyList()
+        val got = withContext(Dispatchers.IO) { phone.copy(list) { } }.contacts; if (got.isEmpty()) return
+        val id = withContext(io) { book!!.import(got) }; refresh(); undoable(if (got.size == 1) "${got[0].label} came in from another app" else "${got.size} people came in from other apps", id)
+    }
+    fun syncNow() = work("Syncing") {
+        while (!ready) kotlinx.coroutines.delay(50)
+        if (!allowed(Manifest.permission.READ_CONTACTS)) return@work
+        checkPhone().join()
+        val list = withContext(Dispatchers.IO) { phone.list() }; val others = withContext(Dispatchers.IO) { phone.outline(list) }; val mine = people
+        val more = withContext(Dispatchers.Default) { Elsewhere.additions(mine, others, phones) }
+        val ids = mine.map { it.id }.toSet(); val numbers = mine.flatMap { p -> p.phones.map { phones.normalize(it.value) } }.toSet(); val mails = mine.flatMap { p -> p.emails.map { it.value.trim().lowercase() } }.toSet(); val new = arrivals.map { it.bookId }.toSet()
+        val absent = withContext(Dispatchers.Default) { list.indices.count { i -> val p = list[i]; val o = others[i]; p.bookId !in ids && p.bookId !in new && (o.phones.isNotEmpty() || o.emails.isNotEmpty()) && o.phones.none { phones.normalize(it) in numbers } && o.emails.none { it.trim().lowercase() in mails } } }
+        if (sharing) share()
+        // WhatsApp looks at contacts when it likes; this asks it to look now. It is free to ignore it.
+        withContext(Dispatchers.IO) { for ((n, t) in listOf("WhatsApp" to "com.whatsapp", "WhatsApp Business" to "com.whatsapp.w4b")) runCatching { android.content.ContentResolver.requestSync(android.accounts.Account(n, t), ContactsContract.AUTHORITY, android.os.Bundle().apply { putBoolean(android.content.ContentResolver.SYNC_EXTRAS_MANUAL, true); putBoolean(android.content.ContentResolver.SYNC_EXTRAS_EXPEDITED, true) }) } }
+        synced = Synced(more, absent, arrivals.size); syncedAt = System.currentTimeMillis(); prefs.edit().putLong("syncedAt", syncedAt!!).apply()
+        Trail.note("Synced: ${more.size} with more elsewhere, $absent not here, ${arrivals.size} new")
+        notice = Notice(if (synced!!.nothing) "Everything is in step" else "Synced")
     }
 
     fun settle(list: List<PhonePerson>, bringIn: Boolean) {
@@ -858,7 +930,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What the network said about numbers that aren't in the book. */
     private var callers by mutableStateOf<Map<String, Caller>>(emptyMap())
     fun callerOf(number: String): Caller? = callers[phones.normalize(number)]
-    fun nameOf(number: String): String = who(number)?.label ?: callerOf(number)?.title(number) ?: number.ifEmpty { "Hidden number" }
+    fun nameOf(number: String): String = sharedName(number) ?: who(number)?.label ?: callerOf(number)?.title(number) ?: number.ifEmpty { "Hidden number" }
     /** Someone new to save, with the name their call came with. */
     fun stranger(number: String) = Contact(name = Name(given = callerOf(number)?.takeIf { !it.spam }?.name.orEmpty()), phones = listOf(Entry(number, "mobile")))
     fun removeCalls(ids: List<Long>) = work(null) { withContext(Dispatchers.IO) { log.remove(ids) }; loadCalls() }

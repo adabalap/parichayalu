@@ -28,6 +28,29 @@ class Brain(private val full: Boolean, private val mind: Mind) {
         }.distinctBy { it.id }.toList()
     }
 
+    /**
+     * For a line the plain rules can't place, such as "ring the plumber after lunch". The model only rephrases: who it names must be in
+     * the line, and [When] still works out the time. Null if that leaves nothing better.
+     */
+    fun understand(text: String, people: List<Contact>, now: java.time.LocalDateTime, me: Contact?): Cue? {
+        val out = mind.say("You turn one spoken line into a reminder. Reply with exactly three lines:\nWHO: the person's name or job, copied from the line, or none\nWHAT: what to do, in the line's own words, without the time\nWHEN: the time written only as one of: in N minutes, in N hours, today at H pm, tomorrow at H am, Monday at H am, tomorrow, Monday, or none. After lunch is 2 pm, after work is 6 pm, the weekend is Saturday at 10 am.", "Now: ${now.dayOfWeek.name.lowercase()} ${now.toLocalTime().toString().take(5)}\nLine: $text", 70)
+        val base = Cue.read(text, people, now, me)
+        val who = line(out, "WHO")?.trim('"', '.', ' ')?.takeIf { it.lowercase() !in NOTHING && inside(it, text) }; val at = line(out, "WHEN")?.takeIf { it.lowercase().trim('.') !in NOTHING }
+        val what = line(out, "WHAT")?.trim('"', '.', ' ')?.takeIf { it.length in 3..140 && mostly(it, text) } ?: base.what
+        val time = at?.let { When.moment(it, now) }?.takeIf { it > now }; val day = time?.toLocalDate() ?: at?.let { When.find(it, now.toLocalDate()) }
+        if (time == null && day == null && (who == null || base.people.isNotEmpty())) return null
+        return base.copy(what = what, people = base.people.ifEmpty { who?.let { Cue.who(it, people, me) }.orEmpty() }, on = day?.toString() ?: base.on, at = time?.toLocalTime()?.toString()?.take(5) ?: base.at)
+    }
+
+    /** Who this is and what is open with them, in a sentence or two, from their own page and [last] contact. */
+    fun recall(c: Contact, last: String, today: LocalDate): String {
+        if (shut(c)) return ""
+        val facts = listOf(c.jobTitle, c.company).filter { it.isNotBlank() }.joinToString(" at ").let { if (it.isEmpty()) emptyList() else listOf(it) } + c.relations.map { "${it.type}: ${it.name}" } + c.groups.map { "in $it" } + c.notes.map { it.replace('\n', ' ') } + c.followUps.map { "to do on ${it.on}: ${it.what}" } + listOf(last).filter { it.isNotEmpty() }
+        val text = facts.joinToString("\n") { "- " + plain(it) }.take(2500)
+        return mind.say("Before a call, remind the user in one or two short sentences who this person is to them and what is still open between them. Use only the facts given. No greeting, no advice, nothing invented.", "Today: $today\nPerson: ${plain(c.label)}\n$text", 110).lines().joinToString(" ") { it.trim() }.trim('"', ' ').take(320)
+            .takeIf { said -> val given = Regex("\\d+").findAll("$today $text").map { it.value.trimStart('0') }.toSet(); Regex("\\d+").findAll(said).all { it.value.trimStart('0') in given } }.orEmpty()
+    }
+
     /** The day in a sentence or two, from [facts] that are shown beneath it anyway. */
     fun brief(facts: List<String>, part: String, name: String): String =
         mind.say("You are Medha, a calm personal assistant. In one or two short sentences, tell the person what matters most ${part} from the list. Use only the list. No greeting, no advice, no lists, no invented names or times.", (if (name.isEmpty()) "" else "The person: $name\n") + facts.joinToString("\n") { "- " + plain(it) }, 90)

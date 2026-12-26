@@ -120,6 +120,15 @@ class PhoneContacts(private val context: Context) {
         return out
     }
 
+    /** Names, numbers and emails only, from every account but our own. */
+    fun outline(people: List<PhonePerson>): List<com.adabala.parichayalu.core.Elsewhere.Other> {
+        val phones = HashMap<Long, MutableList<String>>(); val mails = HashMap<Long, MutableList<String>>(); val email = android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
+        resolver.query(Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, Data.MIMETYPE, RawContacts.ACCOUNT_TYPE, Data.DATA1), "${Data.MIMETYPE} IN (?, ?)", arrayOf(Phone.CONTENT_ITEM_TYPE, email), null)?.use {
+            while (it.moveToNext()) { if (it.getString(2) == PhoneSync.TYPE) continue; val v = it.getString(3) ?: continue; (if (it.getString(1) == email) mails else phones).getOrPut(it.getLong(0)) { ArrayList() } += v }
+        }
+        return people.map { com.adabala.parichayalu.core.Elsewhere.Other(it.name, phones[it.id].orEmpty(), mails[it.id].orEmpty()) }
+    }
+
     /** What another app asked us to open: a contact's name and numbers, or the id of one we shared ourselves. */
     fun resolve(uri: Uri): Pair<String?, List<String>> {
         var id: String? = null

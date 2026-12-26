@@ -37,8 +37,15 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** One person in a group call. */
+data class Member(val call: Call, val number: String, val name: String, val who: Contact?) {
+    private fun can(what: Int) = call.details.can(what)
+    val canPart get() = can(Call.Details.CAPABILITY_SEPARATE_FROM_CONFERENCE)
+    val canDrop get() = can(Call.Details.CAPABILITY_DISCONNECT_FROM_CONFERENCE)
+}
+
 /** One call as the screen needs it. Replaced, never changed. */
-data class Talk(val call: Call, val state: Int, val number: String, val name: String, val who: Contact?, val since: Long, val can: Int, val group: Boolean, val canJoin: Boolean, val sim: String?, val why: String?, val caller: Caller = Caller("", false)) {
+data class Talk(val call: Call, val state: Int, val number: String, val name: String, val who: Contact?, val since: Long, val can: Int, val group: Boolean, val canJoin: Boolean, val sim: String?, val why: String?, val caller: Caller = Caller("", false), val members: List<Member> = emptyList(), val shared: Boolean = false) {
     val ringing get() = state == Call.STATE_RINGING
     val live get() = state == Call.STATE_ACTIVE
     val held get() = state == Call.STATE_HOLDING
@@ -86,6 +93,8 @@ class CallService : InCallService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val phones get() = Phones()
     private val known = HashMap<String, Contact?>()
+    /** For a number that several people have: what to call it. */
+    private val crowd = HashMap<String, String>()
     private val heard = HashMap<String, String>()
     private var ear: PowerManager.WakeLock? = null
 
@@ -130,12 +139,18 @@ class CallService : InCallService() {
             val caller = Caller.read(if (who == null) d.callerDisplayName else null)
             if (who == null && !d.callerDisplayName.isNullOrBlank() && number.isNotEmpty()) remember(number, d.callerDisplayName)
             val group = d.hasProperty(Call.Details.PROPERTY_CONFERENCE)
-            val name = when { group -> if (c.children.isEmpty()) "Group call" else "Group call, ${c.children.size} people"; who != null -> who.label; number.isEmpty() && !caller.spam && caller.name.isEmpty() -> "Hidden number"; else -> caller.title(number) }
+            val members = if (!group) emptyList() else c.children.map { k ->
+                val n = k.details?.handle?.schemeSpecificPart.orEmpty(); if (n.isNotEmpty() && n !in known) find(n)
+                val w = known[n]; Member(k, n, crowd[n] ?: w?.label ?: Caller.read(k.details?.callerDisplayName).title(n).ifEmpty { "Hidden number" }, w)
+            }
+            val name = when { group -> firstNames(members); number in crowd -> crowd.getValue(number); who != null -> who.label; number.isEmpty() && !caller.spam && caller.name.isEmpty() -> "Hidden number"; else -> caller.title(number) }
             Talk(c, c.state, number, name, who, d.connectTimeMillis, d.callCapabilities, group, c.conferenceableCalls.isNotEmpty() || d.can(Call.Details.CAPABILITY_MERGE_CONFERENCE),
-                if (sims.size > 1) sims.firstOrNull { it.first == d.accountHandle }?.second else null, d.disconnectCause?.let(::reason), caller)
+                if (sims.size > 1) sims.firstOrNull { it.first == d.accountHandle }?.second else null, d.disconnectCause?.let(::reason), caller, members, number in crowd)
         }
         Bell.update(this, Hub.talks); holdToEar()
     }
+
+    private fun firstNames(l: List<Member>): String { val n = l.map { it.who?.takeIf { _ -> it.number !in crowd }?.name?.given?.ifEmpty { null } ?: it.name }; return when (n.size) { 0 -> "Group call"; 1 -> n[0]; 2 -> "${n[0]} and ${n[1]}"; 3 -> "${n[0]}, ${n[1]} and ${n[2]}"; else -> "${n[0]}, ${n[1]} and ${n.size - 2} others" } }
 
     private fun reason(c: DisconnectCause): String? = when (c.code) {
         DisconnectCause.BUSY -> "Busy"; DisconnectCause.REJECTED -> "Declined"; DisconnectCause.ERROR, DisconnectCause.RESTRICTED -> c.label?.toString()?.ifBlank { null } ?: "The call couldn't be placed"; else -> null
@@ -150,7 +165,9 @@ class CallService : InCallService() {
     private fun find(number: String) {
         known[number] = null
         scope.launch {
-            known[number] = withContext(Dispatchers.IO) { runCatching { Vault.shared(this@CallService).all().firstOrNull { p -> p.phones.any { phones.same(it.value, number) } } }.onFailure { Trail.fault("naming a caller", it) }.getOrNull() }
+            val all = withContext(Dispatchers.IO) { runCatching { val full = phones.normalize(number); Vault.shared(this@CallService).all().filter { p -> p.phones.any { phones.normalize(it.value) == full } } to com.adabala.parichayalu.data.SharedNames.all(this@CallService)[full] }.onFailure { Trail.fault("naming a caller", it) }.getOrNull() }
+            // several people with this number: the name chosen for it, or everyone it could be, rather than a guess
+            all?.let { (list, title) -> val apart = com.adabala.parichayalu.core.Shared.distinct(list); if (apart.size > 1) crowd[number] = title ?: com.adabala.parichayalu.core.Shared.names(list, "or"); known[number] = apart.firstOrNull() }
             if (known[number] != null) refresh()
         }
     }

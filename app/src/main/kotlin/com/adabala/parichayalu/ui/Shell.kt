@@ -98,6 +98,7 @@ fun AppUi(m: AppModel) {
                 is Screen.Rule -> RuleScreen(m, s.rule)
                 Screen.Medha -> MedhaScreen(m)
                 Screen.Readers -> ReadersScreen(m)
+                Screen.Sync -> SyncScreen(m)
                 is Screen.Review -> ReviewScreen(m, s.plan)
                 Screen.Fonts -> FontsScreen(m)
                 Screen.Calls -> CallsScreen(m)
@@ -146,7 +147,8 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)) }
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
-            Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.duplicates.size).takeIf { it > 0 }) { m.go(Screen.Tidy) }
+            Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.doubles).takeIf { it > 0 }) { m.go(Screen.Tidy) }
+            Item(Glyph.TURN, "Sync") { m.go(Screen.Sync) }
             Item(Glyph.FILTER, "Rules") { m.go(Screen.Rules) }
             Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
             Item(Glyph.CHECK, "My contacts and phone app") { m.go(Screen.Default) }
@@ -228,9 +230,10 @@ private fun OrganiseScreen(m: AppModel) {
             Section("Tidy up") {
                 Go("Tidy my contacts", if (m.untidy.isEmpty()) "Nothing to put right" else "Fix many at once, and see each change first", Glyph.SPARK, { m.go(Screen.Tidy) }, m.untidy.size)
                 Go("Rules", "Move, replace, empty or fill in for everyone who fits", Glyph.FILTER, { m.go(Screen.Rules) })
-                Go("Same person?", if (m.duplicates.isEmpty()) "No doubles found" else "Compare and join doubles", Glyph.CROWD, { m.go(Screen.Same) }, m.duplicates.size)
+                Go("Doubles and shared numbers", if (m.doubles == 0) "None found" else "Join doubles, and sort out numbers that several people have", Glyph.CROWD, { m.go(Screen.Same) }, m.doubles)
                 Go("History and undo", "Undo one change, or go back to any point", Glyph.HISTORY, { m.go(Screen.History) })
             }
+            Section("Other apps") { Go("Sync", m.syncedAt?.let { "Last synced ${whenCalled(it)}" } ?: "Swap people with WhatsApp, Google, Outlook and others", Glyph.TURN, { m.go(Screen.Sync) }) }
             Section("Backup") {
                 Text(m.lastBackup?.let { "Last backup: ${niceDate(it)}" } ?: "No backup yet. If you lose this phone or uninstall the app, the book is gone.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 Text("Backups are encrypted with a passphrase only you know. Nobody can reset it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))

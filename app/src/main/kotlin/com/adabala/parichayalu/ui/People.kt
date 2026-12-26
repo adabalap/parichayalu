@@ -197,7 +197,7 @@ fun PeopleScreen(m: AppModel) {
 
 /** Slide a finger along the letters to jump through a long list. */
 @Composable
-private fun LetterRail(letters: List<Char>, modifier: Modifier, onLetter: (Char) -> Unit) {
+fun LetterRail(letters: List<Char>, modifier: Modifier, onLetter: (Char) -> Unit) {
     val c = LocalPalette.current
     var height by remember { mutableIntStateOf(1) }
     var at by remember { mutableStateOf<Char?>(null) }
@@ -334,6 +334,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
     val c = LocalPalette.current
     val ctx = LocalContext.current
     var linking by remember { mutableStateOf(false) }
+    var recalled by remember(p.id) { mutableStateOf<String?>(null) }
     var writing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var grouping by remember { mutableStateOf(false) }
@@ -381,7 +382,12 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
                 p.followUps.sortedBy { it.on + it.at }.forEach { f -> val day = runCatching { LocalDate.parse(f.on) }.getOrNull(); val late = day != null && day < LocalDate.now()
                     ListItem({ Text(f.what) }, supportingContent = { Text(niceDate(f.on) + (if (f.at.isEmpty()) "" else ", " + timeText(f.at)), color = if (late) c.scheme.error else c.soft) }, leadingContent = { Icon(Glyph.DATE.icon, null, tint = c.soft) }, trailingContent = { Link("Done", { m.done(p, f) }) }, colors = Clear) }
                 p.notes.forEach { Text(it, style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
-                Link("Note or reminder", { noting = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
+                recalled?.let { t -> Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Icon(Glyph.SPARK.icon, "From Medha", Modifier.padding(top = 2.dp).size(18.dp), tint = c.primary); Text(t, style = Type.body, color = c.ink, modifier = Modifier.padding(start = 10.dp)) } }
+                Row(Modifier.fillMaxWidth()) {
+                    Link("Note or reminder", { noting = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
+                    // offered only where there is something to sum up
+                    if (m.medhaReady && recalled == null && (m.medhaFull || p.privacy != Privacy.PRIVATE) && p.notes.sumOf { it.length } + p.followUps.sumOf { it.what.length } > 40) { if (m.thinking) Thinking(m) else Link("Catch me up", { m.recall(p) { recalled = it } }, glyph = Glyph.SPARK) }
+                }
             }
             Section("$who's people") {
                 p.relations.forEachIndexed { i, r ->

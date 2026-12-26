@@ -208,12 +208,14 @@ fun MedhaScreen(m: AppModel) {
                 Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.padding(top = 10.dp), keyboard = KeyboardType.Number)
                 Pill("Save and check", { m.connectMedha(port.toIntOrNull() ?: Medha.PORT, key); key = "" }, Modifier.padding(top = 12.dp), enabled = (key.isNotBlank() || m.medhaState != MedhaState.OFF) && port.toIntOrNull() in 1024..65535)
             } }
+            Section("How much it does") { Toggle("Brief on Home", "Sums up what is waiting. Your reminders show either way.", m.briefOn, m::showBrief) }
             Section("What it helps with") {
                 @Composable fun Row(g: Glyph, a: String, b: String) = ListItem({ Text(a) }, supportingContent = { Text(b) }, leadingContent = { Mark(g, Rainbow[g.ordinal * 3 % Rainbow.size].fill) }, colors = Clear)
                 Row(Glyph.HOME, "Your day, on Home", "Sums up what is waiting, and finds things to do in your notes")
                 Row(Glyph.SEARCH, "Loose questions", "In People, ask \"who fixed our terrace leak?\"")
                 Row(Glyph.EDIT, "Messy notes", "Pulls the company, area and reminders out of a note")
                 Row(Glyph.TAG, "Rules in your own words", "\"Take Nagaram HC off the names and make it a group\"")
+                Row(Glyph.PERSON, "Catch me up", "On someone's page: who they are, and what is open with them")
                 Row(Glyph.CHAT, "Messages", "Drafts one from what you know about someone")
             }
             Section("What it sees") { Toggle("Everything in your book", "Numbers, emails, addresses and private people too", m.medhaFull, m::letMedhaSee)

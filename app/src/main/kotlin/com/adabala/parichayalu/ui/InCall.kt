@@ -3,6 +3,8 @@
 
 package com.adabala.parichayalu.ui
 
+import androidx.compose.foundation.clickable
+import com.adabala.parichayalu.calls.Member
 import android.content.Intent
 import android.telecom.Call
 import android.telecom.CallAudioState
@@ -54,7 +56,7 @@ fun CallScreen(telugu: Boolean, look: Look, hue: Float, private: () -> Boolean) 
     var last by remember { mutableStateOf<Talk?>(null) }
     Hub.front?.let { last = it }
     val t = Hub.front ?: last ?: return
-    val photo = portrait(t)
+    val photo = portrait(t.number, t.who.takeIf { !t.shared })
     val big = photo != null && minOf(photo.width, photo.height) >= 400
     val view = androidx.compose.ui.platform.LocalView.current; val dark = LocalPalette.current.dark || photo != null
     LaunchedEffect(dark) { (view.context as? android.app.Activity)?.window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = !dark } }
@@ -77,13 +79,13 @@ fun CallScreen(telugu: Boolean, look: Look, hue: Float, private: () -> Boolean) 
 
 /** The caller's photo. If the book only has a small copy, the phone's own contacts may have the original. */
 @Composable
-private fun portrait(t: Talk): ImageBitmap? {
+private fun portrait(number: String, who: com.adabala.parichayalu.core.Contact?): ImageBitmap? {
     val ctx = LocalContext.current
-    val ours = t.who?.let { rememberPhoto(it) }
-    val theirs by produceState<ImageBitmap?>(null, t.number, ours) {
-        if (t.number.isEmpty() || ours != null && ours.width >= 400) return@produceState
+    val ours = who?.let { rememberPhoto(it) }
+    val theirs by produceState<ImageBitmap?>(null, number, ours) {
+        if (number.isEmpty() || who == null || ours != null && ours.width >= 400) return@produceState
         value = withContext(Dispatchers.IO) { runCatching {
-            ctx.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(t.number)), arrayOf(PhoneLookup.PHOTO_URI), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            ctx.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.PHOTO_URI), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
                 ?.let { ctx.contentResolver.openInputStream(Uri.parse(it)) }?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
         }.getOrNull() }
     }
@@ -99,10 +101,11 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
     val now by produceState(System.currentTimeMillis(), t.live) { while (true) { value = System.currentTimeMillis(); delay(1000 - value % 1000) } }
     // without a photo, the screen takes a breath of the person's own colour
     val own = if (t.caller.spam) c.wash(Hangup).fill else c.calm(t.who?.id ?: t.number).fill
-    Column(Modifier.fillMaxSize().then(if (overPhoto) Modifier.background(c.ground.copy(alpha = if (keys && !gone) 0.8f else 0f)) else Modifier.background(c.ground).background(Brush.verticalGradient(0f to own, 0.6f to c.ground))).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().then(if (overPhoto) Modifier.background(c.ground.copy(alpha = if (keys && !gone) 0.8f else 0f)) else Modifier.background(c.ground).background(Brush.verticalGradient(0f to own, 0.6f to c.ground)).then(if (t.members.size > 1) Modifier.background(Brush.horizontalGradient(t.members.take(4).map { c.wash(c.of(it.who?.id ?: it.number).fill).fill })).background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to c.ground)) else Modifier)).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (keys && !gone) Tones(t, Modifier.weight(1f)) { keys = false }
         else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
             if (small != null) Image(small, null, Modifier.size(208.dp).clip(RoundedCornerShape(56.dp)), contentScale = ContentScale.Crop)
+            else if (t.members.isNotEmpty()) Together(t, telugu)
             else if (!overPhoto) Letter(t, telugu, t.ringing && !gone)
             Text(t.name, style = Letters.scale.headlineLarge, color = c.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 24.dp))
             Text(when {
@@ -112,7 +115,7 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                 t.held -> "On hold"
                 t.live -> if (t.since > 0) clock((now - t.since) / 1000) else "Connected"
                 else -> "Calling"
-            } + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null || t.caller.spam && t.ringing) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
+            } + (if (t.members.size > 1 && !gone) ", ${t.members.size} people" else "") + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null || t.caller.spam && t.ringing) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
             if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft)
             Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
                 Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -121,10 +124,10 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                 } }
             }
             // what you wanted to remember, at the moment it helps
-            val note = t.who?.let { p -> p.followUps.minByOrNull { it.on }?.what ?: p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
+            val note = t.who?.takeIf { !t.shared }?.let { p -> p.followUps.minByOrNull { it.on }?.what ?: p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
             if (note != null && !gone && !private()) Panel(Modifier.padding(top = 16.dp)) { Text(note, style = Type.body, color = c.ink, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
             if (t.ringing && Hub.talks.any { it.live }) Text("Answering puts the other call on hold.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 12.dp))
-            if (gone && t.since > 0 && t.number.isNotEmpty() && !private()) {
+            if (gone && t.since > 0 && t.number.isNotEmpty() && !t.shared && !private()) {
                 // the moment you know who they were, or what to remember
                 val ctx = LocalContext.current; val who = t.who
                 if (who == null && t.caller.spam) Pill("Block this number", {
@@ -145,6 +148,33 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
         }
     }
     Hub.waiting?.let { (call, rest) -> Ask("Send $rest?", "The number asks to send these digits now.", "Send", { Hub.waiting = null; call.postDialContinue(true) }) { Hub.waiting = null; call.postDialContinue(false) } }
+}
+
+/** Everyone on a group call: their photos, or their letters, close together with a clean edge between them. Tap one to talk alone or let them go. */
+@Composable
+private fun Together(t: Talk, telugu: Boolean) {
+    val c = LocalPalette.current; val list = t.members; val shown = if (list.size > 5) list.take(4) else list
+    val side = when (list.size) { 1 -> 176.dp; 2 -> 152.dp; 3 -> 128.dp; else -> 108.dp }
+    var open by remember { mutableStateOf<Call?>(null) }
+    @Composable fun One(m: Member) = Column(Modifier.width(side + 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(side).clip(CircleShape).background(c.ground).clickable(enabled = m.canPart || m.canDrop, role = Role.Button, onClickLabel = "More") { open = m.call }.padding(5.dp).clip(CircleShape), contentAlignment = Alignment.Center) {
+            val photo = portrait(m.number, m.who)
+            if (photo != null) Image(photo, m.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else if (m.who != null) Face(m.who, side, telugu, bright = true)
+            else Box(Modifier.fillMaxSize().background(c.panel), contentAlignment = Alignment.Center) { Icon(Glyph.PERSON.icon, null, Modifier.size(side * 0.38f), tint = c.soft) }
+            DropdownMenu(open == m.call, { open = null }) {
+                if (m.canPart) DropdownMenuItem({ Text("Talk to them alone") }, { open = null; m.call.splitFromConference() })
+                if (m.canDrop) DropdownMenuItem({ Text("End their call") }, { open = null; m.call.disconnect() })
+            }
+        }
+        if (list.size > 1) Text(m.who?.name?.given?.ifEmpty { null } ?: m.name, style = Type.label, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+    }
+    // two side by side, three as a triangle, more in rows
+    val rows = when (shown.size) { 3 -> listOf(shown.take(1), shown.drop(1)); in 0..2 -> listOf(shown); 5 -> listOf(shown.take(2), shown.drop(2)); else -> shown.chunked(2) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        rows.forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy((-14).dp)) { row.forEach { m -> key(m.call) { One(m) } } } }
+        if (list.size > shown.size) Text("and ${list.size - shown.size} more", style = Type.label, color = c.soft)
+    }
 }
 
 /** Nobody's photo: their letter, with a slow ring around it while the phone rings. */

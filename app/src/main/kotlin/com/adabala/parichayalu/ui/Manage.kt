@@ -193,8 +193,9 @@ fun TidyScreen(m: AppModel) {
     DisposableEffect(Unit) { onDispose { m.sawTidy() } }
     Scaffold(Modifier.glow(), containerColor = Color.Transparent, topBar = { TopAppBar({ Text("Tidy up") }, navigationIcon = { IconTap(Glyph.BACK, "Back", m::back) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent)) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (m.untidy.isEmpty() && m.duplicates.isEmpty()) item { Panel { Column(Modifier.padding(20.dp)) { Text("All tidy", style = Type.head, color = c.ink); Text("Nothing looks out of place. This page checks again after every change.", style = Type.body, color = c.soft, modifier = Modifier.padding(top = 6.dp)) } } }
+            if (m.untidy.isEmpty() && m.doubles == 0) item { Panel { Column(Modifier.padding(20.dp)) { Text("All tidy", style = Type.head, color = c.ink); Text("Nothing looks out of place. This page checks again after every change.", style = Type.body, color = c.soft, modifier = Modifier.padding(top = 6.dp)) } } }
             else item { Text("You'll see every change before it happens, and you can undo it.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 8.dp)) }
+            if (m.shared.isNotEmpty()) item { Task(Glyph.CALL, Rainbow[1].fill, if (m.shared.size == 1) "One number is on several people" else "${m.shared.size} numbers are on several people", "A reception, a family phone, or someone's old number") { Pill("Sort out", { m.go(Screen.Same) }) } }
             if (m.duplicates.isNotEmpty()) item { Task(Glyph.CROWD, Rainbow[0].fill, if (m.duplicates.size == 1) "One pair may be the same person" else "${m.duplicates.size} pairs may be the same person", "Join doubles, choosing what to keep from each") { Pill("Compare", { m.go(Screen.Same) }) } }
             items(m.untidy, key = { it.key }) { f ->
                 val i = m.untidy.indexOf(f) + 1
@@ -242,17 +243,20 @@ private fun MarkDialog(m: AppModel, close: () -> Unit) {
 fun SameScreen(m: AppModel) {
     var sure by remember { mutableStateOf(false) }
     val certain = m.certain
-    Scaffold(topBar = { TopBar("Same person?", m::back) }) { pad ->
+    Scaffold(topBar = { TopBar(if (m.shared.isEmpty()) "Same person?" else "Doubles and shared numbers", m::back) }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             if (certain.size > 1) item { Panel(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { Column(Modifier.padding(16.dp)) {
                 Text("${certain.size} of these share a number or email, and the names agree.", style = Type.body, color = LocalPalette.current.ink); Pill("Join these ${certain.size} now", { sure = true }, Modifier.padding(top = 12.dp)) } } }
+            if (m.shared.isNotEmpty()) { item { Text(if (m.shared.size == 1) "One answer clears this for everyone who has it." else "${m.shared.size} numbers or emails are on several people. One answer clears each.", style = Type.body, color = LocalPalette.current.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) }
+                items(m.shared, key = { "shared " + it.key }) { s -> SharedCard(m, s) }
+                if (m.duplicates.isNotEmpty()) item { Text("Same person?", style = Type.strong, color = LocalPalette.current.primary, modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp)) } }
             items(m.duplicates, key = { it.ids.joinToString() }) { d ->
                 val people = d.ids.mapNotNull(m::person)
                 if (people.size > 1) ListItem({ Text(people.map { it.label }.distinct().joinToString(" and "), maxLines = 2, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.go(Screen.Compare(d)) },
                     supportingContent = { Text(if (people.size > 2) "${d.reason}, ${people.size} entries" else d.reason) },
                     leadingContent = { Box(Modifier.width(68.dp)) { Face(people[1], 44.dp, m.teluguLetters, Modifier.offset(x = 24.dp)); Face(people[0], 44.dp, m.teluguLetters) } })
             }
-            if (m.duplicates.isEmpty()) item { Text("No doubles left.", style = Type.body, modifier = Modifier.padding(16.dp)) }
+            if (m.doubles == 0) item { Text("No doubles left.", style = Type.body, modifier = Modifier.padding(16.dp)) }
         }
     }
     if (sure) Ask("Join ${certain.size} doubles?", "Every number, email and note is kept. The fuller name leads, and the other becomes a nickname. One undo takes them all apart again.", "Join", { sure = false; m.mergeCertain() }) { sure = false }

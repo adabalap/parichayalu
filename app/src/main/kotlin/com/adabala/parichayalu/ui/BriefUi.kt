@@ -75,20 +75,21 @@ fun BriefPanel(m: AppModel) {
             is Insight.Unsaved -> add(Item(m.nameOf(i.number), "${i.times} calls this month, not in your book", null, null, Glyph.ADD, Violet, "Save", { m.go(Screen.Edit(m.stranger(i.number), isNew = true)) }, aside = aside))
         } }
         m.upcoming.take(4).forEach { u -> val today = u.inDays == 0; add(if (today) 0 else size, Item(describe(u), null, u.contact, describe(u), Glyph.DATE, Pink, if (today && u.contact.phones.isNotEmpty()) "Wish" else "Open", { if (today && u.contact.phones.isNotEmpty()) writing = u.contact else m.go(Screen.Person(u.contact.id)) }, open = { m.go(Screen.Person(u.contact.id)) })) }
-        m.ideas.forEach { i -> m.person(i.id)?.let { p -> add(Item(i.what, "From your note about ${name(p)}" + if (i.day.isEmpty()) "" else ", ${niceDate(i.day)}", p, null, Glyph.SPARK, Violet, "Remind me", { m.go(Screen.Person(p.id, noting = true, words = i.what + if (i.day.isEmpty()) " tomorrow" else " on " + niceDate(i.day))); m.dropIdea(i) }, aside = { m.dropIdea(i) })) } }
+        if (m.briefOn) m.ideas.forEach { i -> m.person(i.id)?.let { p -> add(Item(i.what, "From your note about ${name(p)}" + if (i.day.isEmpty()) "" else ", ${niceDate(i.day)}", p, null, Glyph.SPARK, Violet, "Remind me", { m.go(Screen.Person(p.id, noting = true, words = i.what + if (i.day.isEmpty()) " tomorrow" else " on " + niceDate(i.day))); m.dropIdea(i) }, aside = { m.dropIdea(i) })) } }
         m.lapsed.take(2).forEach { p -> add(Item("${p.label} was temporary", "Still need them?", p, null, Glyph.HISTORY, Amber, "Decide", { m.go(Screen.Person(p.id)) })) }
         // the book itself
         if (m.autoFailing) add(0, Item("Your last automatic backup didn't work", null, null, null, Glyph.HISTORY, Red, "Fix", { m.tab(Screen.Organise) }))
         if (m.arrivals.isNotEmpty()) add(Item(if (m.arrivals.size == 1) "Someone new on your phone" else "${m.arrivals.size} new people on your phone", null, null, null, Glyph.PERSON, Blue, "Look", { m.go(Screen.Arrivals) }))
+        if (m.shared.isNotEmpty()) add(Item(if (m.shared.size == 1) "One number is on several people" else "${m.shared.size} numbers are on several people", null, null, null, Glyph.CALL, Amber, "Sort out", { m.go(Screen.Same) }))
         if (m.duplicates.isNotEmpty()) add(Item(if (m.duplicates.size == 1) "One pair may be the same person" else "${m.duplicates.size} pairs may be the same person", null, null, null, Glyph.MERGE, Violet, "Compare", { m.go(Screen.Same) }))
         if (m.untidy.size > m.tidySeen) add(Item(if (m.untidy.size == 1) "One thing to tidy in your contacts" else "${m.untidy.size} things to tidy in your contacts", null, null, null, Glyph.SPARK, Amber, "Tidy up", { m.go(Screen.Tidy) }, aside = m::sawTidy))
         if (m.lastBackup == null && !m.autoOn) add(Item("Your book has no backup yet", null, null, null, Glyph.LOCK, Blue, "Back up", { m.tab(Screen.Organise) }))
     }
     val facts = items.mapNotNull { it.say }
-    LaunchedEffect(facts, m.medhaState, m.people.size) { m.tellMe(facts) }
+    LaunchedEffect(facts, m.medhaState, m.people.size, m.briefOn) { if (m.briefOn) m.tellMe(facts) }
 
     val hour = LocalTime.now().hour; val hello = if (hour < 12) "Good morning" else if (hour < 17) "Good afternoon" else "Good evening"
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(28.dp)).drawBehind {
+    if (m.briefOn) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).drawBehind {
         drawRect(Brush.linearGradient(listOf(Color(0xFF5B2BD9), Color(0xFF7A35E0), Color(0xFFB02C9E)), Offset.Zero, Offset(size.width, size.height)))
         drawCircle(Brush.radialGradient(listOf(Color(0xFF1C86EE).copy(alpha = 0.55f), Color.Transparent), Offset(size.width, 0f), size.width * 0.75f), size.width * 0.75f, Offset(size.width, 0f))
     }.padding(20.dp)) {
@@ -98,7 +99,7 @@ fun BriefPanel(m: AppModel) {
                 Icon(Glyph.SPARK.icon, null, Modifier.size(20.dp), tint = if (m.medhaReady) Color(0xFFFFE082) else Color.White.copy(alpha = 0.7f)) }
         }
         Text(m.briefing ?: when { facts.isEmpty() -> "Nothing is waiting for you."; facts.size == 1 -> facts[0] + "."; else -> "${facts.size} things to look at. First: ${facts[0]}." }, style = Type.body, color = Color.White.copy(alpha = 0.94f), modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
-        Capture(m) { asking = it }
+        if (m.thinking) Thinking(m, Modifier.clip(RoundedCornerShape(20.dp)).background(c.ground).padding(horizontal = 16.dp, vertical = 6.dp)) else Capture(m) { asking = it }
     }
 
     if (items.isNotEmpty()) Panel(Modifier.padding(top = 12.dp)) {
@@ -127,7 +128,7 @@ private fun Capture(m: AppModel, unsure: (Cue) -> Unit) {
         val t = text.trim(); if (t.isEmpty()) return
         keys.clearFocus(); text = ""
         val q = m.hear(t) ?: return
-        if (q.people.size == 1) m.keep(q, q.people[0]) else unsure(q)
+        m.reconsider(t, q) { r -> if (r.people.size == 1) m.keep(r, r.people[0]) else unsure(r) }
         if (q.on.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 33 && !m.allowed(Manifest.permission.POST_NOTIFICATIONS)) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
     TextField(text, { text = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Tell or ask" }, placeholder = { Text("Call mom in 15 mins", maxLines = 1) }, singleLine = true, shape = RoundedCornerShape(20.dp),

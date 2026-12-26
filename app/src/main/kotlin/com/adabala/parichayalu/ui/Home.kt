@@ -30,6 +30,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import com.adabala.parichayalu.core.main
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,14 +66,14 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
     modifier = if (here is Screen.People) Modifier else Modifier.glow(), containerColor = if (here is Screen.People) LocalPalette.current.ground else Color.Transparent,
     topBar = top,
     bottomBar = {
-        val c = LocalPalette.current
+        val c = LocalPalette.current; val up = rememberCoroutineScope()
         @Composable fun RowScope.Tab(on: Boolean, glyph: Glyph, name: String, colour: Color, count: Int = 0, go: () -> Unit) { val t = c.wash(colour)
             NavigationBarItem(on, go, { BadgedBox({ if (count > 0) Badge { Text("$count") } }) { Icon(glyph.icon, null) } }, label = { Text(name) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = t.on, selectedTextColor = t.on, indicatorColor = t.fill)) }
         NavigationBar(containerColor = c.scheme.surfaceContainerLow) {
-            Tab(here == Screen.Home, Glyph.HOME, "Home", c.primary) { m.home() }
+            Tab(here == Screen.Home, Glyph.HOME, "Home", c.primary) { if (here == Screen.Home) up.launch { m.homeList.animateScrollToItem(0) } else m.home() }
             Tab(here is Screen.People, Glyph.CROWD, "People", Rainbow[5].fill) { m.tab(Screen.People()) }
             if (m.phoneApp) Tab(here == Screen.Calls, Glyph.CALL, "Calls", Rainbow[3].fill, m.missedNew) { m.tab(Screen.Calls) }
-            Tab(here == Screen.Organise, Glyph.LIST, "Organise", Rainbow[1].fill, m.duplicates.size + m.untidy.size) { m.tab(Screen.Organise) }
+            Tab(here == Screen.Organise, Glyph.LIST, "Organise", Rainbow[1].fill, m.doubles + m.untidy.size) { m.tab(Screen.Organise) }
         }
     },
     floatingActionButton = { if (here == Screen.Calls) FloatingActionButton({ m.go(Screen.Keypad()) }) { Icon(Glyph.KEYS.icon, "Keypad") } else if (here is Screen.People) FloatingActionButton({ m.go(Screen.Edit(Contact(), isNew = true)) }) { Icon(Glyph.ADD.icon, "Add someone") } },
@@ -79,7 +82,7 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
 
 @Composable
 fun HomeScreen(m: AppModel) {
-    val c = LocalPalette.current
+    val c = LocalPalette.current; val ctx = androidx.compose.ui.platform.LocalContext.current
     Tabs(m, Screen.Home, top = {
         Surface({ m.tab(Screen.People(focus = true)) }, Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(56.dp), shape = CircleShape, color = c.panel) {
             Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -89,22 +92,36 @@ fun HomeScreen(m: AppModel) {
             }
         }
     }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                BriefPanel(m)
-                if (m.close.isEmpty()) Panel(Modifier.padding(top = 16.dp)) {
+        val letters = m.people.size > 25; val scope = rememberCoroutineScope(); val state = m.homeList
+        val starts = remember(m.people, letters) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { m.people.forEachIndexed { i, p -> putIfAbsent(com.adabala.parichayalu.core.Telugu.section(p.label), i + 3) } } }
+        val low by remember { androidx.compose.runtime.derivedStateOf { state.firstVisibleItemIndex >= 2 } }
+        Box(Modifier.padding(pad).fillMaxSize()) {
+        // one long list, so a book of thousands costs no more than what is on the screen
+        LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "yours") { Column(Modifier.padding(horizontal = 16.dp)) {
+                if (m.close.isEmpty()) Panel(Modifier.padding(top = 8.dp)) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Who are your people?", style = Type.head, color = c.ink)
                         Text("Keep the people you reach most on this screen, in any order you like.", style = Type.body, color = c.soft)
                         Pill("Choose people", { m.go(Screen.Members(HOME)) })
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Your people", style = Type.head, color = c.ink, modifier = Modifier.weight(1f)); if (m.across == 0) Link("Arrange", { m.go(Screen.Arrange) }) else Link("Choose", { m.go(Screen.Members(HOME)) })
                     }
                     if (m.across == 0) m.close.take(PETALS).let { few -> Flower(few, m, spins = true) { m.go(Screen.Person(few[it].id)) } } else Tiles(m, m.across)
                 }
+            } }
+            item(key = "brief") { Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { BriefPanel(m) } }
+            item(key = "all") { Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("All contacts", style = Type.head, color = c.ink); Text("${m.people.size}", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 10.dp).weight(1f)); Link("Sort and filter", { m.tab(Screen.People(group = EVERYONE)) }) } }
+            items(m.people, key = { it.id }, contentType = { "person" }) { p ->
+                val n = p.main
+                Swipe(n?.let { { m.call(ctx, p) } }, n?.let { x -> { ctx.write(x); Unit } }) {
+                    ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.go(Screen.Person(p.id)) }, supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } }, leadingContent = { Face(p, 44.dp, m.teluguLetters) }, colors = Clear)
+                }
             }
+        }
+        if (letters && low) LetterRail(starts.keys.toList(), Modifier.align(Alignment.TopEnd)) { l -> scope.launch { state.scrollToItem(starts.getValue(l)) } }
         }
     }
 }

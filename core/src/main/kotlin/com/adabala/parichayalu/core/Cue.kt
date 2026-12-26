@@ -18,6 +18,9 @@ data class Cue(val what: String, val people: List<Contact>, val on: String, val 
             listOf("wife"), listOf("husband"), listOf("brother", "bro", "anna", "annayya", "tammudu"), listOf("sister", "sis", "akka", "chelli"), listOf("son"), listOf("daughter"),
         )
 
+        private val VAGUE = Regex("\\b(after|before|later|soon|once|until|lunch|dinner|breakfast|weekend|end of|early|mid|office hours)\\b", RegexOption.IGNORE_CASE)
+        /** Words about time that plain rules can't place, such as "after lunch". */
+        fun vague(text: String, cue: Cue) = cue.at.isEmpty() && VAGUE.containsMatchIn(text)
         fun asks(text: String) = QUESTION.containsMatchIn(text.trim())
         fun act(text: String): Deed { val c = CALLING.find(text)?.range?.first ?: Int.MAX_VALUE; val w = WRITING.find(text)?.range?.first ?: Int.MAX_VALUE; return if (c == Int.MAX_VALUE && w == Int.MAX_VALUE) Deed.OTHER else if (c <= w) Deed.CALL else Deed.WRITE }
 
@@ -39,7 +42,8 @@ data class Cue(val what: String, val people: List<Contact>, val on: String, val 
                 val given = (split(p.name.given).take(1) + split(p.name.family).takeLast(1)).filter { it !in PLAIN && it.length > 1 }
                 (best ?: given.firstOrNull { it in words }?.let { 5 })?.let { p to it }
             }
-            val top = scored.maxOfOrNull { it.second } ?: return emptyList()
+            // "the plumber" is anyone whose work that is
+            val top = scored.maxOfOrNull { it.second } ?: return people.filter { p -> split(p.jobTitle).let { w -> w.isNotEmpty() && w.any { it.length > 3 && it in words } } }.sortedByDescending { it.starred }
             // "Ravi" could still be any Ravi, even if one of them is saved as just that
             val near = if (top == 10) scored.filter { it.second >= 5 } else scored.filter { it.second == top }
             return near.sortedWith(compareByDescending<Pair<Contact, Int>> { it.second }.thenByDescending { it.first.starred }).map { it.first }
