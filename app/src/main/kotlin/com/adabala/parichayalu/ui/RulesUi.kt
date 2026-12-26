@@ -100,7 +100,7 @@ fun RuleScreen(m: AppModel, start: Rule) {
                             if (s.spot == Spot.GROUP) { Field("Group name, if it's different", s.text, { step(i, s.copy(text = it)) }, gap, caps = KeyboardCapitalization.Words) } }
                         Do.REPLACE -> Field("New words", s.text, { step(i, s.copy(text = it)) }, gap)
                         Do.CLEAR -> Menu(s.field!!.title, Field.entries.filter { it.clears }, { it.title }, gap) { step(i, s.copy(field = it)) }
-                        Do.SET -> { Menu(s.field!!.title, Rule.SETS, { it.title }, gap) { step(i, s.copy(field = it)) }; Field(s.field.title, s.text, { step(i, s.copy(text = it)) }, gap, caps = KeyboardCapitalization.Words); Known(m, s.field, s.text) { step(i, s.copy(text = it)) } }
+                        Do.SET -> { Menu(s.field!!.title, Rule.SETS, { it.title }, gap) { step(i, s.copy(field = it)) }; Field(s.field!!.title, s.text, { step(i, s.copy(text = it)) }, gap, caps = KeyboardCapitalization.Words); Known(m, s.field!!, s.text) { step(i, s.copy(text = it)) } }
                         Do.JOIN, Do.LEAVE -> { Field("Group", s.text, { step(i, s.copy(text = it)) }, gap, caps = KeyboardCapitalization.Words); Known(m, Field.GROUP, s.text) { step(i, s.copy(text = it)) } }
                         Do.CALL -> Menu(s.way!!.title, Way.entries.toList(), { it.title }, gap) { step(i, s.copy(way = it)) }
                         else -> { }

@@ -104,7 +104,7 @@ fun WishCard(m: AppModel, w: Wish, select: () -> Unit) {
                     Act.DELETE -> Pill("Delete $who", { sure = true })
                     Act.INTO -> Pill("Add $who to ${w.group}", { m.saveAll(w.people.map { it.copy(groups = it.groups + w.group) }, "$who added to ${w.group}") })
                     Act.OUT_OF -> Pill("Take $who out of ${w.group}", { m.saveAll(w.people.map { it.copy(groups = it.groups - w.group) }, "$who taken out of ${w.group}") })
-                    Act.CLEAR -> Pill("Empty ${w.field!!.title.lowercase()} for $who", { m.go(Screen.Preview("Empty: ${w.field.title}", w.people.mapNotNull { edit(it, it.clear(w.field)) })) })
+                    Act.CLEAR -> Pill("Empty ${w.field!!.title.lowercase()} for $who", { m.go(Screen.Preview("Empty: ${w.field!!.title}", w.people.mapNotNull { edit(it, it.clear(w.field!!)) })) })
                     null -> Pill(if (n == 1) "Select" else "Select all $n", select, solid = false)
                 }
                 if (w.act != null && n > 1) Link("Choose which", select)

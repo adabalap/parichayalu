@@ -19,7 +19,7 @@ The parts on the bottom row can be replaced without touching the ones above them
 | Storage | `ContactStore` | `Vault`, an encrypted database | the same, synced between devices |
 | File formats | `VCard`, `ContactsCsv`, `Sheet`, `Backup` | vCard, Google, Outlook, Excel, backup | CardDAV |
 | Other apps | `Publisher` | caller ID, WhatsApp | assistants, watch, car |
-| Intelligence | `Helper` | none; built-in search answers | Medha |
+| Intelligence | `Mind` | none; built-in search answers | Medha |
 
 ## Medha
 
