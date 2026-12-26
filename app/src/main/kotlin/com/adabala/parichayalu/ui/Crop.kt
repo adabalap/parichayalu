@@ -69,11 +69,11 @@ private fun paint(on: Canvas, from: Bitmap, soft: Bitmap?, side: Float, window: 
     val k = side / window; val f = fit(from.width, from.height, window, zoom, t) * k; val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { colorFilter = t.filter() }
     on.drawColor(android.graphics.Color.WHITE)
     // a photo shown whole leaves gaps, filled with a soft copy of itself
-    if (t.whole && soft != null) { val b = side / minOf(soft.width, soft.height) * 1.1f; on.drawBitmap(soft, Matrix().apply { postTranslate(-soft.width / 2f, -soft.height / 2f); postScale(b, b); postTranslate(side / 2, side / 2) }, p) }
+    if (t.whole && soft != null) { val b = side / minOf(soft.width, soft.height) * 1.1f; on.drawBitmap(soft, Matrix().apply { postTranslate(-soft.width / 2f, -soft.height / 2f); postScale(b, b); postTranslate(side / 2, side / 2) }, p); on.drawColor(0x40000000) }
     on.drawBitmap(from, Matrix().apply { postTranslate(-from.width / 2f, -from.height / 2f); postScale(if (t.flip) -f else f, f); postRotate(t.tilt); postTranslate(side / 2 + dx * k, side / 2 + dy * k) }, p)
 }
 /** A tiny copy, which turns to a blur when it is drawn large. */
-private fun softened(b: Bitmap): Bitmap { val s = 14f / minOf(b.width, b.height); val tiny = Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceIn(1, 60), (b.height * s).toInt().coerceIn(1, 60), true); return Bitmap.createScaledBitmap(tiny, tiny.width * 12, tiny.height * 12, true) }
+private fun softened(b: Bitmap): Bitmap { val s = 9f / minOf(b.width, b.height); val tiny = Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceIn(1, 60), (b.height * s).toInt().coerceIn(1, 60), true); return Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(tiny, tiny.width * 4, tiny.height * 4, true), tiny.width * 16, tiny.height * 16, true) }
 
 /** The square of [from] seen through a window [window] wide, after zooming by [zoom] and moving by [dx], [dy] from the middle. */
 fun crop(from: Bitmap, window: Float, zoom: Float, dx: Float, dy: Float, touch: Touch = Touch()): Photo {

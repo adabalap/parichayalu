@@ -32,7 +32,7 @@ tap "End call"; sleep 3; sees "Yadagiri" "ending one leaves the other"; tap "End
 # both joined into one group call, with a face for each. Some emulators can't join, so this part may only report.
 adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000006; note "Anu" "a first caller for the group"; sleep 2; press 75; tap "Add call"; adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 2; tap "Call"; sleep 5; adb emu gsm accept 9848000077; sleep 3; tap "Join calls"; sleep 5; look; shot 76-group 0
 grep -qE 'Anu and Yadagiri|Yadagiri and Anu' /tmp/c.xml && echo "ok    a group call names everyone on it" | tee -a $OUT || echo "??    no group call on this emulator" | tee -a $OUT
-quiet 9848000006 9848000077; adb shell input keyevent 6; sleep 2
+tap "End call"; sleep 3; quiet 9848000006 9848000077; adb shell input keyevent HOME; sleep 6
 
 # the call screen and the banner never show together: ids 1 and 3 are the loud and the quiet notification
 has() { adb shell cmd notification list | grep -q "|$PKG|$1|"; }
@@ -62,7 +62,7 @@ adb shell input keyevent HOME; sleep 2; adb emu gsm call 5551234567; note "55512
 adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 3; sees "Yadagiri" "the keypad fills again for the same number"
 
 # the list
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; sees "missed call" "Home points out the missed call"; shot 69-home 0; tap "Calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; adb shell input swipe 500 1500 500 500 400; sleep 2; sees "missed call" "Home points out the missed call"; shot 69-home 0; tap "Calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
 
 # swiping a line in the list calls
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4; tap "Calls"; sleep 1; look; read -r _ Y < <(python3 ci/tap.py /tmp/c.xml "Meera Nair"); adb shell input swipe 200 $Y 900 $Y 300; sleep 4; sees "End call" "swiping right calls"; tap "End call"; quiet 9848000005
