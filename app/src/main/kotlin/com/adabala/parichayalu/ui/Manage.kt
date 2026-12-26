@@ -104,6 +104,7 @@ fun WishCard(m: AppModel, w: Wish, select: () -> Unit) {
                     Act.DELETE -> Pill("Delete $who", { sure = true })
                     Act.INTO -> Pill("Add $who to ${w.group}", { m.saveAll(w.people.map { it.copy(groups = it.groups + w.group) }, "$who added to ${w.group}") })
                     Act.OUT_OF -> Pill("Take $who out of ${w.group}", { m.saveAll(w.people.map { it.copy(groups = it.groups - w.group) }, "$who taken out of ${w.group}") })
+                    Act.CLEAR -> Pill("Empty ${w.field!!.title.lowercase()} for $who", { m.go(Screen.Preview("Empty: ${w.field.title}", w.people.mapNotNull { edit(it, it.clear(w.field)) })) })
                     null -> Pill(if (n == 1) "Select" else "Select all $n", select, solid = false)
                 }
                 if (w.act != null && n > 1) Link("Choose which", select)
@@ -121,9 +122,11 @@ fun ManySheet(m: AppModel, list: List<Contact>, close: () -> Unit, done: () -> U
     var leaving by remember { mutableStateOf(false) }
     var calling by remember { mutableStateOf(false) }
     var seeing by remember { mutableStateOf(false) }
+    var emptying by remember { mutableStateOf(false) }
     val n = if (list.size == 1) "1 person" else "${list.size} people"
     fun apply(text: String, f: (Contact) -> Contact) { m.change(list.mapNotNull { edit(it, f(it)) }, text); done() }
     when {
+        emptying -> ClearSheet(m, list, { emptying = false }, done)
         calling -> Sheet("Call $n by", { calling = false }) { Choose("Automatic", false, "By where their number is from") { apply("Calls are automatic again") { it.withCallBy(null) } }; Way.entries.filter { m.hasApp(it) }.forEach { w -> Choose(w.title, false) { apply("Calls go by ${w.title}") { it.withCallBy(w) } } } }
         seeing -> Sheet("What other apps see", { seeing = false }) { listOf(Privacy.PRIVATE to "Nothing", Privacy.NAME_AND_NUMBER to "Name and number", Privacy.FULL to "All details").forEach { (p, t) -> Choose(t, list.all { it.privacy == p }) { apply("Changed for $n") { it.copy(privacy = p) } } } }
         leaving -> Sheet("Take out of", { leaving = false }) { list.flatMap { it.groups }.distinct().sorted().forEach { g -> ListItem({ Text(g) }, Modifier.clickable(role = Role.Button) { apply("Taken out of $g") { it.copy(groups = it.groups - g) } }, leadingContent = { Mark(Glyph.TAG, c.hue(g)) }, colors = Clear) } }
@@ -133,6 +136,7 @@ fun ManySheet(m: AppModel, list: List<Contact>, close: () -> Unit, done: () -> U
             if (list.size in 2..6) Do(Glyph.MERGE, "Join into one", "Choose what to keep from each") { done(); m.go(Screen.Compare(Duplicate(list.map { it.id }, Match.LIKELY, "You chose them"))) }
             if (list.any { it.groups.isNotEmpty() }) Do(Glyph.TAG, "Take out of a group") { leaving = true }
             Do(Glyph.WORK, "Set their company") { ask = Spot.COMPANY }; Do(Glyph.EDIT, "Set their work") { ask = Spot.WORK }; Do(Glyph.PLACE, "Set their area") { ask = Spot.AREA }
+            Do(Glyph.CLOSE, "Empty a field", "Notes, birthday, email and others") { emptying = true }
             Do(Glyph.CALL, "How to call them", "Phone, WhatsApp and others") { calling = true }
             val coded = remember(list) { m.coded(list) }
             if (coded.isNotEmpty()) Do(Glyph.KEYS, "Add country codes", "+${m.home.code} on ${coded.size} of them") { done(); m.go(Screen.Preview("Add country codes", coded)) }
@@ -200,15 +204,18 @@ fun TidyScreen(m: AppModel) {
                 }
             }
             item { Panel {
+                Go("Rules", "Make your own, and keep them for people you add later", Glyph.FILTER, { m.go(Screen.Rules) })
                 Go("Mark this point", "Before a big clean-up, so you can come straight back", Glyph.FLAG, { marking = true })
                 Go("History and undo", "Undo one change, or go back to any point", Glyph.HISTORY, { m.go(Screen.History) })
             } }
         }
     }
     word?.let { f -> val w = f.word!!
+        var guess by remember(w) { mutableStateOf<Spot?>(null) }
+        LaunchedEffect(w) { if (m.medhaReady) m.guess(w, f.people.map { it.label }) { guess = it } }
         Sheet("What is \"$w\"?", { word = null }) {
             Text("It moves out of ${if (f.people.size == 1) "this name" else "these ${f.people.size} names"}.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-            Spot.entries.forEach { s -> ListItem({ Text(s.title) }, Modifier.clickable(role = Role.Button) { word = null; m.go(Screen.Preview("\"$w\" " + when (s) { Spot.GONE -> "leaves the name"; else -> "moves out of the name" }, Tidy.place(w, s, f.people))) },
+            Spot.entries.forEach { s -> ListItem({ Text(s.title) }, supportingContent = if (guess == s) ({ Text("Medha's guess", color = c.primary) }) else null, modifier = Modifier.clickable(role = Role.Button) { word = null; m.go(Screen.Preview("\"$w\" " + when (s) { Spot.GONE -> "leaves the name"; else -> "moves out of the name" }, Tidy.place(w, s, f.people))) },
                 leadingContent = { Mark(when (s) { Spot.COMPANY -> Glyph.CROWD; Spot.WORK -> Glyph.WORK; Spot.AREA -> Glyph.PLACE; Spot.GROUP -> Glyph.TAG; Spot.NICKNAME -> Glyph.PERSON; Spot.GONE -> Glyph.DELETE }, Rainbow[s.ordinal].fill) }, colors = Clear) }
             ListItem({ Text("It's part of the name") }, Modifier.clickable(role = Role.Button) { word = null; m.fine(f) }, supportingContent = { Text("I won't ask about it again") }, leadingContent = { Mark(Glyph.CHECK, c.soft) }, colors = Clear)
         }

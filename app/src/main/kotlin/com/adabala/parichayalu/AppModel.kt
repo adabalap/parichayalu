@@ -44,7 +44,11 @@ import com.adabala.parichayalu.core.ContactBook
 import com.adabala.parichayalu.core.ContactsCsv
 import com.adabala.parichayalu.core.Duplicate
 import com.adabala.parichayalu.core.Entry
-import com.adabala.parichayalu.core.Helpers
+import com.adabala.parichayalu.core.Brain
+import com.adabala.parichayalu.core.Rule
+import com.adabala.parichayalu.data.Medha
+import com.adabala.parichayalu.data.MedhaException
+import com.adabala.parichayalu.data.MedhaState
 import com.adabala.parichayalu.core.ImportProblem
 import com.adabala.parichayalu.core.ImportResult
 import com.adabala.parichayalu.core.Name
@@ -103,6 +107,9 @@ sealed interface Screen {
     /** Changes to many people, each one shown before it happens. */
     data class Preview(val title: String, val edits: List<com.adabala.parichayalu.core.Edit>) : Screen
     data object Tidy : Screen
+    data object Rules : Screen
+    data class Rule(val rule: com.adabala.parichayalu.core.Rule) : Screen
+    data object Medha : Screen
     data class Review(val plan: com.adabala.parichayalu.core.SheetPlan) : Screen
     data object Fonts : Screen
     data object Calls : Screen
@@ -156,10 +163,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var close by mutableStateOf<List<Contact>>(emptyList()); private set
     var groups by mutableStateOf<List<String>>(emptyList()); private set
     private var search by mutableStateOf(Search(emptyList()))
-    /** On-device helpers plug in here, for example Helpers(listOf(MedhaHelper(app))). See docs/ARCHITECTURE.md. */
-    private val helpers = Helpers()
 
-    fun find(query: String): List<Contact> = if (query.isBlank()) people else helpers.ask(query, search).people.mapNotNull(::person)
+    fun find(query: String): List<Contact> = if (query.isBlank()) people else search.find(query)
     var duplicates by mutableStateOf<List<Duplicate>>(emptyList()); private set
     var upcoming by mutableStateOf<List<Upcoming>>(emptyList()); private set
     var lapsed by mutableStateOf<List<Contact>>(emptyList()); private set
@@ -198,7 +203,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What People is showing. */
     var browse by mutableStateOf(Browse(null)); private set
     /** Opens People on a particular few. */
-    fun look(title: String, ids: Set<String>) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse = Browse(null, only = title to ids) }
+    fun look(title: String, ids: Set<String>, pick: Boolean = false) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse = Browse(null, only = title to ids).also { if (pick) it.picked = ids } }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     /** Top-level screens sit directly on Home, so Back always leads there. */
     fun tab(s: Screen) { home(); if (s != Screen.Home) go(s) }
@@ -212,6 +217,65 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** "Ravi plumber KPHB 98480 00077" as a person. Nothing is saved. */
     fun read(line: String): Contact = reader.read(line).let { d -> Contact(name = Name(given = d.given, family = d.family), phones = d.phones.map { Entry(it, "mobile") }, emails = listOf(d.email).filter { it.isNotEmpty() }.map { Entry(it) },
         jobTitle = d.work, company = d.company, addresses = if (d.area.isEmpty()) emptyList() else listOf(com.adabala.parichayalu.core.Address(extended = d.area)), groups = d.groups, notes = listOf(d.note).filter { it.isNotEmpty() }) }
+
+    // ---------- rules ----------
+    var rules by mutableStateOf(prefs.getString("rules", "")!!.split('\u001e').mapNotNull { r -> r.lines().takeIf { it.size > 2 }?.let { l -> Rule.read(l.drop(2).joinToString("\n"), l[0], l[1] == "auto") } }); private set
+    private fun keepRules(l: List<Rule>) { rules = l; prefs.edit().putString("rules", l.joinToString("\u001e") { it.id + "\n" + (if (it.auto) "auto" else "") + "\n" + it.write() }).apply() }
+    fun keepRule(r: Rule) {
+        // "from now on" starts now: everyone already here has met the rule
+        if (r.auto && rules.none { it.id == r.id && it.auto }) prefs.edit().putStringSet("met", people.map { it.id }.toSet()).apply()
+        keepRules(if (rules.any { it.id == r.id }) rules.map { if (it.id == r.id) r else it } else rules + r)
+    }
+    fun dropRule(id: String) { val old = rules; keepRules(rules.filter { it.id != id }); notice = Notice("Rule removed", "Undo") { keepRules(old) } }
+    /** How many it fits, and what would change. */
+    fun tryRule(r: Rule): Pair<Int, List<Edit>> { val l = people; return l.count { r.fits(it, phones) } to l.mapNotNull { r.run(it, phones) } }
+    fun runRule(r: Rule) {
+        work(null) {
+            val (_, edits) = withContext(Dispatchers.Default) { tryRule(r) }
+            if (r.deletes) { val ids = people.filter { r.fits(it, phones) }.map { it.id }.toSet(); if (ids.isEmpty()) notice = Notice("It fits nobody") else { look(r.title, ids, pick = true); notice = Notice("Check who is selected, then tap Delete at the top") } }
+            else if (edits.isEmpty()) notice = Notice("Nobody needs this right now") else go(Screen.Preview(r.title, edits))
+        }
+    }
+    /** Kept rules meet people added since. Each person is met once, so an undo is respected. */
+    private suspend fun newcomers(list: List<Contact>) {
+        val autos = rules.filter { it.auto }; if (autos.isEmpty()) return
+        val met = prefs.getStringSet("met", null).orEmpty(); val fresh = list.filter { it.id !in met }; if (fresh.isEmpty()) return
+        prefs.edit().putStringSet("met", list.map { it.id }.toSet()).apply()
+        val edits = withContext(Dispatchers.Default) { fresh.mapNotNull { c -> var x = c; autos.forEach { r -> r.run(x, phones)?.let { x = it.after } }; com.adabala.parichayalu.core.edit(c, x) } }
+        change(edits, if (edits.size == 1) "Your rule tidied ${edits[0].after.label}" else "Your rules tidied ${edits.size} new people")
+    }
+
+    // ---------- Medha, on this phone ----------
+    private val medha = Medha(app)
+    var medhaState by mutableStateOf(if (medha.hasKey) MedhaState.CHECKING else MedhaState.OFF); private set
+    val medhaReady get() = medhaState == MedhaState.READY
+    var medhaPort by mutableStateOf(medha.port); private set
+    var thinking by mutableStateOf(false); private set
+    private var thought: kotlinx.coroutines.Job? = null
+    fun checkMedha() { viewModelScope.launch { if (medha.hasKey && medhaState != MedhaState.READY) medhaState = MedhaState.CHECKING; medhaState = withContext(Dispatchers.IO) { medha.state() } } }
+    fun connectMedha(port: Int, key: String) { viewModelScope.launch { withContext(Dispatchers.IO) { medha.keep(port, key) }; medhaPort = port; checkMedha() } }
+    fun medhaInvitation() = medha.invitation()
+    fun medhaAnswered(data: android.content.Intent?) { viewModelScope.launch { if (withContext(Dispatchers.IO) { medha.accept(data) }) { medhaPort = medha.port; checkMedha() } else notice = Notice("Medha wasn't connected") } }
+    fun forgetMedha() { medha.forget(); medhaPort = medha.port; medhaState = MedhaState.OFF }
+    fun stopThinking() { thought?.cancel(); thinking = false }
+
+    /** One thought at a time, never on the main thread, and nothing it returns is applied here. */
+    private fun <T> ponder(ask: (Brain) -> T, done: (T) -> Unit) {
+        thought?.cancel(); thinking = true
+        thought = viewModelScope.launch {
+            val me = coroutineContext[kotlinx.coroutines.Job]
+            try { done(withContext(Dispatchers.IO) { ask(Brain(medha)) }) }
+            catch (e: MedhaException) { e.state?.let { medhaState = it }; notice = Notice(e.message!!) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { Trail.fault("asking Medha", e); notice = Notice("Medha couldn't do that just now") }
+            finally { if (thought === me) thinking = false }
+        }
+    }
+    fun askMedha(b: Browse) { val q = b.query; val list = people; ponder({ brain -> try { brain.ask(q, list) } catch (e: MedhaException) { if (e.message == Medha.TOO_LONG) brain.ask(q, list, 2500) else throw e } }) { b.answer = q to it } }
+    fun writeRule(words: String) { val g = groups; ponder({ it.rule(words, g, java.util.UUID.randomUUID().toString()) }) { r -> if (r == null) notice = Notice("Medha couldn't turn that into a rule. Try other words, or make it yourself.", "Rules") { go(Screen.Rules) } else go(Screen.Rule(r)) } }
+    fun sortNote(p: Contact, text: String, done: (List<Brain.Found>) -> Unit) = ponder({ it.sort(text, p, LocalDate.now()) }, done)
+    fun guess(word: String, names: List<String>, done: (com.adabala.parichayalu.core.Spot?) -> Unit) = ponder({ it.guess(word, names) }, done)
+    fun draft(p: Contact, about: String, done: (String) -> Unit) { val from = person(me)?.let { it.name.given.ifEmpty { it.label } }.orEmpty(); ponder({ it.message(p, about, from) }, done) }
 
     // ---------- keeping a large book tidy ----------
     /** What could be put right, most useful first. */
@@ -323,7 +387,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val list = people; val b = book ?: return@launch
             val index = withContext(Dispatchers.Default) { Search(list, search) }
             val calling = withContext(Dispatchers.Default) { list.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.filter { it.first.isNotEmpty() }.toMap() }
-            search = index; numbers = calling; listen()
+            search = index; numbers = calling; listen(); newcomers(list)
             reader = withContext(Dispatchers.Default) { com.adabala.parichayalu.core.OneLine(list) }; think()
             withContext(Dispatchers.Default) { com.adabala.parichayalu.data.Reminder.plan(context, list) }
             val today = LocalDate.now()
@@ -700,7 +764,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun left() { leftAt = android.os.SystemClock.elapsedRealtime() }
     fun returned() {
         if (lockOn && leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 60_000) shut = true
-        readAuto(); checkPhone(); checkPhoneApp(); glance()
+        readAuto(); checkPhone(); checkPhoneApp(); glance(); if (medha.hasKey) checkMedha()
     }
 
     // ---------- how Home looks ----------

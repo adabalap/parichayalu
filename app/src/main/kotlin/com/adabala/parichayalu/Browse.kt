@@ -18,5 +18,7 @@ class Browse(group: String?, var focus: Boolean = false, only: Pair<String, Set<
     var picked by mutableStateOf(emptySet<String>())
     /** A particular few, such as "Numbers with no name". */
     var only by mutableStateOf(only)
+    /** What Medha answered, and the words it answered. */
+    var answer by mutableStateOf<Pair<String, com.adabala.parichayalu.core.Brain.Answer>?>(null)
     val list = LazyListState()
 }

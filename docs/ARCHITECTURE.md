@@ -7,7 +7,7 @@
         |
   core  ------------------  plain Kotlin: every rule, fully testable
    |      |       |     \
- store  formats  sharing  helpers
+ store  formats  sharing  brain
    |      |       |        |
  Vault   files  PhoneSync  (nothing plugged in yet)
 ```
@@ -21,19 +21,27 @@ The parts on the bottom row can be replaced without touching the ones above them
 | Other apps | `Publisher` | caller ID, WhatsApp | assistants, watch, car |
 | Intelligence | `Helper` | none; built-in search answers | Medha |
 
-## Plugging in Medha, or any on-device model
+## Medha
 
-Implement `Helper` and add it to `Helpers(listOf(...))` in `AppModel`. Nothing else changes. The rules around it are
-already enforced and tested in `HelpersTest`:
+`Brain` holds what a model is used for, and `Mind` is the one function a model must offer. `data/Medha.kt` implements it over
+Medha's local web address, with the key sealed by the Keystore.
 
-- **It sees little.** A name, notes, groups, work and links. Never numbers, emails or addresses. Never private people, unless allowed.
-- **It cannot write.** It returns `Suggestion`s. `ContactBook.accept` applies one after the person says yes, and it can be undone.
-- **It can fail safely.** If it is missing, unavailable, wrong or crashes, built-in search answers.
+- The model's words are never trusted. People are picked by number from the list it was given, a rule may only look for words
+  that were in the request, and a detail from a note is kept only if the note says it. Days are worked out by `When`.
+- Nothing is applied by a model. A rule opens in the rule screen, details are ticked in the note, a message is edited and sent
+  by the person.
+- Numbers, emails, street addresses and private people are never sent.
+- The app works fully without it, and falls back to the built-in rules.
 
-A helper must be called off the main thread, so `AppModel.find` will need to become asynchronous when the first one arrives.
+The internet permission is there only for this. `res/xml/network.xml` allows 127.0.0.1 and nothing else, with no trusted
+certificates, `Medha.kt` is the only file allowed to open a connection, and the build and the on-device test check both.
+One limit: if Medha isn't running, another app on the phone could listen on its port. Nothing is sent until the person asks.
 
-Medha is reached today over a local web address, which needs Android's internet permission. Parichayalu does not have
-that permission and should not gain it. The connection should be a bound service in Medha that asks the person for consent.
+## Rules
+
+A `Rule` is tests and steps, kept as plain lines ("if name starts Nagaram HC", "then move group Nagaram HC"). The same lines are
+what a model writes. `place` compares letters and digits only, so H.C., HC- and hc are the same. A kept rule can meet people
+added later, once each, so an undo is respected. Rules that delete never run by themselves.
 
 ## Smart without a model
 
@@ -84,7 +92,7 @@ Off unless the person makes this their phone app. Then Android binds `CallServic
 
 ## Promises the build checks
 
-- The app has no internet permission.
+- The app can reach 127.0.0.1 and nothing else.
 - The database on disk is unreadable without its key.
 - People marked "Nothing" are never published, and turning sharing off removes everything the app added and nothing else.
 - A shared contact card never includes notes, links, groups or dates.

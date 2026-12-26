@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android counts talking to another app on the same phone as network use, so the internet permission is needed for Medha.
+  This file takes the internet back out of it: the only address allowed is the phone itself. Plain connections to anywhere
+  else are refused, and no certificate is trusted, so secure ones fail too. The build checks that it stays this way.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors />
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

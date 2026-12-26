@@ -93,6 +93,9 @@ fun AppUi(m: AppModel) {
                 Screen.Arrange -> ArrangeScreen(m)
                 is Screen.Preview -> PreviewScreen(m, s)
                 Screen.Tidy -> TidyScreen(m)
+                Screen.Rules -> RulesScreen(m)
+                is Screen.Rule -> RuleScreen(m, s.rule)
+                Screen.Medha -> MedhaScreen(m)
                 is Screen.Review -> ReviewScreen(m, s.plan)
                 Screen.Fonts -> FontsScreen(m)
                 Screen.Calls -> CallsScreen(m)
@@ -140,8 +143,10 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
             Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.duplicates.size).takeIf { it > 0 }) { m.go(Screen.Tidy) }
+            Item(Glyph.FILTER, "Rules") { m.go(Screen.Rules) }
             Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
             Item(Glyph.CHECK, "My contacts and phone app") { m.go(Screen.Default) }
+            Item(Glyph.CHAT, "Medha") { m.go(Screen.Medha) }
             Item(Glyph.PAINT, "Colours and font") { m.go(Screen.Fonts) }
             Item(Glyph.GEAR, "Settings") { m.go(Screen.Settings) }
         }
@@ -218,6 +223,7 @@ private fun OrganiseScreen(m: AppModel) {
             }
             Section("Tidy up") {
                 Go("Tidy my contacts", if (m.untidy.isEmpty()) "Nothing to put right" else "Fix many at once, and see each change first", Glyph.SPARK, { m.go(Screen.Tidy) }, m.untidy.size)
+                Go("Rules", "Move, replace, empty or fill in for everyone who fits", Glyph.FILTER, { m.go(Screen.Rules) })
                 Go("Same person?", if (m.duplicates.isEmpty()) "No doubles found" else "Compare and join doubles", Glyph.CROWD, { m.go(Screen.Same) }, m.duplicates.size)
                 Go("History and undo", "Undo one change, or go back to any point", Glyph.HISTORY, { m.go(Screen.History) })
             }
@@ -260,6 +266,7 @@ private fun SettingsScreen(m: AppModel) {
     Scaffold(topBar = { TopBar("Settings", m::back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Section("Colours and font") { Go("Colours and font", "Now in ${Letters.now.title}", Glyph.PAINT, { m.go(Screen.Fonts) }) }
+            Section("Intelligence") { Go("Medha", m.medhaState.text, Glyph.SPARK, { m.go(Screen.Medha) }) }
             Section("Home screen") {
                 val looks = listOf(3 to "Big tiles", 4 to "Small tiles", 0 to "Flower")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { looks.forEachIndexed { i, (n, name) -> SegmentedButton(m.across == n, { m.layOut(n) }, SegmentedButtonDefaults.itemShape(i, looks.size), icon = {}) { Text(name, maxLines = 1) } } }

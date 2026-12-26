@@ -18,11 +18,16 @@ jobs:
       - run: chmod +x gradlew
       - run: ./gradlew :core:test
       - run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:assembleTrial
-      - name: The app must not be able to reach the internet
+      - name: The app must not be able to reach anything but this phone
         run: |
-          APK=$(find app/build/outputs/apk/release -name '*.apk')
-          "$(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)aapt2" dump permissions "$APK" | tee /tmp/permissions
-          ! grep -q 'android.permission.INTERNET' /tmp/permissions
+          APK=$(find app/build/outputs/apk/release -name '*.apk'); AAPT="$(ls -d $ANDROID_HOME/build-tools/*/ | tail -1)aapt2"
+          "$AAPT" dump permissions "$APK"
+          "$AAPT" dump xmltree --file AndroidManifest.xml "$APK" | grep networkSecurityConfig
+          # one allowed address, no trusted certificates, and one file that opens connections
+          test "$(grep -o '<domain [^>]*>[^<]*' app/src/main/res/xml/network.xml | sed 's/.*>//')" = 127.0.0.1
+          grep -q '<trust-anchors />' app/src/main/res/xml/network.xml; ! grep -q '<certificates' app/src/main/res/xml/network.xml
+          test "$(grep -rlE 'java\.net\.|java\.nio\.channels|javax\.net|HttpURLConnection|Socket|WebView|DownloadManager|okhttp|ktor' app/src/main/kotlin core/src/main/kotlin)" = app/src/main/kotlin/com/adabala/parichayalu/data/Medha.kt
+          test "$(grep -oE '"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"' app/src/main/kotlin/com/adabala/parichayalu/data/Medha.kt)" = '"127.0.0.1"'
       - uses: actions/upload-artifact@v4
         with: { name: release, path: app/build/outputs/apk/release/*.apk }
       - uses: actions/upload-artifact@v4

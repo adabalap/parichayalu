@@ -3,7 +3,9 @@
 A private contacts app for Android. Your people live in an encrypted book on your phone, and leave it only when you say so.
 
 - **Starts empty.** It cannot read the phone's contacts until you allow it. After that it tells you when another app saves someone new, and copies nobody unless you say so.
-- **No internet permission.** It cannot send anything anywhere, and every build checks this.
+- **Locked to your phone.** Android wants the internet permission even for reaching another app on the same phone, which is how Medha is reached. So the app holds it, and is locked to 127.0.0.1: every other address is refused, no certificate is trusted, and one small file does all the talking. Every build checks this.
+- **Intelligence, if you want it.** Connect Medha, a model that runs on your phone, to ask loose questions, sort messy notes, write rules in your own words and draft messages. It never sees numbers, emails or private people, and never changes anything itself. Off until you connect it.
+- **Rules.** Move words out of names into a group, find and replace, empty or fill in a field, delete by number. See every change first, and keep a rule for people you add later.
 - **Remembers people, not only numbers.** Notes, family links, dates, and search in Telugu or English spelling.
 - **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Edit everyone in Excel and bring the changes back. Backups are encrypted with your passphrase, and can make themselves in a folder you choose. A page that needs no internet opens one on a computer.
 - **A flower of your closest people.** Turn it with a finger, and choose who sits on each petal.

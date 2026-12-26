@@ -72,13 +72,15 @@ fun PeopleScreen(m: AppModel) {
     var dividing by remember { mutableStateOf(false) }
     var choosing by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
+    var emptying by remember { mutableStateOf(false) }
     var parting by remember { mutableStateOf(false) }
     var changing by remember { mutableStateOf(false) }
     val box = remember { FocusRequester() }
     LaunchedEffect(b) { if (b.focus) { b.focus = false; box.requestFocus() } }
     val wish = remember(query, m.people, m.talks) { m.wish(query) }
-    val found = remember(m.people, m.talks, query, group, b.only, b.traits, b.order) {
-        val from = wish?.people ?: m.find(query).filter { p -> query.isNotBlank() || b.only?.let { p.id in it.second } ?: (group == null || group in p.groups) } // a search looks at everyone
+    val told = b.answer?.takeIf { it.first == query }?.second?.people?.takeIf { it.isNotEmpty() }
+    val found = remember(m.people, m.talks, query, group, b.only, b.traits, b.order, told) {
+        val from = told?.mapNotNull(m::person) ?: wish?.people ?: m.find(query).filter { p -> query.isNotBlank() || b.only?.let { p.id in it.second } ?: (group == null || group in p.groups) } // a search looks at everyone
         from.filter { m.fits(it, b.traits) }.let { l -> if (query.isBlank()) arrange(l, b.order, m.talks) else l }
     }
     // where we are inside a group that divides itself: Helpers, then Plumber, then KPHB
@@ -127,7 +129,8 @@ fun PeopleScreen(m: AppModel) {
         val scope = rememberCoroutineScope()
         Box(Modifier.padding(pad).fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(end = if (letters) 20.dp else 0.dp), state, contentPadding = PaddingValues(bottom = 88.dp)) {
-            if (wish != null) item(key = "wish") { WishCard(m, wish) { b.picked = wish.people.map { it.id }.toSet() } }
+            if (wish != null && told == null) item(key = "wish") { WishCard(m, wish) { b.picked = wish.people.map { it.id }.toSet() } }
+            if (query.isNotBlank() && (wish == null || wish.people.isEmpty())) item(key = "ask") { AskCard(m, b, found.isEmpty()) }
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (query.isBlank()) (if (inside.size == 1) "1 person" else "${inside.size} people") else "${found.size} found", style = Type.label, color = c.soft, modifier = Modifier.weight(1f))
@@ -138,7 +141,7 @@ fun PeopleScreen(m: AppModel) {
                         Box {
                             var open by remember { mutableStateOf(false) }
                             IconTap(Glyph.MORE, "Group options", { open = true })
-                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Divide by") }, { open = false; dividing = true }); DropdownMenuItem({ Text("Group ringtone") }, { open = false; ringing = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
+                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Select everyone") }, { open = false; b.picked = inside.map { it.id }.toSet() }); DropdownMenuItem({ Text("Empty a field") }, { open = false; emptying = true }); DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Divide by") }, { open = false; dividing = true }); DropdownMenuItem({ Text("Group ringtone") }, { open = false; ringing = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
                         }
                     }
                 }
@@ -186,6 +189,7 @@ fun PeopleScreen(m: AppModel) {
     }
     if (deleting) Ask("Delete ${if (chosen.size == 1) chosen[0].label else "${chosen.size} people"}?", "You can bring them back from History.", "Delete", { deleting = false; m.delete(chosen.map { it.id }, "${chosen.size} deleted"); b.picked = emptySet() }) { deleting = false }
     if (choosing) GroupSheet(m, group, { choosing = false }, ::show)
+    if (emptying) ClearSheet(m, inside, { emptying = false }) { emptying = false }
     if (filtering) FilterSheet(m, b) { filtering = false }
     if (changing) ManySheet(m, chosen, { changing = false }) { changing = false; b.picked = emptySet() }
     if (parting) by.getOrNull(path.size)?.let { x -> Sheet(x.title, { parting = false }) { parts.forEach { p -> ListItem({ Text(p.title.ifEmpty { x.empty }) }, Modifier.clickable(role = Role.Button) { b.path = path + p.title; parting = false }, leadingContent = { Mark(if (x == By.AREA) Glyph.PLACE else if (x == By.WORK) Glyph.WORK else Glyph.CROWD, if (p.title.isEmpty()) c.soft else c.hue(p.title)) }, trailingContent = { Text("${p.people.size}", style = Type.label, color = c.soft) }, colors = Clear) } } }
@@ -234,13 +238,21 @@ private fun NoteDialog(m: AppModel, p: Contact, close: () -> Unit) {
     val today = remember { LocalDate.now() }
     val on = remember(text) { When.find(text, today) }
     val bell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    AlertDialog(close, title = { Text("About ${p.name.given.ifEmpty { p.label }}") }, dismissButton = { TextButton(close) { Text("Cancel") } }, confirmButton = { TextButton({
-        val day = on.takeIf { remind }; m.note(p, text.trim(), day); close()
+    // what Medha found in the note, all ticked until the person says otherwise
+    var found by remember { mutableStateOf<List<Brain.Found>?>(null) }
+    var off by remember { mutableStateOf(emptySet<Int>()) }
+    AlertDialog({ m.stopThinking(); close() }, title = { Text("About ${p.name.given.ifEmpty { p.label }}") }, dismissButton = { TextButton({ m.stopThinking(); close() }) { Text("Cancel") } }, confirmButton = { TextButton({
+        val day = on.takeIf { remind }; val more = found.orEmpty().filterIndexed { i, _ -> i !in off }; m.stopThinking()
+        if (more.isEmpty()) m.note(p, text.trim(), day.takeIf { found.isNullOrEmpty() }) else m.save(more.fold(p.copy(notes = p.notes + text.trim())) { c, f -> f.apply(c) }.tidy(), "Noted, with ${if (more.size == 1) "1 detail" else "${more.size} details"}")
+        close()
         if (day != null && android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
     }, enabled = text.isNotBlank()) { Text("Save") } }, text = { Column {
         val box = remember { FocusRequester() }; LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
-        Field("What to remember", text, { text = it }, Modifier.focusRequester(box), caps = KeyboardCapitalization.Sentences, lines = 3)
-        if (on != null) FilterChip(remind, { remind = !remind }, { Text("Remind me ${dayText(on)}") }, Modifier.padding(top = 8.dp), leadingIcon = { Icon((if (remind) Glyph.CHECK else Glyph.DATE).icon, null, Modifier.size(18.dp)) })
+        Field("What to remember", text, { text = it; found = null; off = emptySet() }, Modifier.focusRequester(box), caps = KeyboardCapitalization.Sentences, lines = 3)
+        found?.let { l -> if (l.isEmpty()) Text("Medha found no details to pull out. The note is kept as it is.", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
+            else l.forEachIndexed { i, f -> Row(Modifier.fillMaxWidth().toggleable(i !in off, role = Role.Checkbox) { off = if (it) off - i else off + i }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(i !in off, null); Text(f.title, style = Type.body, modifier = Modifier.padding(start = 12.dp)) } } }
+        if (m.medhaReady && found == null && text.trim().length > 12) { if (m.thinking) Thinking(m, Modifier.padding(top = 8.dp)) else Link("Pull out the details with Medha", { m.sortNote(p, text.trim()) { found = it } }, glyph = Glyph.SPARK) }
+        if (!found.isNullOrEmpty()) { } else if (on != null) FilterChip(remind, { remind = !remind }, { Text("Remind me ${dayText(on)}") }, Modifier.padding(top = 8.dp), leadingIcon = { Icon((if (remind) Glyph.CHECK else Glyph.DATE).icon, null, Modifier.size(18.dp)) })
         else Text("Add a day for a reminder, like \"call back Tuesday\".", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
     } })
 }
@@ -321,6 +333,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
     var linking by remember { mutableStateOf(false) }
+    var writing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var grouping by remember { mutableStateOf(false) }
     fun missing() { m.notice = Notice("No app on this phone can do that") }
@@ -337,6 +350,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
                 DropdownMenu(open, { open = false }) {
                     DropdownMenuItem({ Text("Show QR code") }, { open = false; m.go(Screen.Qr(p.id)) })
                     DropdownMenuItem({ Text("Add to home screen") }, { open = false; if (!com.adabala.parichayalu.data.HomeScreen.pin(ctx, p, tint.fill.toArgb(), tint.on.toArgb(), m.teluguLetters)) m.notice = Notice("This phone's home screen doesn't take shortcuts") })
+                    if (m.medhaReady) DropdownMenuItem({ Text("Write a message with Medha") }, { open = false; writing = true })
                     DropdownMenuItem({ Text(if (m.me == p.id) "This isn't me" else "This is me") }, { open = false; m.thisIsMe(if (m.me == p.id) null else p.id) })
                 }
             }
@@ -413,6 +427,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
         }
     }
     if (noting) NoteDialog(m, p) { noting = false }
+    if (writing) MessageDialog(m, p) { writing = false }
     if (linking) LinkDialog(m, p) { linking = false }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> m.save(p.copy(groups = p.groups + g), "Added to $g") }
     if (deleting) Ask("Delete ${p.label}?", "They leave your book" + (if (m.sharing) ", caller ID and WhatsApp" else "") + ". You can bring them back from History.", "Delete", { deleting = false; m.back(); m.delete(listOf(p.id), "${p.label} deleted") }) { deleting = false }

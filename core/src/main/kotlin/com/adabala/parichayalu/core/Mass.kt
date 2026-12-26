@@ -22,6 +22,13 @@ fun differences(a: Contact, b: Contact): List<String> = buildList {
     (b.groups - a.groups.toSet()).forEach { add("Into $it") }; (a.groups - b.groups.toSet()).forEach { add("Out of $it") }
     if (a.callBy != b.callBy) add("Call by: ${b.callBy?.title ?: "automatic"}")
     if (a.privacy != b.privacy) add("What other apps see changes")
+    fun born(c: Contact) = c.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty()
+    line("Birthday", born(a), born(b))
+    if (a.photo != null && b.photo == null) add("Photo removed")
+    if (a.websites.isNotEmpty() && b.websites.isEmpty()) add("Website removed")
+    if (a.addresses.isNotEmpty() && b.addresses.isEmpty() && a.area == b.area) add("Address removed")
+    if (a.pastCompanies != b.pastCompanies) (b.pastCompanies - a.pastCompanies.toSet()).let { n -> if (n.isEmpty()) add("Past companies removed") else add("Past company: ${n.joinToString()}") }
+    if (a.followUps != b.followUps) (b.followUps - a.followUps.toSet()).let { n -> if (n.isEmpty()) add("Reminder removed") else n.forEach { add("Reminder: ${it.what}") } }
     if (isEmpty() && a != b) add("Other details change")
 }
 
@@ -34,24 +41,8 @@ private fun bare(w: String) = w.trim(*EDGE).lowercase()
 private fun words(s: String) = s.split(Regex("\\s+")).filter { it.isNotEmpty() }
 fun nameWords(c: Contact): List<String> = words(c.displayName.ifBlank { c.name.full }).map(::bare).filter { it.isNotEmpty() }
 
-private fun at(all: List<String>, part: List<String>): Int = if (part.isEmpty()) -1 else (all.size - part.size downTo 0).firstOrNull { i -> part.indices.all { bare(all[i + it]) == part[it] } } ?: -1
-
 /** Takes [phrase] out of the name, whichever parts it is spread over. Null when it isn't there, or when nothing would be left. */
-fun Contact.withoutWords(phrase: String): Contact? {
-    val part = words(phrase).map(::bare).filter { it.isNotEmpty() }
-    fun cut(list: List<Pair<Int, String>>): List<Pair<Int, String>>? {
-        val i = at(list.map { it.second }, part); if (i < 0) return null
-        return list.filterIndexed { n, w -> (n < i || n >= i + part.size) && bare(w.second).isNotEmpty() }.takeIf { it.isNotEmpty() }
-            ?.let { l -> if (i == 0) l else l.toMutableList().apply { val last = lastIndex; if (i > last) this[last] = this[last].first to this[last].second.trimEnd(',', '-', '/', '(', '|', ':', '–') } }
-    }
-    val parts = listOf(name.prefix, name.given, name.middle, name.family, name.suffix)
-    val shown = if (displayName.isBlank()) null else cut(words(displayName).map { 0 to it }) ?: return null
-    val left = if (name.full.isBlank()) null else cut(parts.flatMapIndexed { i, s -> words(s).map { i to it } })
-    if (left == null && shown == null) return null
-    fun of(i: Int) = left!!.filter { it.first == i }.joinToString(" ") { it.second }
-    val n = if (left == null) name else Name(of(0), of(1), of(2), of(3), of(4)).let { if (it.given.isEmpty() && it.family.isNotEmpty()) it.copy(given = it.family, family = "") else it }
-    return copy(name = n, displayName = shown?.joinToString(" ") { it.second } ?: "")
-}
+fun Contact.withoutWords(phrase: String): Contact? = renamed(phrase, How.HAS, "")
 
 /** Puts [value] where it belongs. A place already taken by something else is left alone, and the word becomes a note, so nothing is lost. */
 fun Contact.put(spot: Spot, value: String): Contact {
@@ -71,17 +62,21 @@ private fun shouting(s: String) = s.any { it.isLetter() } && words(s).any { w ->
 private fun whispering(s: String) = s.any { it.isLowerCase() } && s.none { it.isUpperCase() }
 /** RAVI KUMAR and ravi kumar become Ravi Kumar. Initials and short forms without a vowel (KTR) stay. */
 fun properCase(s: String) = Regex("\\p{L}[\\p{L}\\p{M}']*").replace(s) { m -> val w = m.value; if (w.length <= 3 && w == w.uppercase() && w.none { it in "AEIOUY" }) w else w.take(1).uppercase() + w.drop(1).lowercase() }
-private fun Contact.properName(): Contact = copy(name = with(name) { Name(properCase(prefix), properCase(given), properCase(middle), properCase(family), suffix) }, displayName = properCase(displayName))
+internal fun Contact.properName(): Contact = copy(name = with(name) { Name(properCase(prefix), properCase(given), properCase(middle), properCase(family), suffix) }, displayName = properCase(displayName))
+
+/** 1800 and 1860 numbers belong to businesses and never take a country code. */
+internal fun service(own: String) = Countries.home.code == "91" && own.startsWith("1")
 
 /** 98480 00077 as +91 98480 00077. Null when it already has a code or isn't a home number. */
 fun withCode(raw: String, phones: Phones): String? {
     if (raw.trim().firstOrNull()?.let { it == '+' || it == '＋' } != false || raw.any { it in ",;*#" }) return null
     val full = phones.normalize(raw); val home = "+" + Countries.home.code
     if (!full.startsWith(home) || full.length != home.length + Countries.home.length) return null
-    val own = full.removePrefix(home); val half = own.length / 2
+    val own = full.removePrefix(home); if (service(own)) return null
+    val half = own.length / 2
     return "$home ${own.take(half)} ${own.drop(half)}"
 }
-private fun Contact.coded(phones: Phones) = copy(phones = this.phones.map { e -> withCode(e.value, phones)?.let { e.copy(value = it) } ?: e })
+internal fun Contact.coded(phones: Phones) = copy(phones = this.phones.map { e -> withCode(e.value, phones)?.let { e.copy(value = it) } ?: e })
 
 // ---------- learning from one edit ----------
 
@@ -90,7 +85,7 @@ data class Lesson(val title: String, val edits: List<Edit>)
 
 object Lessons {
     private val FREE = setOf("gmail.com", "yahoo.com", "yahoo.co.in", "outlook.com", "hotmail.com", "live.com", "icloud.com", "me.com", "rediffmail.com", "proton.me", "protonmail.com", "aol.com", "msn.com")
-    private fun domains(c: Contact) = c.emails.map { it.value.substringAfter('@', "").lowercase() }.filter { it.isNotEmpty() && it !in FREE }.toSet()
+    internal fun domains(c: Contact) = c.emails.map { it.value.substringAfter('@', "").lowercase() }.filter { it.isNotEmpty() && it !in FREE }.toSet()
 
     /** Looks at what changed in one person and finds others who need the same. Null when the change was only about them. */
     fun learn(before: Contact, after: Contact, people: List<Contact>, phones: Phones = Phones()): Lesson? {
@@ -136,6 +131,10 @@ object Lessons {
 private val STRAY = Regex("^[~*._,\\-#|/\\s]+|[~*_,\\-#|/\\s]+\$")
 private fun neat(s: String) = s.replace(STRAY, "").replace(Regex("\\s{2,}"), " ").ifBlank { s }
 
+private val LEGAL = Regex("[,\\s]+(pvt|private|ltd|limited|inc|llc|llp|plc|corp|corporation|co)\\b\\.?", RegexOption.IGNORE_CASE)
+/** The words of a name, with H.C. and HC the same, and "HC-Kiran" two words. */
+private fun tokens(c: Contact) = c.displayName.ifBlank { c.name.full }.split(Regex("[\\s\\-_/|,()\\[\\]:]+")).map(::squash).filter { it.isNotEmpty() }
+
 /** Something untidy in the book. Either [edits] put it right, or [word] needs a place, or [people] need a look. */
 data class Finding(val key: String, val title: String, val detail: String, val edits: List<Edit> = emptyList(), val word: String? = null, val people: List<Contact> = emptyList())
 
@@ -144,7 +143,7 @@ object Tidy {
     private val SURNAMES = ("Reddy Rao Kumar Sharma Naidu Chowdary Chowdhury Choudhary Raju Varma Verma Gupta Singh Patel Shah Nair Menon Iyer Iyengar Pillai Das Dey Sen Bose Ghosh Banerjee Mukherjee Chatterjee Roy Dutta Mishra Pandey Tiwari Dubey Trivedi Joshi Desai Mehta Jain Agarwal Aggarwal Bansal Goyal Mittal " +
         "Khan Ahmed Ahmad Ali Syed Shaik Sheikh Mohammed Mohammad Hussain Begum Fatima Ansari Qureshi Prasad Murthy Murty Sastry Shastri Sarma Goud Gowda Shetty Hegde Kamath Pai Bhat Kulkarni Deshpande Patil Pawar Jadhav Chavan Shinde More Yadav Chauhan Rathore Thakur Malik Kapoor Khanna Malhotra Arora Mehra Chopra Sethi Bhatia Gill Sandhu Kaur Dhillon " +
         "Lakshmi Devi Kumari Rani Priya Sri Sree Babu Krishna Ram Sai Teja Chandra Mohan Venkat Narayana Swamy Swami Gandhi Nath Lal Raj Dev Anand Srinivas Ramesh Suresh Rajesh Mahesh Ganesh Naresh Kiran Ravi Vijay Anil Sunil Smith Jones Brown Williams Johnson Miller Davis Garcia Wilson Thomas George John Joseph Mathew Mathews Philip Jacob Fernandes DSouza Pinto " +
-        "Garu Uncle Aunty Auntie Anna Akka Amma Nanna Bhai Didi Sir Madam Bava Mama Pinni Babai Attha Thatha Tata Jr Sr II III").split(' ').map(Telugu::fold).toSet()
+        "Venkata Siva Naga Durga Anjali Anitha Sunitha Kavitha Swathi Divya Pooja Sandeep Praveen Naveen Ajay Sanjay Ashok Manoj Santosh Rahul Rohit Amit Arun Karthik Hari Gopal Satya Surya Bhaskar Madhu Padma Radha Sita Uma Dr Mr Mrs Ms Prof Garu Uncle Aunty Auntie Anna Akka Amma Nanna Bhai Didi Sir Madam Bava Mama Pinni Babai Attha Thatha Tata Jr Sr II III").split(' ').map(Telugu::fold).toSet()
 
     /** Moves [word] out of every name that has it. */
     fun place(word: String, spot: Spot, people: List<Contact>, value: String = word): List<Edit> = people.mapNotNull { c -> c.withoutWords(word)?.put(spot, value)?.let { edit(c, it) } }
@@ -153,32 +152,49 @@ object Tidy {
         fun some(l: List<Contact>) = l.take(3).joinToString(", ") { it.label } + if (l.size > 3) " and ${l.size - 3} more" else ""
         fun fix(key: String, title: String, change: (Contact) -> Contact?) { val e = people.mapNotNull { c -> change(c)?.let { edit(c, it) } }; if (e.isNotEmpty()) add(Finding(key, title, some(e.map { it.before }), e)) }
 
-        // names that end the same way usually hold a company, a trade or a place
-        val ends = LinkedHashMap<String, MutableList<Contact>>()
-        people.forEach { c -> val w = nameWords(c); if (w.size >= 2) for (n in 1..minOf(2, w.size - 1)) ends.getOrPut(w.takeLast(n).joinToString(" ")) { ArrayList() } += c }
+        // names that begin or end the same way usually hold a group, a company, a trade or a place
+        val shared = LinkedHashMap<Pair<Boolean, String>, MutableList<Contact>>()
+        people.forEach { c -> val w = tokens(c); if (w.size >= 2) { for (n in 1..minOf(2, w.size - 1)) shared.getOrPut(false to w.takeLast(n).joinToString(" ")) { ArrayList() } += c; for (n in 1..minOf(3, w.size - 1)) shared.getOrPut(true to w.take(n).joinToString(" ")) { ArrayList() } += c } }
         val companies = people.map { Telugu.fold(it.company) }.filter { it.isNotBlank() }.toSet(); val trades = OneLine.TRADES.map(Telugu::fold).toSet() + people.map { Telugu.fold(it.jobTitle) }.filter { it.isNotBlank() }
         val areas = people.map { Telugu.fold(it.area) }.filter { it.isNotBlank() }.toSet(); val groups = people.flatMap { it.groups }.map(Telugu::fold).toSet()
         val taken = HashSet<String>()
         fun known(f: String) = f in companies || f in trades || f in areas || f in groups
-        ends.entries.filter { (w, l) -> w.any { it.isLetter() } && w.length > 1 && Telugu.fold(w).let { f -> known(f) || l.size >= 3 && f !in SURNAMES } }
-            .sortedWith(compareByDescending<Map.Entry<String, List<Contact>>> { known(Telugu.fold(it.key)) }.thenByDescending { it.value.size }.thenByDescending { it.key.length }).forEach { (w, l) ->
-                val ids = l.map { it.id }.toSet(); val key = w.split(' ').last()
+        /** First words are often just first names, so they need more proof than last words. */
+        fun odd(first: Boolean, w: String, n: Int): Boolean { val f = Telugu.fold(w); if (w.none { it.isLetter() } || w.length < 2) return false; if (known(f)) return !first || n >= 2 || ' ' in w || f !in SURNAMES
+            val all = w.split(' ').map(Telugu::fold); return if (first) (if (all.size > 1) n >= 3 && all.any { it !in SURNAMES } else n >= 6 && f !in SURNAMES) else n >= 3 && f !in SURNAMES }
+        shared.entries.filter { (k, l) -> odd(k.first, k.second, l.size) }
+            // the longest wording that nearly everyone shares: "Nagaram HC", not "Nagaram"
+            .sortedWith(compareByDescending<Map.Entry<Pair<Boolean, String>, List<Contact>>> { known(Telugu.fold(it.key.second)) }.thenByDescending { it.value.size * (1 + it.key.second.split(' ').size) }).forEach { (k, l) ->
+                val (first, w) = k; val part = w.split(' '); val key = "$first " + if (first) part.first() else part.last()
                 if (key in taken || size >= 8) return@forEach
                 taken += key
-                val shown = l.first().let { c -> words(c.displayName.ifBlank { c.name.full }).takeLast(w.split(' ').size).joinToString(" ").trim(*EDGE) }
-                add(Finding("word $w ${ids.size}", if (l.size == 1) "\"$shown\" is part of a name" else "\"$shown\" is in ${l.size} names", some(l) + ". Is it a company, their work or a place?", word = shown, people = l))
+                val shown = l.map { c -> val t = c.displayName.ifBlank { c.name.full }; place(t, w, if (first) How.STARTS else How.ENDS, true)?.let { t.substring(it) }.orEmpty() }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return@forEach
+                add(Finding("word $w ${l.size}", if (l.size == 1) "\"$shown\" is part of a name" else "\"$shown\" is in ${l.size} names", some(l) + ". Is it a group, a company, their work or a place?", word = shown, people = l))
             }
+        // numbers people typed into the name
+        fix("inname", "Numbers and emails typed into names") { c -> val t = c.displayName.ifBlank { c.name.full }; val m = Regex("[+]?\\d[\\d ()-]{8,16}\\d").find(t)?.value?.trim(); val e = Regex("[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+").find(t)?.value; val x = m ?: e
+            if (x == null) null else c.withoutWords(x)?.let { n -> if (m != null) (if (n.phones.any { phones.same(it.value, m) }) n else n.copy(phones = n.phones + Entry(m, "mobile"))) else n.copy(emails = n.emails + Entry(e!!)) } }
+        fix("commas", "Family name first, with a comma") { c -> val t = c.displayName.ifBlank { c.name.full }.trim(); val p = t.split(',').map { it.trim() }; if (p.size == 2 && p.all { it.isNotEmpty() && ' ' !in it && it.all(Char::isLetter) } && Telugu.fold(p[1]) !in trades && !known(Telugu.fold(p[1]))) c.copy(displayName = "", name = Name(given = p[1], family = p[0])) else null }
         fix("codes", "Numbers without a country code") { it.coded(phones).takeIf { n -> n != it } }
         fix("capitals", "Names all in capitals or small letters") { c -> val s = c.displayName.ifBlank { c.name.full }; if (shouting(s) || whispering(s)) c.properName() else null }
         fix("repeats", "The same number or email twice") { c -> val p = c.phones.distinctBy { phones.normalize(it.value).ifEmpty { it.value } }; val e = c.emails.distinctBy { it.value.lowercase() }; if (p.size < c.phones.size || e.size < c.emails.size) c.copy(phones = p, emails = e) else null }
         fix("marks", "Stray marks in names") { c -> c.copy(name = Name(neat(c.name.prefix), neat(c.name.given), neat(c.name.middle), neat(c.name.family), neat(c.name.suffix)), displayName = neat(c.displayName)).takeIf { it != c } }
         // one spelling for each company, work, area and group
-        fun one(list: List<String>): Map<String, String> = list.filter { it.isNotBlank() }.groupBy { Telugu.fold(it).trim() }.values.filter { it.toSet().size > 1 }.flatMap { l -> val best = l.groupingBy { it }.eachCount().entries.maxWith(compareBy({ it.value }, { it.key.any(Char::isLowerCase) && it.key.first().isUpperCase() })).key; l.toSet().filter { it != best }.map { it to best } }.toMap()
+        fun one(list: List<String>): Map<String, String> = list.filter { it.isNotBlank() }.groupBy { squash(Telugu.fold(it.replace(LEGAL, ""))) }.values.filter { it.toSet().size > 1 }.flatMap { l -> val best = l.groupingBy { it }.eachCount().entries.maxWith(compareBy({ it.value }, { it.key.any(Char::isLowerCase) && it.key.first().isUpperCase() })).key; l.toSet().filter { it != best }.map { it to best } }.toMap()
         val co = one(people.map { it.company }); val jo = one(people.map { it.jobTitle }); val gr = one(people.flatMap { it.groups })
         fix("spellings", "One thing spelled two ways") { c -> c.copy(company = co[c.company] ?: c.company, jobTitle = jo[c.jobTitle] ?: c.jobTitle, groups = c.groups.map { gr[it] ?: it }.distinct()).takeIf { it != c } }
+        // what the rest of the book already knows
+        val mail = people.filter { it.company.isNotBlank() }.flatMap { c -> Lessons.domains(c).map { it to c.company } }.groupBy({ it.first }, { it.second }).mapNotNull { (d, l) -> l.groupingBy { it }.eachCount().maxBy { it.value }.takeIf { it.value >= 2 && it.value * 10 >= l.size * 8 }?.let { d to it.key } }.toMap()
+        fix("mail", "Company known from their work email") { c -> if (c.company.isNotBlank()) null else Lessons.domains(c).firstNotNullOfOrNull { mail[it] }?.let { c.copy(company = it) } }
+        val teams = people.filter { it.company.isNotBlank() }.groupBy { Telugu.fold(it.company) }.filterValues { it.size >= 4 }.mapNotNull { (k, l) -> l.flatMap { it.groups }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.takeIf { it.value >= 3 && it.value * 10 >= l.size * 7 && it.value < l.size }?.let { k to it.key } }.toMap()
+        fix("teams", "Left out of a group their colleagues are in") { c -> teams[Telugu.fold(c.company)]?.takeIf { c.company.isNotBlank() && it !in c.groups }?.let { c.copy(groups = c.groups + it) } }
+        fix("echo", "The same thing said twice") { c -> val nick = c.nicknames.filter { !it.equals(c.name.full, true) && !it.equals(c.label, true) }; val past = c.pastCompanies.filter { Telugu.fold(it) != Telugu.fold(c.company) }; val notes = c.notes.filter { n -> listOf(c.label, c.company, c.jobTitle).none { it.isNotBlank() && it.equals(n.trim(), true) } }
+            if (nick.size < c.nicknames.size && c.name.full.isNotBlank() || past.size < c.pastCompanies.size || notes.size < c.notes.size) c.copy(nicknames = if (c.name.full.isNotBlank()) nick else c.nicknames, notes = notes).withPast(past) else null }
         fun look(key: String, title: String, test: (Contact) -> Boolean) { val l = people.filter(test); if (l.isNotEmpty()) add(Finding(key, title, some(l), people = l)) }
         look("noway", "No number and no email") { it.phones.isEmpty() && it.emails.isEmpty() }
         look("noname", "Numbers with no name") { it.name.full.isBlank() && it.displayName.isBlank() && it.nicknames.isEmpty() && it.company.isBlank() }
+        look("mails", "Emails that can't be right") { c -> c.emails.any { !Regex("[^\\s@,;]+@[^\\s@,;]+\\.[^\\s@,;.]{2,}").matches(it.value.trim()) } }
+        look("born", "Birthdays that can't be right") { c -> c.dates.any { d -> d.label == "birthday" && runCatching { !d.value.startsWith("--") && java.time.LocalDate.parse(d.value).let { it > java.time.LocalDate.now() || it.year < 1905 } }.getOrDefault(false) } }
         look("short", "Numbers that look incomplete") { c -> c.phones.any { p -> phones.normalize(p.value).let { n -> !n.startsWith("+") && n.count(Char::isDigit) in 6..9 && !n.startsWith("1800") } } }
     }
 }

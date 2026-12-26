@@ -204,9 +204,39 @@ class JourneyTest {
         // several into one, choosing what stays
         ui { m.home(); m.notice = null; m.go(Screen.Compare(Duplicate(listOf("x1", "x2"), Match.LIKELY, "You chose them"))) }; sees("Join into one"); shot("99-choose"); tap("Latha"); tap("98480 11101".replace(" ", "")); tap("Join"); until("one") { listOf("x1", "x2").mapNotNull(m::person).singleOrNull()?.label == "Latha" }
         m.people.single { it.label == "Latha" }.let { assertEquals("9848011102", it.phones.single().value); assertEquals(listOf("Kiran"), it.nicknames) }
+        // rules: a prefix becomes a group, a field is emptied, and a kept rule meets someone new
+        ui { m.notice = null; m.saveAll(listOf("Nagaram HC Mohan", "NAGARAM H.C. Farah", "Nagaram HC-Joel").mapIndexed { i, n -> Contact(id = "n$i", name = Name(given = n), phones = listOf(Entry("+91 98480 3330$i", "mobile")), notes = listOf("Block $i")) }, "x"); m.notice = null; m.home(); m.go(Screen.Rules) }; sees("Ready-made"); shot("100-rules")
+        tap("Move words out of names into a group"); rule.onNode(hasSetTextAction() and hasText("Words")).performTextInput("nagaram hc"); sees("3 people would change"); rule.onNode(hasSetTextAction() and hasText("Group name, if it's different")).performTextInput("Nagaram HC"); shot("101-rule")
+        ui { m.keepRule(com.adabala.parichayalu.core.Rule.read("if name starts Nagaram HC\nthen move group Nagaram HC", "kept", true)!!) }; tap("Next"); sees("Check the changes"); shot("102-rule-preview"); tap("Change 3"); until("the homes") { m.people.count { "Nagaram HC" in it.groups } == 3 && m.person("n1")!!.label == "Farah" }
+        ui { m.notice = null; m.save(Contact(id = "n9", name = Name(given = "Nagaram HC Lina"), phones = listOf(Entry("+91 98480 33309", "mobile")))) }; until("the kept rule") { m.person("n9")?.let { it.label == "Lina" && it.groups == listOf("Nagaram HC") } == true }
+        ui { m.notice = null; m.tab(Screen.People(group = "Nagaram HC")) }; rule.onNodeWithContentDescription("Group options").performClick(); tap("Empty a field"); sees("Empty which field?"); shot("103-empty"); rule.onAllNodesWithText("Notes").onLast().performClick(); tap("Change 3"); until("no notes") { m.people.filter { "Nagaram HC" in it.groups }.all { it.notes.isEmpty() } }
+        ui { m.runRule(com.adabala.parichayalu.core.Rule.read("if number ends 33309\nthen delete", "d")!!) }; sees("1 selected"); assertNotNull("nothing goes until it's tapped", m.person("n9")); ui { m.dropRule("kept"); m.notice = null; m.home() }
+
+        // Medha, played by a small server on this phone's own address
+        val heard = java.util.Collections.synchronizedList(ArrayList<String>()); val server = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
+        Thread { while (!server.isClosed) try { server.accept().use { s ->
+            val input = s.getInputStream(); val head = StringBuilder(); while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+            val size = Regex("(?i)content-length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0; val raw = ByteArray(size); var at = 0; while (at < size) at += input.read(raw, at, size - at); val body = String(raw)
+            val path = head.split(' ')[1]; val allowed = "Bearer right-key" in head; if (path == "/health" && "Bearer" in head) heard += "KEY LEAKED"
+            val (code, out) = when {
+                path == "/health" -> 200 to "{\"status\":\"ok\",\"modelLoaded\":true}"; !allowed -> 401 to "{\"error\":\"no\"}"; path == "/v1/models" -> 200 to "{\"data\":[]}"
+                else -> { heard += body; val msgs = org.json.JSONObject(body).getJSONArray("messages"); val sys = msgs.getJSONObject(0).getString("content"); val user = msgs.getJSONObject(1).getString("content")
+                    val say = when { "search a personal" in sys -> "PEOPLE: " + (Regex("(\\d+)\\. Yadagiri").find(user)?.groupValues?.get(1) ?: "none") + "\nANSWER: Yadagiri fixed the terrace line."; "write one rule" in sys -> "if group is Useful\nthen clear note"; "read a note" in sys -> "COMPANY: Amex\nAREA: Paris\nTODO: Send the caterer's number"; "what kind of word" in sys -> "GROUP"; else -> "Happy birthday! Hope the day is lovely." }
+                    Thread.sleep(700); 200 to org.json.JSONObject().put("choices", org.json.JSONArray().put(org.json.JSONObject().put("message", org.json.JSONObject().put("role", "assistant").put("content", "<think>hm</think>" + say)))).toString() } }
+            val b = out.toByteArray(); s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Type: application/json\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
+        } } catch (_: Exception) { } }.start()
+        ui { m.go(Screen.Medha) }; sees("Not connected"); shot("110-medha"); ui { m.connectMedha(server.localPort, "wrong") }; sees("Medha didn't accept the key"); ui { m.connectMedha(server.localPort, "right-key") }; sees("Connected"); shot("111-connected")
+        assertFalse("the key is not kept in the open", app.getSharedPreferences("medha", 0).all.values.any { "right-key" in it.toString() })
+        ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)) }; rule.onNode(hasSetTextAction()).performTextInput("who repaired that leak on our roof"); tap("Ask Medha"); sees("Yadagiri fixed the terrace line."); sees("Yadagiri"); shot("112-answer"); assertFalse("numbers stay home", heard.any { "98480" in it })
+        rule.onNode(hasSetTextAction()).performTextReplacement("empty the notes of all the Useful ones please"); tap("Write the rule"); sees("People whose"); sees("Notes"); shot("113-written"); ui { m.home() }
+        ui { m.go(Screen.Person("us", noting = true)) }; rule.onNodeWithText("What to remember").performTextInput("She moved to Amex. Send the caterer's number on Tuesday"); tap("Pull out the details with Medha"); sees("Company: Amex"); sees("Remind me: Send the caterer's number"); rule.onAllNodesWithText("Area: Paris").assertCountEquals(0); shot("114-note"); tap("Save"); until("the details") { m.person("us")!!.let { it.company == "Amex" && it.followUps.size == 1 && it.notes.last().startsWith("She moved") } }
+        ui { m.home(); m.notice = null }; server.close(); ui { m.checkMedha() }; until("away") { m.medhaState == com.adabala.parichayalu.data.MedhaState.AWAY }; assertFalse("the key only goes where it should", "KEY LEAKED" in heard); ui { m.forgetMedha() }
+        // and nowhere but this phone
+        for (far in listOf("http://10.0.2.2/", "http://example.com/", "https://example.com/", "https://www.google.com/")) assertThrows(far, java.io.IOException::class.java) { (java.net.URL(far).openConnection() as java.net.HttpURLConnection).run { connectTimeout = 5000; readTimeout = 5000; responseCode } }
+
         // and the whole book back to where it was
         ui { m.home(); m.notice = null; m.go(Screen.History) }; sees("Before tidying"); shot("99b-history"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Before tidying")); val mark = m.history!!.first { it.action == "Point: Before tidying" }.id
-        ui { m.goBack(mark) }; until("as it was") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() && calm.all { m.person(it.id) == it } }; ui { m.dropGroup("Colleagues"); m.notice = null; m.home() }
+        ui { m.goBack(mark) }; until("as it was") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() && calm.all { m.person(it.id) == it } }; ui { m.dropGroup("Colleagues"); m.dropGroup("Nagaram HC"); m.notice = null; m.home() }
         // someone WhatsApp knows: the row it leaves is what starts the call
         val known = app.contentResolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(
             ContentProviderOperation.newInsert(RawContacts.CONTENT_URI).withValue(RawContacts.ACCOUNT_TYPE, null).withValue(RawContacts.ACCOUNT_NAME, null).build(),
