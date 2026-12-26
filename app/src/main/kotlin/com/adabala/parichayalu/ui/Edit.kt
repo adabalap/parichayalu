@@ -78,6 +78,10 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     var grouping by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     var cropping by remember { mutableStateOf(picture) }
+    var again by remember { mutableStateOf<com.adabala.parichayalu.core.Photo?>(null) }
+    var sourcing by remember { mutableStateOf(false) }
+    // the camera app takes it and writes it here, so this app needs no camera permission
+    val shoot = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) cropping = snap(ctx) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         cropping = uri
     }
@@ -122,14 +126,14 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
         TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ if (isNew) m.save(now) { m.back(); m.go(Screen.Person(now.id)) } else m.saveEdit(start, now) { m.back() } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
     }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val choose = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            val choose = { sourcing = true }
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(104.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = Role.Button, onClick = choose).semantics { contentDescription = if (photo == null) "Add a photo" else "Change photo" }) {
                     if (now.label.isNotEmpty() || photo != null) Face(now, 96.dp, m.teluguLetters, Modifier.align(Alignment.Center))
                     else Box(Modifier.size(96.dp).align(Alignment.Center).clip(CircleShape).background(c.panel), contentAlignment = Alignment.Center) { Icon(Glyph.PERSON.icon, null, Modifier.size(40.dp), tint = c.soft) }
                     Box(Modifier.size(34.dp).align(Alignment.BottomEnd).clip(CircleShape).background(c.ground), contentAlignment = Alignment.Center) { Box(Modifier.size(28.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon((if (photo == null) Glyph.ADD else Glyph.EDIT).icon, null, Modifier.size(16.dp), tint = c.scheme.onPrimary) } }
                 }
-                if (photo != null) Link("Remove photo", { photo = null })
+                if (photo != null) Link("Edit photo", { again = photo })
             }
             if (isNew && !start.hasContent || isNew && start.phones.isNotEmpty() && start.label == start.phones[0].value) Panel {
                 Line(Glyph.EDIT, "All in one line", line, ::fill, caps = KeyboardCapitalization.Words, wraps = true)
@@ -210,7 +214,14 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
             state.selectedDateMillis?.let { val d = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString(); if (which < 0) birthday = d else dates[which] = dates[which].copy(value = d) }; picking = null
         }) { Text("Set") } }, dismissButton = { TextButton({ picking = null }) { Text("Cancel") } }) { DatePicker(state) }
     }
-    cropping?.let { uri -> CropDialog(uri, { cropping = null; m.notice = Notice("That picture could not be opened") }, { cropping = null }) { photo = it; cropping = null } }
+    again?.let { p -> CropDialog({ opened(p) }, false, { again = null; m.notice = Notice("That picture could not be opened") }, { again = null }) { photo = it; again = null } }
+    if (sourcing) Sheet(if (photo == null) "Add a photo" else "Change the photo", { sourcing = false }) {
+        @Composable fun Way(g: Glyph, name: String, run: () -> Unit) = ListItem({ Text(name) }, Modifier.clickable(role = Role.Button) { sourcing = false; run() }, leadingContent = { Mark(g, Rainbow[g.ordinal * 3 % Rainbow.size].fill) }, colors = Clear)
+        Way(Glyph.PICTURE, "Choose from your pictures") { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        Way(Glyph.PHOTO, "Take a photo") { runCatching { shoot.launch(snap(ctx)) }.onFailure { m.notice = Notice("This phone has no camera app") } }
+        photo?.let { p -> Way(Glyph.EDIT, "Edit this photo") { again = p }; Way(Glyph.DELETE, "Remove it") { photo = null } }
+    }
+    cropping?.let { uri -> CropDialog({ load(it, uri) }, true, { cropping = null; m.notice = Notice("That picture could not be opened") }, { cropping = null }) { photo = it; cropping = null } }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> if (g !in groups) groups += g }
     if (leaving) Ask("Leave without saving?", "Your changes to ${now.label.ifEmpty { "this person" }} will be lost.", "Leave", { leaving = false; m.back() }) { leaving = false }
 }
@@ -223,3 +234,6 @@ private fun LabelMenu(label: String, options: List<String>, onPick: (String) -> 
         DropdownMenu(open, { open = false }) { (options + label).filter { it.isNotEmpty() }.distinct().forEach { l -> DropdownMenuItem({ Text(l.replaceFirstChar(Char::uppercase)) }, { onPick(l); open = false }) } }
     }
 }
+
+/** Where the camera leaves a picture. One place, so it can still be found if Android closed the app meanwhile. */
+private fun snap(c: android.content.Context): android.net.Uri = androidx.core.content.FileProvider.getUriForFile(c, c.packageName + ".files", java.io.File(c.cacheDir, "share").apply { mkdirs() }.resolve("camera.jpg"))

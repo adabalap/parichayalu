@@ -104,6 +104,10 @@ private val Camera = drawn("Video", "M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1
 private val CameIn = drawn("Incoming", "M20 5.41L18.59 4 7 15.59V9H5v10h10v-2H8.41z")
 private val WentOut = drawn("Outgoing", "M9 5v2h6.59L4 18.59 5.41 20 17 8.41V15h2V5z")
 private val NotTaken = drawn("Missed", "M19.59 7L12 14.59 6.41 9H11V7H3v8h2v-4.59l7 7 9-9z")
+private val Mirror = drawn("Flip", "M15 21h2v-2h-2v2zm4-12h2V7h-2v2zM3 5v14c0 1.1.9 2 2 2h4v-2H5V5h4V3H5c-1.1 0-2 .9-2 2zm16-2v2h2c0-1.1-.9-2-2-2zm-8 20h2V1h-2v22zm8-6h2v-2h-2v2zM15 5h2V3h-2v2zm4 8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2z")
+private val Frame = drawn("Whole", "M5 5h5V3H3v7h2V5zm0 9H3v7h7v-2H5v-5zm14 5h-5v2h7v-7h-2v5zm0-14v5h2V3h-7v2h5z")
+private val Lens = drawn("Camera", "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z")
+private val Gallery = drawn("Pictures", "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z")
 private val Barred = drawn("Block", "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z")
 
 enum class Glyph(val icon: ImageVector) {
@@ -111,7 +115,7 @@ enum class Glyph(val icon: ImageVector) {
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check), MORE(Icons.Outlined.MoreVert), LOCK(Icons.Outlined.Lock),
     MENU(Icons.Outlined.Menu), DATE(Icons.Outlined.DateRange), PLACE(Icons.Outlined.Place), DOWN(Icons.Outlined.ArrowDropDown), CROWD(Crowd), CHAT(Bubble), WORK(Case), TAG(Tag), LINK(Chain), HISTORY(Clock),
-    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera), IN(CameIn), OUT(WentOut), MISSED(NotTaken), BLOCK(Barred),
+    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera), IN(CameIn), OUT(WentOut), MISSED(NotTaken), BLOCK(Barred), FLIP(Mirror), WHOLE(Frame), PHOTO(Lens), PICTURE(Gallery),
 }
 
 private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
