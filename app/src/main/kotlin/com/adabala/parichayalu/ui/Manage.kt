@@ -212,7 +212,7 @@ fun TidyScreen(m: AppModel) {
     }
     word?.let { f -> val w = f.word!!
         var guess by remember(w) { mutableStateOf<Spot?>(null) }
-        LaunchedEffect(w) { if (m.medhaReady) m.guess(w, f.people.map { it.label }) { guess = it } }
+        LaunchedEffect(w) { if (m.medhaReady) m.guess(w, f.people.filter { it.privacy != Privacy.PRIVATE }.map { it.label }) { guess = it } }
         Sheet("What is \"$w\"?", { word = null }) {
             Text("It moves out of ${if (f.people.size == 1) "this name" else "these ${f.people.size} names"}.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             Spot.entries.forEach { s -> ListItem({ Text(s.title) }, supportingContent = if (guess == s) ({ Text("Medha's guess", color = c.primary) }) else null, modifier = Modifier.clickable(role = Role.Button) { word = null; m.go(Screen.Preview("\"$w\" " + when (s) { Spot.GONE -> "leaves the name"; else -> "moves out of the name" }, Tidy.place(w, s, f.people))) },

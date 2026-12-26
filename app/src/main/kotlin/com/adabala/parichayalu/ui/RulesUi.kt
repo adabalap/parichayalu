@@ -203,7 +203,7 @@ fun MedhaScreen(m: AppModel) {
                 Row(Glyph.TAG, "Rules in your own words", "\"Take Nagaram HC off the names and make it a group\"")
                 Row(Glyph.CHAT, "Messages", "Drafts one from what you know about someone")
             }
-            Section("What it sees") { Text("Names, notes, work, company, area and groups. Never numbers, emails or street addresses, and never anyone marked private. It can't change anything: you accept each suggestion.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Section("What it sees") { Text("Names, notes, reminders, work, area, groups and family links. Never phone numbers, emails or street addresses, and never anyone marked private. Long numbers, emails and links inside a note are hidden first. It can't change anything: you accept each suggestion.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 Text("Android needs the internet permission even for this. This app is locked to ${Medha.HOST}, which is this phone, and is refused everywhere else. Medha is a separate app with its own permissions.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
         }
     }

@@ -60,9 +60,17 @@ class RulesTest {
         assertEquals(Brain.Answer(emptyList(), ""), brain("I think it was Bob!").ask("terrace", people))
         assertEquals("if name starts Nagaram HC\nthen move group Nagaram HC", brain("```\nif name starts Nagaram HC\nthen move group Nagaram HC\n```").rule("take nagaram hc off names and make it a group", emptyList(), "x")!!.write()); assertNull("words nobody said", brain("if name starts Ravi\nthen delete").rule("tidy up please", emptyList(), "x")); assertNull(brain("then delete").rule("delete", emptyList(), "x"))
         val note = "Spoke to Ravi, he moved to Amex and lives in Miyapur now. Send the caterer's number on Tuesday"; val fri = LocalDate.of(2026, 12, 25); val ravi = p("b", "Ravi", company = "Citi")
-        val f = brain("COMPANY: Amex\nWORK: none\nAREA: Kukatpally\nNICKNAME: Ravi\nTODO: Send the caterer's number").sort(note, ravi, fri); assertEquals("Kukatpally was never said", listOf("Company: Citi → Amex", "Remind me: Send the caterer's number"), f.map { it.title })
+        val f = brain("COMPANY: Amex\nWORK: none\nAREA: Kukatpally\nNICKNAME: Ravi\nTODO: Send the caterer's number").sort(note, ravi, fri); assertEquals("Kukatpally was never said", listOf("Company: Citi → Amex", "Remind me on 29 December: Send the caterer's number"), f.map { it.title })
         val done = f.fold(ravi) { c, x -> x.apply(c) }; assertEquals("Amex" to listOf("Citi"), done.company to done.pastCompanies); assertEquals("2026-12-29", done.followUps.single().on)
         assertEquals(Spot.GROUP, brain("**GROUP**").guess("Nagaram HC", listOf("Nagaram HC Ravi"))); assertNull(brain("NAME").guess("Teja", emptyList())); assertEquals("Happy birthday, Ravi!", brain("\"Happy birthday, Ravi!\"").message(ravi, "birthday", ""))
         assertTrue(Brain.shortlist("plumber", (1..900).map { people[0].copy(id = "$it") }, 7000).sumOf { it.second.length } <= 7000)
+    }
+
+    @Test fun secretsInNotesStayHere() {
+        assertEquals("Gate [hidden], call [hidden] or [hidden], born 12/05/1990, flat 402, [hidden]", Brain.plain("Gate 4471, call 98480 33301 or +91-98480-33301, born 12/05/1990, flat 402, ravi@x.in"))
+        var sent = ""; val b = Brain { _, u, _ -> sent += u; "COMPANY: Amex" }; val day = LocalDate.of(2026, 12, 25)
+        val open = Contact(id = "o", name = Name(given = "Ravi 9848033301"), notes = listOf("PIN 4471, wife Secret Person"), relations = emptyList()); val shut = Contact(id = "s", name = Name(given = "Secret"), notes = listOf("x"), privacy = Privacy.PRIVATE)
+        b.ask("who", listOf(open, shut)); b.sort("Works at Amex, 9848033301", open, day); b.message(open, "hi", ""); b.guess("Ravi", listOf("Ravi 9848033301")); assertFalse(sent, "9848033301" in sent || "4471" in sent); assertTrue("[hidden]" in sent)
+        sent = ""; assertEquals(0, b.sort("Works at Amex", shut, day).size); assertEquals("", b.message(shut, "hi", "")); assertEquals("", sent)
     }
 }

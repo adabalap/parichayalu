@@ -251,7 +251,7 @@ private fun NoteDialog(m: AppModel, p: Contact, close: () -> Unit) {
         Field("What to remember", text, { text = it; found = null; off = emptySet() }, Modifier.focusRequester(box), caps = KeyboardCapitalization.Sentences, lines = 3)
         found?.let { l -> if (l.isEmpty()) Text("Medha found no details to pull out. The note is kept as it is.", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
             else l.forEachIndexed { i, f -> Row(Modifier.fillMaxWidth().toggleable(i !in off, role = Role.Checkbox) { off = if (it) off - i else off + i }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(i !in off, null); Text(f.title, style = Type.body, modifier = Modifier.padding(start = 12.dp)) } } }
-        if (m.medhaReady && found == null && text.trim().length > 12) { if (m.thinking) Thinking(m, Modifier.padding(top = 8.dp)) else Link("Pull out the details with Medha", { m.sortNote(p, text.trim()) { found = it } }, glyph = Glyph.SPARK) }
+        if (m.medhaReady && p.privacy != Privacy.PRIVATE && found == null && text.trim().length > 12) { if (m.thinking) Thinking(m, Modifier.padding(top = 8.dp)) else Link("Pull out the details with Medha", { m.sortNote(p, text.trim()) { found = it } }, glyph = Glyph.SPARK) }
         if (!found.isNullOrEmpty()) { } else if (on != null) FilterChip(remind, { remind = !remind }, { Text("Remind me ${dayText(on)}") }, Modifier.padding(top = 8.dp), leadingIcon = { Icon((if (remind) Glyph.CHECK else Glyph.DATE).icon, null, Modifier.size(18.dp)) })
         else Text("Add a day for a reminder, like \"call back Tuesday\".", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
     } })
@@ -350,7 +350,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
                 DropdownMenu(open, { open = false }) {
                     DropdownMenuItem({ Text("Show QR code") }, { open = false; m.go(Screen.Qr(p.id)) })
                     DropdownMenuItem({ Text("Add to home screen") }, { open = false; if (!com.adabala.parichayalu.data.HomeScreen.pin(ctx, p, tint.fill.toArgb(), tint.on.toArgb(), m.teluguLetters)) m.notice = Notice("This phone's home screen doesn't take shortcuts") })
-                    if (m.medhaReady) DropdownMenuItem({ Text("Write a message with Medha") }, { open = false; writing = true })
+                    if (m.medhaReady && p.privacy != Privacy.PRIVATE) DropdownMenuItem({ Text("Write a message with Medha") }, { open = false; writing = true })
                     DropdownMenuItem({ Text(if (m.me == p.id) "This isn't me" else "This is me") }, { open = false; m.thisIsMe(if (m.me == p.id) null else p.id) })
                 }
             }
