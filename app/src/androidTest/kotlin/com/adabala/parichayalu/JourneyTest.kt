@@ -155,7 +155,8 @@ class JourneyTest {
         fun at(p: Photo, x: Int, y: Int) = android.util.Base64.decode(p.base64, 0).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.let { assertEquals(720, it.width); it.getPixel(x, y) }
         assertTrue(android.graphics.Color.blue(at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f), 20, 20)) > 120); assertTrue(android.graphics.Color.red(at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 500f, 0f), 20, 20)) > 150)
         // straightened, it still covers the square; whole, both ends are there; and no colour is no colour
-        fun px(t: com.adabala.parichayalu.ui.Touch, x: Int, y: Int) = at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f, t), x, y); val T = com.adabala.parichayalu.ui.Touch()
+        fun px(t: com.adabala.parichayalu.ui.Touch, x: Int, y: Int): Int = at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f, t), x, y)
+        val T = com.adabala.parichayalu.ui.Touch()
         for (x in listOf(3, 716)) for (y in listOf(3, 716)) assertTrue("no blank corner", px(T.copy(tilt = 20f), x, y).let { android.graphics.Color.red(it) < 250 || android.graphics.Color.blue(it) < 200 })
         assertTrue("the left end shows", android.graphics.Color.red(px(T.copy(whole = true), 20, 360)) > 150); assertTrue("and flipped, on the right", android.graphics.Color.red(px(T.copy(whole = true, flip = true), 700, 360)) > 150)
         px(T.copy(colour = -1f), 20, 20).let { assertTrue("grey", kotlin.math.abs(android.graphics.Color.red(it) - android.graphics.Color.blue(it)) < 12) }; assertTrue("lighter", android.graphics.Color.green(px(T.copy(light = 1f), 20, 20)) > android.graphics.Color.green(px(T, 20, 20)) + 20)
