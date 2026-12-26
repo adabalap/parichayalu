@@ -9,6 +9,8 @@ interface ContactStore {
     fun get(id: String): Contact?
     fun apply(save: List<Contact>, delete: List<String>, change: Change?, dropChange: Long? = null)
     fun changes(): List<Change>
+    /** Every change from [id] on, newest first, however many there are. [changes] may stop early, as it is only for showing. */
+    fun since(id: Long): List<Change>
     fun change(id: Long): Change? = changes().firstOrNull { it.id == id }
     fun lastChangeId(): Long = changes().maxOfOrNull { it.id } ?: 0
 }
@@ -18,7 +20,9 @@ class MemoryStore : ContactStore {
     private val log = ArrayList<Change>()
     override fun all() = contacts.values.toList()
     override fun get(id: String) = contacts[id]
-    override fun changes() = log.toList()
+    override fun changes() = log.takeLast(100)
+    override fun since(id: Long) = log.filter { it.id >= id }.sortedByDescending { it.id }
+    override fun change(id: Long) = log.firstOrNull { it.id == id }
     override fun apply(save: List<Contact>, delete: List<String>, change: Change?, dropChange: Long?) {
         delete.forEach(contacts::remove); save.forEach { contacts[it.id] = it }
         change?.let(log::add); dropChange?.let { d -> log.removeAll { it.id == d } }
@@ -98,7 +102,7 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
     /** What going back to just before [changeId] would do: who changes, and who goes. */
     fun before(changeId: Long): Pair<List<Contact>, List<String>> {
         val was = LinkedHashMap<String, Contact?>()
-        store.changes().filter { it.id >= changeId }.sortedByDescending { it.id }.forEach { c -> (c.before.keys + c.after.keys).forEach { was[it] = c.before[it] } }
+        store.since(changeId).forEach { c -> (c.before.keys + c.after.keys).forEach { was[it] = c.before[it] } }
         return was.values.filterNotNull().filter { store.get(it.id) != it } to was.filter { (id, c) -> c == null && store.get(id) != null }.keys.toList()
     }
     /** Takes the book back to just before [changeId]. This is a change like any other, so it can be undone too. */

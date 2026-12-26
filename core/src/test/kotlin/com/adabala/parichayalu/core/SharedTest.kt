@@ -37,4 +37,9 @@ class SharedTest {
         assertNull(Brain { _, _, _ -> "WHO: Batman\nWHAT: fly\nWHEN: none" }.understand("ring the plumber after lunch", all, now, null))
         assertEquals("Your plumber, who fixed the terrace line.", Brain { _, _, _ -> "Your plumber, who fixed the terrace line." }.recall(pl, "", LocalDate.of(2026, 12, 26))); assertEquals("", Brain { _, _, _ -> "He fixed 3 taps." }.recall(pl, "", LocalDate.of(2026, 12, 26)))
     }
+    @Test fun backToAPointLongAgo() {
+        val book = ContactBook(MemoryStore()); book.save(p("a", "Anu")); book.save(p("b", "Ravi")); val point = book.mark("Long ago")
+        book.save(p("a", "Anu", "Changed early")); book.delete(listOf("b")); repeat(150) { book.save(p("c", "Busy$it")) }
+        book.goBack(point); assertEquals("changes older than the last hundred count too", listOf("a" to "Anu", "b" to "Ravi"), book.all().map { it.id to it.label }.sortedBy { it.first })
+    }
 }

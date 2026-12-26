@@ -74,6 +74,12 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         return ids.mapNotNull(::change)
     }
 
+    override fun since(id: Long): List<Change> {
+        val ids = ArrayList<Long>()
+        db.rawQuery("SELECT id FROM change WHERE id >= ? ORDER BY id DESC", arrayOf(id.toString())).use { while (it.moveToNext()) ids += it.getLong(0) }
+        return ids.mapNotNull(::change)
+    }
+
     override fun change(id: Long): Change? {
         val before = LinkedHashMap<String, Contact>()
         val after = LinkedHashMap<String, Contact>()
