@@ -78,7 +78,7 @@ fun AppUi(m: AppModel) {
                 Screen.Home -> if (m.everyone.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
                 is Screen.People -> PeopleScreen(m)
                 is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it, s.noting, s.words) } ?: Gone(m)
-                is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo)
+                is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo, s.base)
                 Screen.Bring -> BringScreen(m, first = false)
                 Screen.Pick -> PickScreen(m)
                 Screen.Same -> SameScreen(m)

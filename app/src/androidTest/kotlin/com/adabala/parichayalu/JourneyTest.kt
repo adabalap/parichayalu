@@ -306,6 +306,10 @@ class JourneyTest {
         ui { m.save(Contact(id = "pic2", name = Name(given = "Zed"), phones = listOf(Entry("9848055001", "mobile")), company = "Acme")) }; until("a double") { m.duplicates.any { it.ids.toSet() == setOf("pic", "pic2") } }
         ui { m.mergeCertain() }; until("one Zed") { m.everyone.count { it.name.given == "Zed" } == 1 }; val stays = m.everyone.single { it.name.given == "Zed" }.id
         ui { m.handle(android.content.Intent(com.adabala.parichayalu.data.HomeScreen.OPEN).putExtra("id", if (stays == "pic") "pic2" else "pic").putExtra("call", "a guess")) }; until("their page") { (m.stack.last() as? Screen.Person)?.id == stays }; assertTrue(com.adabala.parichayalu.calls.Hub.talks.isEmpty())
+        // an edit cut short by something else waits on Home, and is on the phone in case Android closes the app
+        val before = m.person(stays)!!; ui { m.home(); m.notice = null; m.go(Screen.Edit(before, isNew = false)) }; sees("What to remember"); rule.onNodeWithText("Family name").performTextReplacement("Zimmer"); until("the edit is kept") { m.draft?.now?.name?.family == "Zimmer" }
+        Thread.sleep(1500); val kept = com.adabala.parichayalu.data.Drafts(app).read()!!; assertEquals(before, kept.was); assertEquals("Zimmer", kept.now.name.family); assertFalse(kept.isNew); ui { m.home() }
+        sees("You didn't finish editing Zed Zimmer"); shot("134-unfinished"); tap("Continue"); sees("Zimmer"); tap("Save"); until("saved") { m.person(stays)!!.name.family == "Zimmer" }; until("no draft") { m.draft == null && com.adabala.parichayalu.data.Drafts(app).read() == null }
         ui { m.home(); m.goBack(mark) }; until("as it was again") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() }; ui { m.notice = null }
         // someone WhatsApp knows: the row it leaves is what starts the call
         val known = app.contentResolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(

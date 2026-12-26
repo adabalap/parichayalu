@@ -51,7 +51,7 @@ private val PlaceLabels = listOf("home", "work", "other")
 private val PhoneLabels = listOf("mobile", "home", "work", "main", "other")
 
 @Composable
-fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null) {
+fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null, base: Contact = start) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
     val oldBirthday = start.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty()
@@ -118,12 +118,15 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
         expiresOn = expires, photo = photo, groups = groups.toList(),
     ).let { r -> val add = listOfNotNull(left.takeIf { moved }); if (past == was && add.isEmpty()) r else r.withPast((if (past == was) start.pastCompanies else past.split(',')) + add) }.tidy()
     val now = result()
-    val changed = now != start.tidy() || (isNew && start.hasContent)
+    val changed = now != base.tidy() || (isNew && start.hasContent)
+    // a number passed in by another screen is not something typed
+    val typed = now != base.tidy() && now.hasContent
+    LaunchedEffect(now, typed) { m.keepDraft(if (typed) com.adabala.parichayalu.data.Draft(base, now, isNew) else null) }
     fun leave() { if (changed) leaving = true else m.back() }
     BackHandler { leave() }
 
     Scaffold(topBar = {
-        TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ if (isNew) m.save(now) { m.back(); m.go(Screen.Person(now.id)) } else m.saveEdit(start, now) { m.back() } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
+        TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ m.keepDraft(null); if (isNew) m.save(now) { m.back(); m.go(Screen.Person(now.id)) } else m.saveEdit(base, now) { m.back() } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
     }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val choose = { sourcing = true }
@@ -223,7 +226,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     }
     cropping?.let { uri -> CropDialog({ load(it, uri) }, true, { cropping = null; m.notice = Notice("That picture could not be opened") }, { cropping = null }) { photo = it; cropping = null } }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> if (g !in groups) groups += g }
-    if (leaving) Ask("Leave without saving?", "Your changes to ${now.label.ifEmpty { "this person" }} will be lost.", "Leave", { leaving = false; m.back() }) { leaving = false }
+    if (leaving) Ask("Leave without saving?", "Your changes to ${now.label.ifEmpty { "this person" }} will be lost.", "Leave", { leaving = false; m.keepDraft(null); m.back() }) { leaving = false }
 }
 
 @Composable

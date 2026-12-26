@@ -101,8 +101,8 @@ sealed interface Screen {
     data class People(val focus: Boolean = false, val group: String? = null) : Screen
     /** [noting] opens straight on writing a note. */
     data class Person(val id: String, val noting: Boolean = false, val words: String = "") : Screen
-    /** [photo] is a picture to crop for them straight away. */
-    data class Edit(val contact: Contact, val isNew: Boolean, val photo: Uri? = null) : Screen
+    /** [photo] is a picture to crop for them straight away. [base] is how they were, when [contact] is an edit picked up again. */
+    data class Edit(val contact: Contact, val isNew: Boolean, val photo: Uri? = null, val base: Contact = contact) : Screen
     data object Bring : Screen
     data object Pick : Screen
     data object Same : Screen
@@ -220,10 +220,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Trail.fault("opening the book", e.cause ?: e)
             locked = true
         }
+        draft = withContext(Dispatchers.IO) { drafts.read() }
         ready = true; loadIdeas(); finish(); if (com.adabala.parichayalu.data.Alarm.onDone == null) com.adabala.parichayalu.data.Alarm.onDone = atDone
     }
     private val atDone: () -> Unit = { viewModelScope.launch { finish() } }
     override fun onCleared() { if (com.adabala.parichayalu.data.Alarm.onDone === atDone) com.adabala.parichayalu.data.Alarm.onDone = null; io.close(); outside.close() }
+
+    // ---------- an edit that was cut short ----------
+    private val drafts = com.adabala.parichayalu.data.Drafts(app)
+    /** An edit that was neither saved nor given up: another app or a notice came in between, or Android closed this one. */
+    var draft by mutableStateOf<com.adabala.parichayalu.data.Draft?>(null); private set
+    private var drafting: Job? = null
+    /** Called as someone types. Null when it's saved or given up. */
+    fun keepDraft(d: com.adabala.parichayalu.data.Draft?) {
+        if (d == null && draft == null) return
+        draft = d; drafting?.cancel()
+        drafting = viewModelScope.launch { if (d != null) kotlinx.coroutines.delay(600); withContext(io) { runCatching { drafts.write(d) }.onFailure { Trail.fault("keeping an unfinished edit", it) } } }
+    }
+    fun resume(d: com.adabala.parichayalu.data.Draft) = go(Screen.Edit(d.now, d.isNew, base = if (d.isNew) d.was else person(d.was.id) ?: d.was))
 
     fun startNewBook() = viewModelScope.launch { withContext(io) { Vault.setAside(context) }; open() }
 

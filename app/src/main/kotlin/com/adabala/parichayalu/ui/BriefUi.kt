@@ -58,6 +58,7 @@ fun BriefPanel(m: AppModel) {
     var writing by remember { mutableStateOf<Contact?>(null) }
     var asking by remember { mutableStateOf<Cue?>(null) }
     var all by remember { mutableStateOf(false) }
+    val said = remember { mutableStateOf("") }; var lastSaid by remember { mutableStateOf("") }
     fun name(p: Contact) = p.name.given.ifEmpty { p.label }
 
     val items = buildList {
@@ -77,6 +78,7 @@ fun BriefPanel(m: AppModel) {
         m.upcoming.take(4).forEach { u -> val today = u.inDays == 0; add(if (today) 0 else size, Item(describe(u), null, u.contact, describe(u), Glyph.DATE, Pink, if (today && u.contact.phones.isNotEmpty()) "Wish" else "Open", { if (today && u.contact.phones.isNotEmpty()) writing = u.contact else m.go(Screen.Person(u.contact.id)) }, open = { m.go(Screen.Person(u.contact.id)) })) }
         if (m.briefOn) m.ideas.forEach { i -> m.person(i.id)?.takeIf { !it.archived }?.let { p -> add(Item(i.what, "From your note about ${name(p)}" + if (i.day.isEmpty()) "" else ", ${niceDate(i.day)}", p, null, Glyph.SPARK, Violet, "Remind me", { m.go(Screen.Person(p.id, noting = true, words = i.what + if (i.day.isEmpty()) " tomorrow" else " on " + niceDate(i.day))); m.dropIdea(i) }, aside = { m.dropIdea(i) })) } }
         m.lapsed.take(2).forEach { p -> add(Item("${p.label} was temporary", "Still need them?", p, null, Glyph.HISTORY, Amber, "Decide", { m.go(Screen.Person(p.id)) })) }
+        m.draft?.let { d -> add(0, Item("You didn't finish " + if (d.isNew) "adding ${d.now.label}" else "editing ${d.now.label}", "Nothing you typed was lost", d.now, null, Glyph.EDIT, Violet, "Continue", { m.resume(d) }, aside = { m.keepDraft(null) })) }
         // the book itself
         if (m.autoFailing) add(0, Item("Your last automatic backup didn't work", null, null, null, Glyph.HISTORY, Red, "Fix", { m.tab(Screen.Organise) }))
         if (m.arrivals.isNotEmpty()) add(Item(if (m.arrivals.size == 1) "Someone new on your phone" else "${m.arrivals.size} new people on your phone", null, null, null, Glyph.PERSON, Blue, "Look", { m.go(Screen.Arrivals) }))
@@ -99,7 +101,7 @@ fun BriefPanel(m: AppModel) {
                 Icon(Glyph.SPARK.icon, null, Modifier.size(20.dp), tint = if (m.medhaReady) Color(0xFFFFE082) else Color.White.copy(alpha = 0.7f)) }
         }
         Text(m.briefing ?: when { facts.isEmpty() -> "Nothing is waiting for you."; facts.size == 1 -> facts[0] + "."; else -> "${facts.size} things to look at. First: ${facts[0]}." }, style = Type.body, color = Color.White.copy(alpha = 0.94f), modifier = Modifier.padding(top = 6.dp, bottom = 14.dp))
-        if (m.thinking) Thinking(m, Modifier.clip(RoundedCornerShape(20.dp)).background(c.ground).padding(horizontal = 16.dp, vertical = 6.dp)) else Capture(m) { asking = it }
+        if (m.thinking) Thinking(m, Modifier.clip(RoundedCornerShape(20.dp)).background(c.ground).padding(horizontal = 16.dp, vertical = 6.dp)) else Capture(m, said, { lastSaid = it }) { asking = it }
     }
 
     if (items.isNotEmpty()) Panel(Modifier.padding(top = 12.dp)) {
@@ -115,18 +117,18 @@ fun BriefPanel(m: AppModel) {
         if (items.size > 3) Link(if (all) "Show fewer" else "Show ${items.size - 3} more", { all = !all }, Modifier.padding(start = 8.dp))
     }
     writing?.let { MessageDialog(m, it) { writing = null } }
-    asking?.let { q -> WhoSheet(m, q) { asking = null } }
+    asking?.let { q -> WhoSheet(m, q) { kept -> if (!kept) said.value = lastSaid; asking = null } }
 }
 
 /** "Call mom in 15 mins", or a question. */
 @Composable
-private fun Capture(m: AppModel, unsure: (Cue) -> Unit) {
+private fun Capture(m: AppModel, said: MutableState<String>, sent: (String) -> Unit, unsure: (Cue) -> Unit) {
     val ctx = LocalContext.current; val keys = LocalFocusManager.current
-    var text by remember { mutableStateOf("") }
+    var text by said
     val bell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun send() {
         val t = text.trim(); if (t.isEmpty()) return
-        keys.clearFocus(); text = ""
+        keys.clearFocus(); text = ""; sent(t)
         val q = m.hear(t) ?: return
         m.reconsider(t, q) { r -> if (r.people.size == 1) m.keep(r, r.people[0]) else unsure(r) }
         if (q.on.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 33 && !m.allowed(Manifest.permission.POST_NOTIFICATIONS)) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -138,10 +140,10 @@ private fun Capture(m: AppModel, unsure: (Cue) -> Unit) {
 
 /** Asked only when the words could mean several people, or nobody. */
 @Composable
-private fun WhoSheet(m: AppModel, q: Cue, close: () -> Unit) = Sheet("Who is this about?", close) {
+private fun WhoSheet(m: AppModel, q: Cue, close: (Boolean) -> Unit) = Sheet("Who is this about?", { close(false) }) {
     var query by remember { mutableStateOf("") }
     val list = remember(query, m.people) { if (query.isBlank() && q.people.isNotEmpty()) q.people else if (query.isBlank()) m.close.ifEmpty { m.people } else m.find(query) }
     Text(q.what, style = Type.body, color = LocalPalette.current.soft, modifier = Modifier.padding(horizontal = 16.dp))
     Field("Find a name", query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-    list.take(30).forEach { p -> ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.keep(q, p); close() }, supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } }, leadingContent = { Face(p, 40.dp, m.teluguLetters) }, colors = Clear) }
+    list.take(30).forEach { p -> ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.keep(q, p); close(true) }, supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } }, leadingContent = { Face(p, 40.dp, m.teluguLetters) }, colors = Clear) }
 }

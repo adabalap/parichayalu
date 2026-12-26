@@ -125,8 +125,9 @@ fun PeopleScreen(m: AppModel) {
     }) { pad ->
         val state = b.list
         val letters = query.isBlank() && parts.isEmpty() && inside.size > 25 && b.order == Order.NAME
-        // position of each letter's first person; the count line is item 0
-        val starts = remember(inside, letters) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { inside.forEachIndexed { i, p -> putIfAbsent(Telugu.section(p.label), i + 1) } } }
+        // position of each letter's first person; the count line comes first, and sometimes another line or two
+        val above = 1 + (if (old) 1 else 0) + if (b.traits.isNotEmpty()) 1 else 0
+        val starts = remember(inside, letters, above) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { inside.forEachIndexed { i, p -> putIfAbsent(Telugu.section(p.label), i + above) } } }
         val scope = rememberCoroutineScope()
         Box(Modifier.padding(pad).fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(end = if (letters) 20.dp else 0.dp), state, contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -188,7 +189,7 @@ fun PeopleScreen(m: AppModel) {
     }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> m.saveAll(chosen.map { it.copy(groups = it.groups + g) }, "Added to $g"); b.picked = emptySet() }
     group?.let { g ->
-        if (renaming) NameDialog("Rename $g", "Rename", g, { renaming = false }) { name -> b.group = name; m.renameGroup(g, name) }
+        if (renaming) NameDialog("Rename $g", "Rename", g, { renaming = false }) { name -> if (!isArchive(name)) b.group = name; m.renameGroup(g, name) }
         if (dividing) DivideDialog(m, g) { dividing = false; b.path = emptyList() }
         if (ringing) ToneSheet(m, Whose.Group(g), g) { ringing = false }
         if (dropping) Ask("Remove $g?", "Only the group goes. Everyone in it stays in your book.", "Remove", { dropping = false; show(null); m.dropGroup(g) }) { dropping = false }
@@ -314,7 +315,7 @@ fun MembersScreen(m: AppModel, group: String) {
 @Composable
 fun GroupDialog(m: AppModel, close: () -> Unit, onPick: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = close, title = { Text("Add to a group") }, dismissButton = { TextButton(close) { Text("Cancel") } }, confirmButton = { TextButton({ onPick(name.trim()); close() }, enabled = name.isNotBlank()) { Text("Add") } }, text = {
+    AlertDialog(onDismissRequest = close, title = { Text("Add to a group") }, dismissButton = { TextButton(close) { Text("Cancel") } }, confirmButton = { TextButton({ onPick(m.groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim()); close() }, enabled = name.isNotBlank()) { Text("Add") } }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Field("New group", name, { name = it }, caps = KeyboardCapitalization.Words)
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { (m.groups + Ideas.filter { i -> m.groups.none { it.equals(i, true) } }).forEach { g -> SuggestionChip({ onPick(g); close() }, { Text(g) }) } }
