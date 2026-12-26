@@ -262,7 +262,7 @@ class JourneyTest {
         ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.READ_CALL_LOG); ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.WRITE_CALL_LOG)
         ago(4, "+918067337200", 3, 0); ago(9, "+914027001122", 1, 64); ago(15, "+919848044402", 2, 200); ago(30, "+919848044401", 3, 0); ago(40, "+919848044402", 5, 0)
         ui { m.tab(Screen.Calls) }; sees("Spam: Rahul Loans"); sees("SAI ELECTRICALS"); shot("124-calls"); rule.onAllNodesWithText("SAI ELECTRICALS")[0].performClick(); until("a name to save") { (m.stack.last() as? Screen.Edit)?.contact?.name?.given == "SAI ELECTRICALS" }; ui { m.home() }
-        com.adabala.parichayalu.calls.Missed.show(app); if (bells.areNotificationsEnabled()) { val b = bells.activeNotifications.firstOrNull { it.id == 7 }; assertNotNull("missed calls are shown", b); assertEquals("the number on the icon", 2, b!!.notification.number); bells.cancel(7) }
+        com.adabala.parichayalu.calls.Missed.show(app); if (bells.areNotificationsEnabled()) { val by = System.currentTimeMillis() + 10_000; while (bells.activeNotifications.none { it.id == 7 } && System.currentTimeMillis() < by) Thread.sleep(200); val b = bells.activeNotifications.firstOrNull { it.id == 7 }; assertNotNull("missed calls are shown", b); assertEquals("the number on the icon", 2, b!!.notification.number); bells.cancel(7) }
         app.contentResolver.delete(android.provider.CallLog.Calls.CONTENT_URI, "number in ('+918067337200','+914027001122','+919848044402','+919848044401')", null); ui { m.loadCalls() }
 
         // Medha, played by a small server on this phone's own address

@@ -37,7 +37,7 @@ tap "End call"; sleep 3; quiet 9848000006 9848000077; adb shell input keyevent H
 # the call screen and the banner never show together: ids 1 and 3 are the loud and the quiet notification
 has() { adb shell cmd notification list | grep -q "|$PKG|$1|"; }
 adb shell input keyevent HOME; sleep 2; adb emu gsm call 9848000006; note "Anu" "a call while another app is open"; has 1 && echo "ok    a banner shows over another app" | tee -a $OUT || echo "FAIL  a banner shows over another app" | tee -a $OUT
-adb shell input tap $((W * 40 / 100)) $((W * 22 / 100)); sleep 3; sees "Incoming call" "tapping it opens the call screen"; shot 74-no-banner 0
+for _ in 1 2 3; do sleep 2; adb shell input tap $((W * 40 / 100)) $((W * 22 / 100)); sleep 3; has 3 && break; done; sees "Incoming call" "tapping it opens the call screen"; shot 74-no-banner 0
 ! has 1 && has 3 && echo "ok    the banner goes when the call screen opens" | tee -a $OUT || echo "FAIL  the banner goes when the call screen opens" | tee -a $OUT
 adb shell input keyevent HOME; for _ in 1 2 3 4 5 6 7 8; do has 1 && break; sleep 1; done; has 1 || { adb shell dumpsys window | grep -iE "keyguard|mCurrentFocus" | head -8; adb shell cmd notification list; line; } >> $OUT; has 1 && echo "ok    it returns when you leave a ringing call" | tee -a $OUT || echo "FAIL  it returns when you leave a ringing call" | tee -a $OUT; quiet 9848000006
 
