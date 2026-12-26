@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import com.adabala.parichayalu.R
+import com.adabala.parichayalu.core.Caller
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Phones
 import com.adabala.parichayalu.data.Trail
@@ -37,7 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** One call as the screen needs it. Replaced, never changed. */
-data class Talk(val call: Call, val state: Int, val number: String, val name: String, val who: Contact?, val since: Long, val can: Int, val group: Boolean, val canJoin: Boolean, val sim: String?, val why: String?) {
+data class Talk(val call: Call, val state: Int, val number: String, val name: String, val who: Contact?, val since: Long, val can: Int, val group: Boolean, val canJoin: Boolean, val sim: String?, val why: String?, val caller: Caller = Caller("", false)) {
     val ringing get() = state == Call.STATE_RINGING
     val live get() = state == Call.STATE_ACTIVE
     val held get() = state == Call.STATE_HOLDING
@@ -85,6 +86,7 @@ class CallService : InCallService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val phones get() = Phones()
     private val known = HashMap<String, Contact?>()
+    private val heard = HashMap<String, String>()
     private var ear: PowerManager.WakeLock? = null
 
     private val watch = object : Call.Callback() {
@@ -125,16 +127,24 @@ class CallService : InCallService() {
             val number = if (hidden) "" else d.handle?.schemeSpecificPart.orEmpty()
             if (number.isNotEmpty() && number !in known) find(number)
             val who = known[number]
+            val caller = Caller.read(if (who == null) d.callerDisplayName else null)
+            if (who == null && !d.callerDisplayName.isNullOrBlank() && number.isNotEmpty()) remember(number, d.callerDisplayName)
             val group = d.hasProperty(Call.Details.PROPERTY_CONFERENCE)
-            val name = when { group -> if (c.children.isEmpty()) "Group call" else "Group call, ${c.children.size} people"; who != null -> who.label; !d.callerDisplayName.isNullOrBlank() -> d.callerDisplayName; number.isEmpty() -> "Hidden number"; else -> number }
+            val name = when { group -> if (c.children.isEmpty()) "Group call" else "Group call, ${c.children.size} people"; who != null -> who.label; number.isEmpty() && !caller.spam && caller.name.isEmpty() -> "Hidden number"; else -> caller.title(number) }
             Talk(c, c.state, number, name, who, d.connectTimeMillis, d.callCapabilities, group, c.conferenceableCalls.isNotEmpty() || d.can(Call.Details.CAPABILITY_MERGE_CONFERENCE),
-                if (sims.size > 1) sims.firstOrNull { it.first == d.accountHandle }?.second else null, d.disconnectCause?.let(::reason))
+                if (sims.size > 1) sims.firstOrNull { it.first == d.accountHandle }?.second else null, d.disconnectCause?.let(::reason), caller)
         }
         Bell.update(this, Hub.talks); holdToEar()
     }
 
     private fun reason(c: DisconnectCause): String? = when (c.code) {
         DisconnectCause.BUSY -> "Busy"; DisconnectCause.REJECTED -> "Declined"; DisconnectCause.ERROR, DisconnectCause.RESTRICTED -> c.label?.toString()?.ifBlank { null } ?: "The call couldn't be placed"; else -> null
+    }
+
+    /** The name the network gave is kept, so the call list can show it and the number can be saved with it. */
+    private fun remember(number: String, said: String) {
+        if (heard.put(number, said) == said) return
+        scope.launch(Dispatchers.IO) { runCatching { com.adabala.parichayalu.data.Callers.keep(this@CallService, phones.normalize(number), said) }.onFailure { Trail.fault("keeping a caller's name", it) } }
     }
 
     private fun find(number: String) {

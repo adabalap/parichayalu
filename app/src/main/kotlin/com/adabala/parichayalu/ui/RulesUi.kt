@@ -163,17 +163,27 @@ fun AskCard(m: AppModel, b: Browse, nobody: Boolean) {
     } }
 }
 
-/** A message drafted by Medha, to change and send. */
+/** A message to someone, written here or by Medha, and sent by WhatsApp or SMS. The other app has the last tap: Android lets no app send as you. */
 @Composable
 fun MessageDialog(m: AppModel, p: Contact, close: () -> Unit) {
-    val ctx = LocalContext.current
-    var about by remember { mutableStateOf(if (m.upcoming.any { it.contact.id == p.id && it.inDays == 0 }) "Birthday wishes" else "") }
-    var text by remember { mutableStateOf("") }
-    AlertDialog({ m.stopThinking(); close() }, title = { Text("Message for ${p.name.given.ifEmpty { p.label }}") }, dismissButton = { TextButton({ m.stopThinking(); close() }) { Text("Cancel") } }, confirmButton = { TextButton({ ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)); close() }, enabled = text.isNotBlank()) { Text("Send with…") } }, text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-        Field("What is it about?", about, { about = it }, caps = KeyboardCapitalization.Sentences)
-        Box(Modifier.padding(vertical = 12.dp)) { if (m.thinking) Thinking(m) else Pill(if (text.isEmpty()) "Write it" else "Write another", { m.draft(p, about.trim()) { text = it } }, enabled = about.isNotBlank()) }
-        if (text.isNotEmpty()) Field("Message", text, { text = it }, caps = KeyboardCapitalization.Sentences, lines = 6)
-    } })
+    val ctx = LocalContext.current; val c = LocalPalette.current
+    val birthday = m.upcoming.any { it.contact.id == p.id && it.inDays == 0 && it.label == "birthday" }; val who = p.name.given.ifEmpty { p.label }
+    var about by remember { mutableStateOf(if (birthday) "Birthday wishes" else "") }
+    var text by remember { mutableStateOf(if (birthday) "Happy birthday, $who!" else "") }
+    val number = (p.phones.firstOrNull { it.primary } ?: p.phones.firstOrNull())?.value; val link = m.whatsApp(p)
+    fun shut() { m.stopThinking(); close() }
+    fun failed() { m.notice = Notice("No app on this phone can do that") }
+    Sheet("Message to $who", ::shut) { Column(Modifier.padding(horizontal = 16.dp).imePadding()) {
+        Field("Message", text, { text = it }, caps = KeyboardCapitalization.Sentences, lines = 4)
+        if (m.medhaReady && (m.medhaFull || p.privacy != Privacy.PRIVATE)) { Field("Or tell Medha what it's about", about, { about = it }, Modifier.padding(top = 10.dp), caps = KeyboardCapitalization.Sentences)
+            if (m.thinking) Thinking(m, Modifier.padding(top = 8.dp)) else Link(if (text.isEmpty()) "Write it for me" else "Write it again", { m.draft(p, about.trim()) { text = it } }, glyph = Glyph.SPARK) }
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            fun send(vararg i: Intent) { if (ctx.open(*i)) shut() else failed() }
+            if (link != null) Button({ fun wa(pkg: String?) = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link + if (text.isBlank()) "" else "?text=" + android.net.Uri.encode(text.trim()))).setPackage(pkg); send(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null)) }, Modifier.weight(1f).heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(Color(0xFF128C7E), Color.White)) { Icon(Glyph.SEND.icon, null, Modifier.padding(end = 8.dp).size(18.dp)); Text("WhatsApp") }
+            if (number != null) Button({ send(Intent(Intent.ACTION_SENDTO, android.net.Uri.fromParts("smsto", number, null)).putExtra("sms_body", text.trim())) }, Modifier.weight(1f).heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(Color(0xFF1A73E8), Color.White)) { Icon(Glyph.CHAT.icon, null, Modifier.padding(end = 8.dp).size(18.dp)); Text("SMS") }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("The chat opens with this ready. Press send there.", style = Type.small, color = c.soft, modifier = Modifier.weight(1f)); Link("Other apps", { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)); shut() }) }
+    } }
 }
 
 @Composable
@@ -198,12 +208,14 @@ fun MedhaScreen(m: AppModel) {
             } }
             Section("What it helps with") {
                 @Composable fun Row(g: Glyph, a: String, b: String) = ListItem({ Text(a) }, supportingContent = { Text(b) }, leadingContent = { Mark(g, Rainbow[g.ordinal * 3 % Rainbow.size].fill) }, colors = Clear)
+                Row(Glyph.HOME, "Your day, on Home", "Sums up what is waiting, and finds things to do in your notes")
                 Row(Glyph.SEARCH, "Loose questions", "In People, ask \"who fixed our terrace leak?\"")
                 Row(Glyph.EDIT, "Messy notes", "Pulls the company, area and reminders out of a note")
                 Row(Glyph.TAG, "Rules in your own words", "\"Take Nagaram HC off the names and make it a group\"")
                 Row(Glyph.CHAT, "Messages", "Drafts one from what you know about someone")
             }
-            Section("What it sees") { Text("Names, notes, reminders, work, area, groups and family links. Never phone numbers, emails or street addresses, and never anyone marked private. Long numbers, emails and links inside a note are hidden first. It can't change anything: you accept each suggestion.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Section("What it sees") { Toggle("Everything in your book", "Numbers, emails, addresses and private people too", m.medhaFull, m::letMedhaSee)
+                Text(if (m.medhaFull) "Medha can read the whole book, so it can answer anything about it. It can't change anything: you accept each suggestion." else "Names, notes, reminders, work, area, groups and family links only. Long numbers, emails and links inside a note are hidden, and private people are left out. It can't change anything: you accept each suggestion.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 Text("Android needs the internet permission even for this. This app is locked to ${Medha.HOST}, which is this phone, and is refused everywhere else. Medha is a separate app with its own permissions.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
         }
     }

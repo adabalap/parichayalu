@@ -2,6 +2,7 @@
 
 package com.adabala.parichayalu.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -76,7 +77,7 @@ fun AppUi(m: AppModel) {
             when (s) {
                 Screen.Home -> if (m.people.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
                 is Screen.People -> PeopleScreen(m)
-                is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it, s.noting) } ?: Gone(m)
+                is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it, s.noting, s.words) } ?: Gone(m)
                 is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo)
                 Screen.Bring -> BringScreen(m, first = false)
                 Screen.Pick -> PickScreen(m)
@@ -126,6 +127,7 @@ fun AppUi(m: AppModel) {
 private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
     val c = LocalPalette.current
     var naming by remember { mutableStateOf(false) }
+    var unfolded by remember { mutableStateOf(false) }
     val counts = remember(m.people) { m.people.flatMap { it.groups }.groupingBy { it }.eachCount() }
     val here = m.stack.last()
     @Composable fun Item(glyph: Glyph, text: String, on: Boolean = false, badge: Int? = null, colour: Color = Rainbow[glyph.ordinal * 3 % Rainbow.size].fill, run: () -> Unit) =
@@ -138,9 +140,10 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             }
             Item(Glyph.CROWD, "Everyone", here == Screen.People(group = EVERYONE)) { m.tab(Screen.People(group = EVERYONE)) }
             Item(Glyph.STAR, "People on Home") { m.home(); m.go(if (m.across == 0) Screen.Arrange else Screen.Members(HOME)) }
-            Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 28.dp, top = 16.dp, bottom = 4.dp))
-            m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0, c.hue(g)) { m.tab(Screen.People(group = g)) } }
-            NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
+            // closed until asked for: a long list of groups would push the rest of the menu off the screen
+            NavigationDrawerItem({ Text("Groups") }, false, { unfolded = !unfolded }, Modifier.padding(horizontal = 12.dp).height(52.dp).semantics { stateDescription = if (unfolded) "Open" else "Closed" }, { Mark(Glyph.TAG, Rainbow[7].fill, 34.dp) }, { Row(verticalAlignment = Alignment.CenterVertically) { Text("${m.groups.size}"); Icon(Glyph.DOWN.icon, null, Modifier.graphicsLayer { rotationZ = if (unfolded) 180f else 0f }) } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
+            if (unfolded) Column(Modifier.padding(start = 20.dp)) { m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0, c.hue(g)) { m.tab(Screen.People(group = g)) } }
+            NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)) }
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
             Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.duplicates.size).takeIf { it > 0 }) { m.go(Screen.Tidy) }

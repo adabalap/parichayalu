@@ -114,14 +114,15 @@ fun CallsScreen(m: AppModel) {
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp)) {
             items(list, key = { it.latest.id }) { b ->
                 val who = m.who(b.number)
-                val name = who?.label ?: b.number.ifEmpty { "Hidden number" }
+                val said = if (who == null) m.callerOf(b.number) else null; val spam = said?.spam == true
+                val name = who?.label ?: m.nameOf(b.number)
                 val bad = b.latest.kind == CallKind.MISSED
                 val number = b.number.ifEmpty { null }
                 Swipe(number?.let { n -> { Line.call(ctx, n); Unit } }, number?.let { n -> { ctx.write(n); Unit } }) {
-                ListItem({ Text(name + if (b.entries.size > 1) " (${b.entries.size})" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (bad) c.scheme.error else c.ink) },
-                    Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Remove", onLongClick = { removing = b }) { if (who != null) m.go(Screen.Person(who.id)) else if (b.number.isNotEmpty()) m.go(Screen.Edit(Contact(phones = listOf(Entry(b.number, "mobile"))), isNew = true)) },
-                    supportingContent = { Text(kindText(b.latest) + ", " + whenCalled(b.latest.at)) },
-                    leadingContent = { if (who != null) Face(who, 44.dp, m.teluguLetters) else Surface(Modifier.size(44.dp), CircleShape, c.panel) { Box(contentAlignment = Alignment.Center) { Icon(Glyph.PERSON.icon, null, tint = c.soft) } } },
+                ListItem({ Text(name + if (b.entries.size > 1) " (${b.entries.size})" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (bad || spam) c.scheme.error else c.ink) },
+                    Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Remove", onLongClick = { removing = b }) { if (who != null) m.go(Screen.Person(who.id)) else if (spam || b.number.isEmpty()) removing = b else m.go(Screen.Edit(m.stranger(b.number), isNew = true)) },
+                    supportingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Arrow(b.latest.kind); Text(listOfNotNull(whenCalled(b.latest.at), b.latest.seconds.takeIf { it > 0 }?.let(::clock), if (said != null && !spam && said.name.isNotEmpty()) "tap to save" else null).joinToString(", "), Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    leadingContent = { if (who != null) Face(who, 44.dp, m.teluguLetters) else Surface(Modifier.size(44.dp), CircleShape, if (spam) Color(0xFFD93025) else c.panel) { Box(contentAlignment = Alignment.Center) { Icon((if (spam) Glyph.BLOCK else Glyph.PERSON).icon, null, tint = if (spam) Color.White else c.soft) } } },
                     trailingContent = { if (b.number.isNotEmpty()) IconTap(Glyph.CALL, "Call $name", { if (!Line.call(ctx, b.number)) m.notice = Notice("This device can't make calls") }, tint = c.primary) }, colors = Clear)
                 }
             }
@@ -131,12 +132,21 @@ fun CallsScreen(m: AppModel) {
     removing?.let { b ->
         ModalBottomSheet({ removing = null }, containerColor = c.ground) {
             Column(Modifier.padding(bottom = 24.dp)) {
-                Text(m.who(b.number)?.label ?: b.number.ifEmpty { "Hidden number" }, style = Type.head, color = c.ink, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                Text(m.nameOf(b.number), style = Type.head, color = c.ink, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+                if (b.number.isNotEmpty() && m.who(b.number) == null) ListItem({ Text("Save to your people") }, Modifier.clickableRow { removing = null; m.go(Screen.Edit(m.stranger(b.number), isNew = true)) }, leadingContent = { Icon(Glyph.ADD.icon, null, tint = c.soft) }, colors = Clear)
                 ListItem({ Text(if (b.entries.size == 1) "Remove this call" else "Remove these ${b.entries.size} calls") }, Modifier.clickableRow { removing = null; m.removeCalls(b.entries.map { it.id }) }, supportingContent = { Text("They leave the phone's call list for good.") }, leadingContent = { Icon(Glyph.DELETE.icon, null, tint = c.soft) }, colors = Clear)
-                if (b.number.isNotEmpty()) ListItem({ Text("Block this number") }, Modifier.clickableRow { removing = null; m.block(b.number) }, supportingContent = { Text("Undo it under Blocked numbers, in Settings.") }, leadingContent = { Icon(Glyph.CLOSE.icon, null, tint = c.soft) }, colors = Clear)
+                if (b.number.isNotEmpty()) ListItem({ Text("Block this number") }, Modifier.clickableRow { removing = null; m.block(b.number) }, supportingContent = { Text("Undo it under Blocked numbers, in Settings.") }, leadingContent = { Icon(Glyph.BLOCK.icon, null, tint = c.scheme.error) }, colors = Clear)
             }
         }
     }
+}
+
+/** Which way a call went, by shape and colour. The word is there for anyone who listens to the screen. */
+@Composable
+fun Arrow(k: CallKind, size: androidx.compose.ui.unit.Dp = 18.dp) {
+    val c = LocalPalette.current
+    val (g, colour, name) = when (k) { CallKind.INCOMING -> Triple(Glyph.IN, Color(0xFF1E8E3E), "Incoming"); CallKind.OUTGOING -> Triple(Glyph.OUT, Color(0xFF1A73E8), "Outgoing"); CallKind.MISSED -> Triple(Glyph.MISSED, Color(0xFFD93025), "Missed"); CallKind.DECLINED -> Triple(Glyph.BLOCK, Color(0xFFE37400), "Declined") }
+    Icon(g.icon, name, Modifier.size(size), tint = if (c.dark) androidx.compose.ui.graphics.lerp(colour, Color.White, 0.45f) else colour)
 }
 
 fun kindText(e: CallEntry) = when (e.kind) { CallKind.MISSED -> "Missed"; CallKind.DECLINED -> "Declined"; CallKind.OUTGOING -> "Outgoing"; CallKind.INCOMING -> "Incoming" } + if (e.seconds > 0) ", ${clock(e.seconds)}" else ""

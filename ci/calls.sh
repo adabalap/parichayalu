@@ -46,6 +46,7 @@ adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 1; adb shell 
 # decline, and miss
 quiet 9848000006 5551234567; adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000002; note "Ravi Teja" "the next caller shows"; sleep 2; shot 55b-decline 0; adb logcat -d | grep -iE "ravi-song|Ringer|ringtone" | cut -c1-260 | tail -30 > smoke/ring.txt; grep -qi "ravi-song" smoke/ring.txt && echo "ok    his own ringtone was opened to ring" | tee -a $OUT || echo "??    no trace of his ringtone" | tee -a $OUT; press 28; idle && echo "ok    declining ends the call" | tee -a $OUT || echo "FAIL  declining ends the call" | tee -a $OUT
 quiet 9848000002; adb emu gsm call 9848000005; sleep 5; quiet 9848000005
+sleep 3; has 7 && echo "ok    a missed call leaves its notice, for the number on the icon" | tee -a $OUT || { echo "FAIL  a missed call leaves its notice" | tee -a $OUT; adb shell cmd notification list | tee -a $OUT; }; adb shell cmd statusbar expand-notifications; sleep 2; shot 75-missed-notice 0; adb shell cmd statusbar collapse; sleep 1
 
 # calling out, from another app's "dial this number"
 adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 3; sees "Yadagiri" "the keypad knows the number"; shot 56-keypad 0
@@ -56,7 +57,7 @@ adb shell input keyevent HOME; sleep 2; adb emu gsm call 5551234567; note "55512
 adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 3; sees "Yadagiri" "the keypad fills again for the same number"
 
 # the list
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; sees "Call back" "Home points out the missed call"; shot 69-home 0; tap "Calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; sees "missed call" "Home points out the missed call"; shot 69-home 0; tap "Calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
 
 # swiping a line in the list calls
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4; tap "Calls"; sleep 1; look; read -r _ Y < <(python3 ci/tap.py /tmp/c.xml "Meera Nair"); adb shell input swipe 200 $Y 900 $Y 300; sleep 4; sees "End call" "swiping right calls"; tap "End call"; quiet 9848000005

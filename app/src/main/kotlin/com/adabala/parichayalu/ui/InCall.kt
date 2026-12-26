@@ -98,7 +98,7 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
     var replying by remember(t.call) { mutableStateOf(false) }
     val now by produceState(System.currentTimeMillis(), t.live) { while (true) { value = System.currentTimeMillis(); delay(1000 - value % 1000) } }
     // without a photo, the screen takes a breath of the person's own colour
-    val own = c.calm(t.who?.id ?: t.number).fill
+    val own = if (t.caller.spam) c.wash(Hangup).fill else c.calm(t.who?.id ?: t.number).fill
     Column(Modifier.fillMaxSize().then(if (overPhoto) Modifier.background(c.ground.copy(alpha = if (keys && !gone) 0.8f else 0f)) else Modifier.background(c.ground).background(Brush.verticalGradient(0f to own, 0.6f to c.ground))).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (keys && !gone) Tones(t, Modifier.weight(1f)) { keys = false }
         else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState(), reverseScrolling = true), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom) {
@@ -107,12 +107,12 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
             Text(t.name, style = Letters.scale.headlineLarge, color = c.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 24.dp))
             Text(when {
                 gone -> t.why ?: "Call ended"
-                t.ringing -> "Incoming call"
+                t.ringing -> if (t.caller.spam) "Your network says this is spam" else "Incoming call"
                 t.state == Call.STATE_SELECT_PHONE_ACCOUNT -> "Which SIM?"
                 t.held -> "On hold"
                 t.live -> if (t.since > 0) clock((now - t.since) / 1000) else "Connected"
                 else -> "Calling"
-            } + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
+            } + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null || t.caller.spam && t.ringing) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
             if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft)
             Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
                 Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -127,8 +127,12 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
             if (gone && t.since > 0 && t.number.isNotEmpty() && !private()) {
                 // the moment you know who they were, or what to remember
                 val ctx = LocalContext.current; val who = t.who
-                Pill(if (who == null) "Save this number" else "Note or reminder", {
-                    ctx.startActivity(if (who == null) Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_INSERT).putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, t.number)
+                if (who == null && t.caller.spam) Pill("Block this number", {
+                    runCatching { ctx.contentResolver.insert(android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI, android.content.ContentValues().apply { put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, t.number) }) }.onFailure { com.adabala.parichayalu.data.Trail.fault("blocking a number", it) }
+                    (ctx as? android.app.Activity)?.finish()
+                }, Modifier.padding(top = 24.dp))
+                else Pill(if (who == null) "Save this number" else "Note or reminder", {
+                    ctx.startActivity(if (who == null) Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_INSERT).putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, t.number).putExtra(android.provider.ContactsContract.Intents.Insert.NAME, t.caller.name)
                         else Intent(ctx, MainActivity::class.java).setAction(com.adabala.parichayalu.data.HomeScreen.OPEN).putExtra("id", who.id).putExtra("note", true)); (ctx as? android.app.Activity)?.finish()
                 }, Modifier.padding(top = 24.dp))
             }
@@ -148,11 +152,11 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
 private fun Letter(t: Talk, telugu: Boolean, ringing: Boolean) {
     val c = LocalPalette.current
     val out = if (ringing) rememberInfiniteTransition(label = "ring").animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearOutSlowInEasing)), label = "out").value else 0f
-    val tint = c.calm(t.who?.id ?: t.number)
+    val tint = if (t.caller.spam) c.wash(Hangup) else c.calm(t.who?.id ?: t.number)
     Box(Modifier.size(240.dp), contentAlignment = Alignment.Center) {
         if (ringing) Canvas(Modifier.matchParentSize()) { drawCircle(tint.on.copy(alpha = 0.22f * (1 - out)), size.minDimension / 2 * (0.65f + 0.35f * out)) }
         if (t.who != null) Face(t.who, 156.dp, telugu)
-        else Box(Modifier.size(156.dp).clip(CircleShape).background(c.panel), contentAlignment = Alignment.Center) { Icon((if (t.group) Glyph.CROWD else Glyph.PERSON).icon, null, Modifier.size(60.dp), tint = c.soft) }
+        else Box(Modifier.size(156.dp).clip(CircleShape).background(if (t.caller.spam) Hangup else c.panel), contentAlignment = Alignment.Center) { Icon((if (t.group) Glyph.CROWD else if (t.caller.spam) Glyph.BLOCK else Glyph.PERSON).icon, null, Modifier.size(60.dp), tint = if (t.caller.spam) Color.White else c.soft) }
     }
 }
 

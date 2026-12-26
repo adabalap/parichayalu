@@ -54,7 +54,7 @@ data class Palette(val scheme: ColorScheme, val dark: Boolean, val seats: Map<St
     /** The colour kept for a word, such as a group's name. */
     fun hue(word: String): Color = Rainbow[(word.hashCode() and 0x7fffffff) % Rainbow.size].fill
     fun wash(t: Color): Tint {
-        val ground = androidx.compose.ui.graphics.lerp(scheme.surface, t, if (dark) 0.26f else 0.16f)
+        val ground = androidx.compose.ui.graphics.lerp(scheme.surface, t, if (dark) 0.34f else 0.26f)
         var ink = t; var step = 0
         while (contrast(ink, ground) < 5f && step++ < 20) ink = androidx.compose.ui.graphics.lerp(ink, if (dark) Color.White else Color.Black, 0.1f)
         return Tint(ground, ink)
@@ -73,12 +73,12 @@ private fun hex(v: Long) = Color(v)
 
 // Medha's indigo and saffron in Material's roles, with the night of its brief for dark.
 private val MedhaDay = lightColorScheme(
-    primary = hex(0xFF5B3FA8), onPrimary = Color.White, primaryContainer = hex(0xFFE7E0FA), onPrimaryContainer = hex(0xFF241261), inversePrimary = hex(0xFFCDBDFF),
-    secondary = hex(0xFF625A7C), onSecondary = Color.White, secondaryContainer = hex(0xFFE4DCF8), onSecondaryContainer = hex(0xFF241261),
+    primary = hex(0xFF6430D8), onPrimary = Color.White, primaryContainer = hex(0xFFE8DDFF), onPrimaryContainer = hex(0xFF22005D), inversePrimary = hex(0xFFCDBDFF),
+    secondary = hex(0xFF625A7C), onSecondary = Color.White, secondaryContainer = hex(0xFFE3D6FF), onSecondaryContainer = hex(0xFF22005D),
     tertiary = hex(0xFF8F4E00), onTertiary = Color.White, tertiaryContainer = hex(0xFFFFDCBE), onTertiaryContainer = hex(0xFF2E1500),
     background = hex(0xFFFCFAFF), onBackground = hex(0xFF1A1033), surface = hex(0xFFFCFAFF), onSurface = hex(0xFF1A1033), surfaceVariant = hex(0xFFE7E1F2), onSurfaceVariant = hex(0xFF4C4663),
-    surfaceTint = hex(0xFF5B3FA8), inverseSurface = hex(0xFF2F2942), inverseOnSurface = hex(0xFFF5EFFF), outline = hex(0xFF7B7494), outlineVariant = hex(0xFFD6CFE8),
-    surfaceBright = hex(0xFFFCFAFF), surfaceDim = hex(0xFFDDD8EB), surfaceContainerLowest = Color.White, surfaceContainerLow = hex(0xFFF7F3FF), surfaceContainer = hex(0xFFF2EDFC), surfaceContainerHigh = hex(0xFFECE6F8), surfaceContainerHighest = hex(0xFFE6DFF4),
+    surfaceTint = hex(0xFF6430D8), inverseSurface = hex(0xFF2F2942), inverseOnSurface = hex(0xFFF5EFFF), outline = hex(0xFF7B7494), outlineVariant = hex(0xFFD6CFE8),
+    surfaceBright = hex(0xFFFCFAFF), surfaceDim = hex(0xFFDDD8EB), surfaceContainerLowest = Color.White, surfaceContainerLow = hex(0xFFF7F3FF), surfaceContainer = hex(0xFFF5EFFF), surfaceContainerHigh = hex(0xFFEDE4FF), surfaceContainerHighest = hex(0xFFE6DFF4),
 )
 private val MedhaNight = darkColorScheme(
     primary = hex(0xFFB5A8FF), onPrimary = hex(0xFF1C1250), primaryContainer = hex(0xFF43358C), onPrimaryContainer = hex(0xFFE7E0FA), inversePrimary = hex(0xFF5B3FA8),

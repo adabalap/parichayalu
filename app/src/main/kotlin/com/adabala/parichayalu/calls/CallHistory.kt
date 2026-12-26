@@ -24,11 +24,19 @@ class CallHistory(private val context: Context) {
         return out
     }
 
+    /** Missed calls nobody has looked at yet, newest first. */
+    fun unseen(): List<CallEntry> {
+        val out = ArrayList<CallEntry>()
+        resolver.query(Calls.CONTENT_URI, arrayOf(Calls._ID, Calls.NUMBER, Calls.DATE), "${Calls.NEW} = 1 AND ${Calls.TYPE} = ${Calls.MISSED_TYPE}", null, Calls.DEFAULT_SORT_ORDER)?.use { while (it.moveToNext()) out += CallEntry(it.getLong(0), it.getString(1).orEmpty(), it.getLong(2), CallKind.MISSED) }
+        return out
+    }
+
     fun remove(ids: List<Long>) { ids.chunked(200).forEach { resolver.delete(Calls.CONTENT_URI, "${Calls._ID} IN (${it.joinToString(",")})", null) } }
 
     /** The person has looked, so the missed call notice can go. */
     fun seen() {
         resolver.update(Calls.CONTENT_URI, ContentValues().apply { put(Calls.NEW, 0); put(Calls.IS_READ, 1) }, "${Calls.NEW} = 1 AND ${Calls.TYPE} = ${Calls.MISSED_TYPE}", null)
+        context.getSystemService(android.app.NotificationManager::class.java).cancel(7)
         context.getSystemService(TelecomManager::class.java).cancelMissedCallsNotification()
     }
 }

@@ -60,16 +60,17 @@ import kotlin.math.sin
 /** The top-level screens share Material's navigation bar and an add button. */
 @Composable
 fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) = Scaffold(
-    modifier = if (here is Screen.People || here == Screen.Calls) Modifier else Modifier.glow(), containerColor = if (here is Screen.People || here == Screen.Calls) LocalPalette.current.ground else Color.Transparent,
+    modifier = Modifier.glow(), containerColor = Color.Transparent,
     topBar = top,
     bottomBar = {
-        NavigationBar(containerColor = LocalPalette.current.ground) {
-            NavigationBarItem(here == Screen.Home, { m.home() }, { Icon(Glyph.HOME.icon, null) }, label = { Text("Home") })
-            NavigationBarItem(here is Screen.People, { m.tab(Screen.People()) }, { Icon(Glyph.CROWD.icon, null) }, label = { Text("People") })
-            if (m.phoneApp) NavigationBarItem(here == Screen.Calls, { m.tab(Screen.Calls) }, { Icon(Glyph.CALL.icon, null) }, label = { Text("Calls") })
-            NavigationBarItem(here == Screen.Organise, { m.tab(Screen.Organise) }, {
-                BadgedBox({ val n = m.duplicates.size + m.untidy.size; if (n > 0) Badge { Text("$n") } }) { Icon(Glyph.LIST.icon, null) }
-            }, label = { Text("Organise") })
+        val c = LocalPalette.current
+        @Composable fun RowScope.Tab(on: Boolean, glyph: Glyph, name: String, colour: Color, count: Int = 0, go: () -> Unit) { val t = c.wash(colour)
+            NavigationBarItem(on, go, { BadgedBox({ if (count > 0) Badge { Text("$count") } }) { Icon(glyph.icon, null) } }, label = { Text(name) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = t.on, selectedTextColor = t.on, indicatorColor = t.fill)) }
+        NavigationBar(containerColor = c.scheme.surfaceContainerLow) {
+            Tab(here == Screen.Home, Glyph.HOME, "Home", c.primary) { m.home() }
+            Tab(here is Screen.People, Glyph.CROWD, "People", Rainbow[5].fill) { m.tab(Screen.People()) }
+            if (m.phoneApp) Tab(here == Screen.Calls, Glyph.CALL, "Calls", Rainbow[3].fill, m.missedNew) { m.tab(Screen.Calls) }
+            Tab(here == Screen.Organise, Glyph.LIST, "Organise", Rainbow[1].fill, m.duplicates.size + m.untidy.size) { m.tab(Screen.Organise) }
         }
     },
     floatingActionButton = { if (here == Screen.Calls) FloatingActionButton({ m.go(Screen.Keypad()) }) { Icon(Glyph.KEYS.icon, "Keypad") } else if (here is Screen.People) FloatingActionButton({ m.go(Screen.Edit(Contact(), isNew = true)) }) { Icon(Glyph.ADD.icon, "Add someone") } },
@@ -79,7 +80,6 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
 @Composable
 fun HomeScreen(m: AppModel) {
     val c = LocalPalette.current
-    var naming by remember { mutableStateOf(false) }
     Tabs(m, Screen.Home, top = {
         Surface({ m.tab(Screen.People(focus = true)) }, Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(56.dp), shape = CircleShape, color = c.panel) {
             Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -91,6 +91,7 @@ fun HomeScreen(m: AppModel) {
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Column(Modifier.padding(horizontal = 16.dp)) {
+                BriefPanel(m)
                 if (m.close.isEmpty()) Panel(Modifier.padding(top = 16.dp)) {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Who are your people?", style = Type.head, color = c.ink)
@@ -98,39 +99,11 @@ fun HomeScreen(m: AppModel) {
                         Pill("Choose people", { m.go(Screen.Members(HOME)) })
                     }
                 } else {
-                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Your people", style = Type.head, color = c.ink, modifier = Modifier.weight(1f)); if (m.across == 0) Link("Arrange", { m.go(Screen.Arrange) }) else Link("Choose", { m.go(Screen.Members(HOME)) })
                     }
                     if (m.across == 0) m.close.take(PETALS).let { few -> Flower(few, m, spins = true) { m.go(Screen.Person(few[it].id)) } } else Tiles(m, m.across)
                 }
-                Today(m)
-            }
-            if (m.groups.isNotEmpty() || m.close.isNotEmpty()) Groups(m) { naming = true }
-        }
-    }
-    if (naming) NewGroupDialog(m) { naming = false }
-}
-
-@Composable
-private fun Groups(m: AppModel, onNew: () -> Unit) {
-    val c = LocalPalette.current
-    Text("Groups", style = Type.strong, color = c.primary, modifier = Modifier.padding(start = 32.dp, top = 20.dp, bottom = 8.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        m.groups.forEach { g ->
-            val inside = remember(m.people, g) { m.people.filter { g in it.groups } }
-            val tint = c.wash(c.hue(g))
-            Surface({ m.tab(Screen.People(group = g)) }, Modifier.width(148.dp), shape = RoundedCornerShape(24.dp), color = tint.fill) {
-                Column(Modifier.background(Brush.linearGradient(listOf(c.hue(g).copy(alpha = if (c.dark) 0.22f else 0.16f), Color.Transparent))).padding(16.dp)) {
-                    Row(Modifier.height(36.dp), horizontalArrangement = Arrangement.spacedBy((-10).dp)) { inside.take(4).forEach { p -> Box(Modifier.size(36.dp).clip(CircleShape).background(tint.fill), contentAlignment = Alignment.Center) { Face(p, 32.dp, m.teluguLetters) } } }
-                    Text(g, style = Type.strong, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
-                    Text(if (inside.size == 1) "1 person" else "${inside.size} people", style = Type.small, color = c.soft)
-                }
-            }
-        }
-        Surface(onNew, Modifier.width(120.dp), shape = RoundedCornerShape(24.dp), color = Color.Transparent, border = androidx.compose.foundation.BorderStroke(1.dp, c.line)) {
-            Column(Modifier.padding(16.dp)) {
-                Box(Modifier.size(36.dp), contentAlignment = Alignment.CenterStart) { Icon(Glyph.ADD.icon, null, tint = c.primary) }
-                Text("New group", style = Type.strong, color = c.primary, maxLines = 1, modifier = Modifier.padding(top = 12.dp)); Text("", style = Type.small)
             }
         }
     }
@@ -273,31 +246,3 @@ fun describe(u: Upcoming): String {
 }
 
 val Clear @Composable get() = ListItemDefaults.colors(containerColor = Color.Transparent)
-
-@Composable
-private fun Today(m: AppModel) {
-    data class Row(val text: String, val action: String, val face: Contact?, val detail: String? = null, val aside: (() -> Unit)? = null, val run: () -> Unit)
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    fun name(p: Contact) = p.name.given.ifEmpty { p.label }
-    val rows = buildList {
-        m.insights.forEach { i -> val aside = { m.putAside(i) }; when (i) {
-            is Insight.Due -> add(Row(i.what.what, "Done", i.contact, name(i.contact) + when (i.late) { 0 -> ", today"; 1 -> ", since yesterday"; else -> ", ${i.late} days ago" }) { m.done(i.contact, i.what) })
-            is Insight.Missed -> add(Row(i.contact?.let(::name) ?: i.number, "Call back", i.contact, (if (i.times == 1) "Missed call" else "${i.times} missed calls") + ", " + whenCalled(i.at), aside) { com.adabala.parichayalu.calls.Line.call(ctx, i.number) })
-            is Insight.Quiet -> add(Row("You haven't spoken to ${name(i.contact)} for ${i.days} days", "Call", i.contact, if (i.usually <= 1) "You usually talk every day" else "You usually talk every ${i.usually} days", aside) { m.call(ctx, i.contact) })
-            is Insight.Unsaved -> add(Row(i.number, "Save", null, "${i.times} calls this month, not in your book", aside) { m.go(Screen.Edit(Contact(phones = listOf(com.adabala.parichayalu.core.Entry(i.number, "mobile"))), isNew = true)) })
-        } }
-        m.upcoming.take(4).forEach { u -> add(Row(describe(u), "Open", u.contact) { m.go(Screen.Person(u.contact.id)) }) }
-        m.lapsed.take(2).forEach { p -> add(Row("${p.label} was temporary", "Decide", p) { m.go(Screen.Person(p.id)) }) }
-        if (m.duplicates.isNotEmpty()) add(Row(if (m.duplicates.size == 1) "One pair may be the same person" else "${m.duplicates.size} pairs may be the same person", "Compare", null) { m.go(Screen.Same) })
-        if (m.untidy.size > m.tidySeen) add(Row(if (m.untidy.size == 1) "One thing to tidy in your contacts" else "${m.untidy.size} things to tidy in your contacts", "Tidy up", null, aside = m::sawTidy) { m.go(Screen.Tidy) })
-        if (m.arrivals.isNotEmpty()) add(0, Row(if (m.arrivals.size == 1) "Someone new on your phone" else "${m.arrivals.size} new people on your phone", "Look", null) { m.go(Screen.Arrivals) })
-        if (m.autoFailing) add(0, Row("Your last automatic backup didn't work", "Fix", null) { m.tab(Screen.Organise) })
-        if (m.lastBackup == null && !m.autoOn) add(Row("Your book has no backup yet", "Back up", null) { m.tab(Screen.Organise) })
-    }
-    if (rows.isNotEmpty()) Section("Worth a look") {
-        rows.forEach { r ->
-            ListItem({ Text(r.text) }, if (r.action == "Done") Modifier.clickable(role = Role.Button) { m.go(Screen.Person(r.face!!.id)) } else Modifier.clickable(role = Role.Button, onClick = r.run), supportingContent = r.detail?.let { d -> { Text(d) } }, leadingContent = r.face?.let { f -> { Face(f, 40.dp, m.teluguLetters) } },
-                trailingContent = { androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) { if (r.action == "Done") Link("Done", r.run) else Text(r.action, style = Type.label, color = LocalPalette.current.primary); r.aside?.let { IconTap(Glyph.CLOSE, "Not now", it, tint = LocalPalette.current.soft) } } }, colors = Clear)
-        }
-    }
-}

@@ -9,14 +9,39 @@ fun interface Mind { fun say(system: String, user: String, tokens: Int): String 
  * What a model is good for in an address book: loose questions, messy notes, rules in your own words, and kind messages.
  * It never changes anything. Whatever comes back is checked against what it was given, then shown to the person to accept.
  */
-class Brain(private val mind: Mind) {
+/** With [full] it may see everything in the book, private people too. */
+class Brain(private val full: Boolean, private val mind: Mind) {
+    constructor(mind: Mind) : this(false, mind)
+    private fun plain(s: String) = if (full) s else Companion.plain(s)
+    private fun shut(c: Contact) = !full && c.privacy == Privacy.PRIVATE
+    /** Something found in a note that is still to be done. [day] is an ISO date if the note names one. */
+    data class Idea(val id: String, val what: String, val day: String)
+
+    /** Reads notes for things left to do. Every line must come from that person's own note. */
+    fun ideas(people: List<Contact>, today: LocalDate): List<Idea> {
+        val list = people.filter { !shut(it) && it.notes.isNotEmpty() }; if (list.isEmpty()) return emptyList()
+        val out = mind.say("You read notes from a personal address book and pick out things the owner still has to do for or about each person: a promise, a debt, something to return, ask, send, renew or follow up. Skip plain facts. Never invent anything. Reply only with lines like\n3: return his drill\nusing the entry's number and the note's own words, at most one line per entry. If there is nothing to do, reply none.",
+            list.mapIndexed { i, c -> "${i + 1}. ${plain(c.label.take(40))}: ${plain(c.notes.joinToString("; ") { it.replace('\n', ' ') }).take(400)}" }.joinToString("\n"), 260)
+        return Regex("(?m)^\\W*(\\d{1,3})\\s*[:.)-]\\s*(.+)$").findAll(out).mapNotNull { m ->
+            val c = list.getOrNull(m.groupValues[1].toInt() - 1) ?: return@mapNotNull null; val note = c.notes.joinToString(" "); val what = m.groupValues[2].trim('"', '*', ' ', '.')
+            if (what.length !in 4..120 || what.lowercase() in NOTHING || !mostly(what, note)) null else Idea(c.id, what.replaceFirstChar(Char::uppercase), When.date(note, today)?.toString().orEmpty())
+        }.distinctBy { it.id }.toList()
+    }
+
+    /** The day in a sentence or two, from [facts] that are shown beneath it anyway. */
+    fun brief(facts: List<String>, part: String, name: String): String =
+        mind.say("You are Medha, a calm personal assistant. In one or two short sentences, tell the person what matters most ${part} from the list. Use only the list. No greeting, no advice, no lists, no invented names or times.", (if (name.isEmpty()) "" else "The person: $name\n") + facts.joinToString("\n") { "- " + plain(it) }, 90)
+            .lines().joinToString(" ") { it.trim() }.trim('"', ' ').take(260)
+            // a number that isn't in the list would be a wrong time or a wrong day
+            .takeIf { said -> val given = Regex("\\d+").findAll(facts.joinToString(" ")).map { it.value }.toSet() + "${facts.size}"; Regex("\\d+").findAll(said).all { it.value in given } }.orEmpty()
+
     data class Answer(val people: List<String>, val text: String)
     /** One thing found in a note, and the person with it filled in. */
     data class Found(val title: String, val apply: (Contact) -> Contact)
 
-    /** Finds people for a loose question. Numbers, emails and addresses are never sent, nor is anyone private. */
+    /** Finds people for a loose question. Unless [full], numbers, emails and addresses are never sent, nor is anyone private. */
     fun ask(question: String, people: List<Contact>, room: Int = 7000): Answer {
-        val list = shortlist(question, people, room)
+        val list = shortlist(question, people, room, full)
         if (list.isEmpty()) return Answer(emptyList(), "")
         val out = mind.say("You search a personal address book. Use only the numbered entries you are given. Never invent a person or a fact. Reply with exactly two lines:\nPEOPLE: the numbers of the entries that answer the question, best first, at most 8, or none\nANSWER: one short sentence that only repeats what the entries say",
             list.mapIndexed { i, (_, line) -> "${i + 1}. $line" }.joinToString("\n") + "\n\nQuestion: $question", 160)
@@ -55,8 +80,8 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
     }
 
     /** Pulls details out of a note. Only what the note really says is kept. */
-    fun sort(note: String, c: Contact, today: LocalDate): List<Found> {
-        if (c.privacy == Privacy.PRIVATE) return emptyList()
+    fun sort(note: String, c: Contact, today: LocalDate, now: java.time.LocalDateTime = today.atTime(9, 0)): List<Found> {
+        if (shut(c)) return emptyList()
         val out = mind.say("You read a note about one person in an address book and pick out facts about that person. Reply only with the lines that apply, copying the note's own words. Leave a line out when the note doesn't say it. Do not guess.\nCOMPANY: where they work now\nWORK: their job or trade\nAREA: where they live or are based\nNICKNAME: another name for them\nBIRTHDAY: day and month\nTODO: something I should do for them, with the day if the note gives one", "Person: ${plain(c.label)}\nNote: ${plain(note)}", 160)
         fun said(key: String) = line(out, key)?.trim('"', '.', ' ')?.takeIf { it.isNotBlank() && it.length <= 80 && it.lowercase() !in NOTHING && inside(it, note) }
         return buildList {
@@ -66,7 +91,8 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
             said("NICKNAME")?.let { v -> if (c.nicknames.none { same(it, v) } && !same(v, c.label) && !same(v, c.name.given)) add(Found("Nickname: $v") { it.copy(nicknames = it.nicknames + v) }) }
             said("BIRTHDAY")?.let { v -> When.find(v, today)?.let { d -> if (c.dates.none { it.label == "birthday" } && v.any(Char::isDigit)) { val s = "--%02d-%02d".format(java.util.Locale.ROOT, d.monthValue, d.dayOfMonth); add(Found("Birthday: ${d.dayOfMonth} ${d.month.name.lowercase().replaceFirstChar(Char::uppercase)}") { it.copy(dates = listOf(Entry(s, "birthday")) + it.dates) }) } } }
             // the day is worked out here, never by the model
-            line(out, "TODO")?.trim('"', ' ')?.takeIf { it.length in 3..140 && it.lowercase().trimEnd('.') !in NOTHING && mostly(it, note) }?.let { v -> val day = When.find(v, today) ?: When.find(note, today); if (day != null) add(Found("Remind me on ${day.dayOfMonth} ${day.month.name.lowercase().replaceFirstChar(Char::uppercase)}: $v") { it.withFollowUps(it.followUps + FollowUp(day.toString(), v)) }) }
+            line(out, "TODO")?.trim('"', ' ')?.takeIf { it.length in 3..140 && it.lowercase().trimEnd('.') !in NOTHING && mostly(it, note) }?.let { v -> val at = When.moment(v, now) ?: When.moment(note, now); val day = at?.toLocalDate() ?: When.find(v, today) ?: When.find(note, today); val time = at?.toLocalTime()?.toString()?.take(5).orEmpty()
+                if (day != null) add(Found("Remind me on ${day.dayOfMonth} ${day.month.name.lowercase().replaceFirstChar(Char::uppercase)}" + (if (time.isEmpty()) "" else " at $time") + ": $v") { it.withFollowUps(it.followUps + FollowUp(day.toString(), v, time)) }) }
         }
     }
 
@@ -77,7 +103,7 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
     }
 
     /** A short message to look over and send. */
-    fun message(c: Contact, about: String, from: String): String = if (c.privacy == Privacy.PRIVATE) "" else
+    fun message(c: Contact, about: String, from: String): String = if (shut(c)) "" else
         mind.say("You draft short, warm, natural messages for a phone. Write only the message, two or three sentences, no subject, no options, no quotation marks. Use only the facts given.", "To: ${plain(c.name.given.ifEmpty { c.label })}\n" + (if (from.isEmpty()) "" else "From: $from\n") + (if (c.notes.isEmpty()) "" else "What I know about them: ${plain(c.notes.joinToString(". ")).take(400)}\n") + "Message for: $about", 160).trim().trim('"').take(700)
 
     companion object {
@@ -94,12 +120,12 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
         private fun mostly(v: String, text: String): Boolean { val t = parts(text).toSet(); val w = parts(v).filter { it.length > 3 }; return w.isNotEmpty() && w.count { it in t } * 2 >= w.size }
 
         /** The people most likely to matter, as many as fit in [room] characters. */
-        fun shortlist(question: String, people: List<Contact>, room: Int): List<Pair<String, String>> {
+        fun shortlist(question: String, people: List<Contact>, room: Int, full: Boolean = false): List<Pair<String, String>> {
             val asked = parts(question).filter { it.length > 2 }.map { it.take(5) }.toSet()
-            val hidden = people.filter { it.privacy == Privacy.PRIVATE }.map { it.label }.toSet()
-            val lines = people.filter { it.privacy != Privacy.PRIVATE }.mapNotNull { c ->
-                val about = (c.nicknames + listOf(c.jobTitle, c.company).filter { it.isNotBlank() } + listOf(c.area).filter { it.isNotBlank() } + c.groups + c.relations.filter { it.name !in hidden }.map { "${it.type} ${it.name}" } + c.notes.map { it.replace('\n', ' ') } + c.followUps.map { it.what }).distinct().joinToString("; ").take(220)
-                if (about.isBlank()) null else { val l = plain("${c.label.take(40)}: $about"); Triple(c.id, l, parts(l).count { w -> asked.any { w.startsWith(it) } } * 100 + (if (c.notes.isNotEmpty()) 10 else 0)) }
+            val hidden = if (full) emptySet() else people.filter { it.privacy == Privacy.PRIVATE }.map { it.label }.toSet()
+            val lines = people.filter { full || it.privacy != Privacy.PRIVATE }.mapNotNull { c ->
+                val about = (c.nicknames + listOf(c.jobTitle, c.company).filter { it.isNotBlank() } + listOf(c.area).filter { it.isNotBlank() } + c.groups + c.relations.filter { it.name !in hidden }.map { "${it.type} ${it.name}" } + c.notes.map { it.replace('\n', ' ') } + c.followUps.map { it.what } + (if (!full) emptyList() else c.phones.map { it.value } + c.emails.map { it.value } + c.departments + c.pastCompanies.map { "was at $it" } + c.dates.map { "${it.label} ${it.value.removePrefix("--")}" } + c.addresses.map { a -> listOf(a.street, a.city, a.postcode).filter { it.isNotBlank() }.joinToString(" ") } + c.websites.map { it.value })).filter { it.isNotBlank() }.distinct().joinToString("; ").take(if (full) 420 else 220)
+                if (about.isBlank()) null else { val l = "${c.label.take(40)}: $about".let { if (full) it else plain(it) }; Triple(c.id, l, parts(l).count { w -> asked.any { w.startsWith(it) } } * 100 + (if (c.notes.isNotEmpty()) 10 else 0)) }
             }.sortedByDescending { it.third }
             var left = room; return lines.takeWhile { left -= it.second.length + 5; left >= 0 }.map { it.first to it.second }
         }

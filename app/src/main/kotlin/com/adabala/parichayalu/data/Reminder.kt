@@ -30,10 +30,11 @@ object Reminder {
 
     /** What to say on [day]: a line each, with whose it is. */
     fun lines(people: List<Contact>, day: LocalDate): List<Pair<Contact, String>> =
-        people.flatMap { p -> p.followUps.filter { it.on == day.toString() }.map { p to "${p.name.given.ifEmpty { p.label }}: ${it.what}" } } + Calendar.upcoming(people, day, 0).map { it.contact to describe(it) }
+        people.flatMap { p -> p.followUps.filter { it.on == day.toString() }.map { p to "${p.name.given.ifEmpty { p.label }}: ${it.what}" + if (it.at.isEmpty()) "" else ", ${com.adabala.parichayalu.ui.timeText(it.at)}" } } + Calendar.upcoming(people, day, 0).map { it.contact to describe(it) }
 
     /** Sets the next morning that has something to say, if there is one in the next two months. */
     fun plan(c: Context, people: List<Contact>) {
+        runCatching { Alarm.plan(c, people) }.onFailure { Trail.fault("setting a reminder", it) }
         val jobs = c.getSystemService(JobScheduler::class.java)
         val now = LocalDateTime.now(); val said = prefs(c).getString("said", null)
         val next = if (!prefs(c).getBoolean("mornings", true)) null else {

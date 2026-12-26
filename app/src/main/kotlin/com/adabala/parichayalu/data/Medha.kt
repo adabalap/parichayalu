@@ -25,6 +25,10 @@ class MedhaException(val state: MedhaState?, message: String) : IOException(mess
 class Medha(private val context: Context) : Mind {
     private val prefs = context.getSharedPreferences("medha", Context.MODE_PRIVATE)
     val port: Int get() = prefs.getInt("port", PORT)
+    /** Whether it may see numbers, emails, addresses and private people too. It runs on this phone, so it may, until told otherwise. */
+    var full: Boolean
+        get() = prefs.getBoolean("full", true)
+        set(on) = prefs.edit().putBoolean("full", on).apply()
     val hasKey get() = prefs.contains("key")
     private fun key(): String? = prefs.getString("key", null)?.let { k -> runCatching { String(Vault.unseal(Base64.decode(k, Base64.NO_WRAP))) }.getOrNull() }
 
@@ -35,7 +39,7 @@ class Medha(private val context: Context) : Mind {
     fun invitation(): Intent? {
         val i = Intent("$APP.action.REQUEST_ACCESS")
         val a = context.packageManager.queryIntentActivities(i, 0).firstOrNull { it.activityInfo.packageName.startsWith(APP) }?.activityInfo ?: return null
-        return i.setComponent(ComponentName(a.packageName, a.name)).putExtra("$APP.extra.CAPABILITIES", arrayOf("generate")).putExtra("$APP.extra.REASON", "To answer questions about your contacts and sort your notes")
+        return i.setComponent(ComponentName(a.packageName, a.name)).putExtra("$APP.extra.CAPABILITIES", arrayOf("generate")).putExtra("$APP.extra.REASON", "To answer questions about your contacts, sort your notes and brief you each day")
     }
     /** What that screen answered. The address is only read for its port. */
     fun accept(data: Intent?): Boolean {

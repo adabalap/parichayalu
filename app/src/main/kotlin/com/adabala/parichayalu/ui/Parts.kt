@@ -101,13 +101,17 @@ private val Funnel = drawn("Filter", "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H
 private val Pennant = drawn("Point", "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z")
 private val Ticks = drawn("All", "M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z")
 private val Camera = drawn("Video", "M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z")
+private val CameIn = drawn("Incoming", "M20 5.41L18.59 4 7 15.59V9H5v10h10v-2H8.41z")
+private val WentOut = drawn("Outgoing", "M9 5v2h6.59L4 18.59 5.41 20 17 8.41V15h2V5z")
+private val NotTaken = drawn("Missed", "M19.59 7L12 14.59 6.41 9H11V7H3v8h2v-4.59l7 7 9-9z")
+private val Barred = drawn("Block", "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z")
 
 enum class Glyph(val icon: ImageVector) {
     BACK(Icons.AutoMirrored.Outlined.ArrowBack), STAR(HollowStar), STAR_ON(Icons.Filled.Star), SEARCH(Icons.Outlined.Search), GEAR(Icons.Outlined.Settings), CLOSE(Icons.Outlined.Close),
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check), MORE(Icons.Outlined.MoreVert), LOCK(Icons.Outlined.Lock),
     MENU(Icons.Outlined.Menu), DATE(Icons.Outlined.DateRange), PLACE(Icons.Outlined.Place), DOWN(Icons.Outlined.ArrowDropDown), CROWD(Crowd), CHAT(Bubble), WORK(Case), TAG(Tag), LINK(Chain), HISTORY(Clock),
-    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera),
+    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera), IN(CameIn), OUT(WentOut), MISSED(NotTaken), BLOCK(Barred),
 }
 
 private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
@@ -127,7 +131,7 @@ fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier, b
     val palette = LocalPalette.current
     val p = remember(c.id, palette, bright) { if (bright) palette.of(c.id) else palette.calm(c.id) }
     val photo = rememberPhoto(c)
-    Box(modifier.size(size).clip(CircleShape).background(p.fill).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(p.fill, Color.White, if (palette.dark) 0.06f else 0.22f), p.fill))).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontWeight = FontWeight.Medium, fontSize = (size.value * 0.4f).sp, lineHeight = size.value.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)
     }
@@ -210,17 +214,18 @@ val LocalMenu = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { 
 fun Ask(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton(onYes) { Text(yes) } }, dismissButton = { TextButton(onNo) { Text("Cancel") } })
 
-/** An icon on its own soft colour, so a long page can be read by colour as well as words. */
+/** An icon on its own bright colour, so a long page can be read by colour as well as words. */
 @Composable
 fun Mark(glyph: Glyph, colour: Color, size: Dp = 40.dp) {
-    val t = LocalPalette.current.wash(colour)
-    Box(Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.32f)).background(t.fill).clearAndSetSemantics { }, contentAlignment = Alignment.Center) { Icon(glyph.icon, null, Modifier.size(size * 0.55f), tint = t.on) }
+    val top = androidx.compose.ui.graphics.lerp(colour, Color.White, 0.18f); val low = androidx.compose.ui.graphics.lerp(colour, Color.Black, 0.14f)
+    val ink = if (contrast(low, Color.White) >= 2.6f) Color.White else Color(0xFF3A2A00)
+    Box(Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.34f)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(top, low))).clearAndSetSemantics { }, contentAlignment = Alignment.Center) { Icon(glyph.icon, null, Modifier.size(size * 0.55f), tint = ink) }
 }
 
 /** Soft light from the top corners, in the theme's own colours. It sits behind everything and fades before the content begins. */
 @Composable
 fun Modifier.glow(first: Color = LocalPalette.current.primary, second: Color = Rainbow[4].fill, third: Color = Rainbow[7].fill, reach: Dp = 340.dp): Modifier {
-    val c = LocalPalette.current; val s = if (c.dark) 0.30f else 0.20f
+    val c = LocalPalette.current; val s = if (c.dark) 0.36f else 0.32f
     return background(c.ground).drawBehind {
         val far = reach.toPx()
         fun light(at: androidx.compose.ui.geometry.Offset, colour: Color, a: Float) = drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(colour.copy(alpha = a), Color.Transparent), at, far), far, at)

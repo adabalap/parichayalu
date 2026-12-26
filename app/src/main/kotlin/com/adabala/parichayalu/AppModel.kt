@@ -45,6 +45,9 @@ import com.adabala.parichayalu.core.ContactsCsv
 import com.adabala.parichayalu.core.Duplicate
 import com.adabala.parichayalu.core.Entry
 import com.adabala.parichayalu.core.Brain
+import com.adabala.parichayalu.core.Caller
+import com.adabala.parichayalu.core.Cue
+import com.adabala.parichayalu.data.Callers
 import com.adabala.parichayalu.core.Rule
 import com.adabala.parichayalu.data.Medha
 import com.adabala.parichayalu.data.MedhaException
@@ -89,7 +92,7 @@ sealed interface Screen {
     data object Home : Screen
     data class People(val focus: Boolean = false, val group: String? = null) : Screen
     /** [noting] opens straight on writing a note. */
-    data class Person(val id: String, val noting: Boolean = false) : Screen
+    data class Person(val id: String, val noting: Boolean = false, val words: String = "") : Screen
     /** [photo] is a picture to crop for them straight away. */
     data class Edit(val contact: Contact, val isNew: Boolean, val photo: Uri? = null) : Screen
     data object Bring : Screen
@@ -194,7 +197,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Trail.fault("opening the book", e.cause ?: e)
             locked = true
         }
-        ready = true
+        ready = true; loadIdeas(); finish(); com.adabala.parichayalu.data.Alarm.onDone = { viewModelScope.launch { finish() } }
     }
 
     fun startNewBook() = viewModelScope.launch { withContext(io) { Vault.setAside(context) }; open() }
@@ -258,6 +261,62 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun medhaInvitation() = medha.invitation()
     fun medhaAnswered(data: android.content.Intent?) { viewModelScope.launch { if (withContext(Dispatchers.IO) { medha.accept(data) }) { medhaPort = medha.port; checkMedha() } else notice = Notice("Medha wasn't connected") } }
     fun forgetMedha() { medha.forget(); medhaPort = medha.port; medhaState = MedhaState.OFF }
+    var medhaFull by mutableStateOf(medha.full); private set
+    fun letMedhaSee(all: Boolean) { medhaFull = all; medha.full = all }
+
+    // ---------- the brief on Home ----------
+    /** Medha's words for the day, or null when it has none and the app should use its own. */
+    var briefing by mutableStateOf<String?>(null); private set
+    /** Things Medha found in notes that seem still to be done. */
+    var ideas by mutableStateOf<List<Brain.Idea>>(emptyList()); private set
+    private var told = ""
+    private var telling: kotlinx.coroutines.Job? = null
+    /** Runs quietly when Home is showing and something has changed. Each note is read once, so it costs little battery. */
+    fun tellMe(facts: List<String>) {
+        if (!medhaReady) { if (medhaState != MedhaState.CHECKING) { briefing = null; told = "" }; return }
+        val hour = java.time.LocalTime.now().hour; val now = facts.joinToString("\n") + hour / 6
+        if (now == told && telling?.isActive != false) return
+        if (now != told) briefing = null
+        telling?.cancel()
+        telling = viewModelScope.launch {
+            kotlinx.coroutines.delay(900)
+            try {
+                val brain = Brain(medhaFull, medha)
+                if (facts.isNotEmpty() && now != told) { val name = person(me)?.name?.given.orEmpty(); val part = if (hour < 12) "this morning" else if (hour < 17) "this afternoon" else "this evening"
+                    val said = withContext(Dispatchers.IO) { brain.brief(facts.take(8), part, name) }; briefing = said.ifBlank { null } }
+                told = now; readNotes(brain)
+            } catch (e: MedhaException) { e.state?.let { medhaState = it } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Trail.fault("the brief", e) }
+        }
+    }
+    private suspend fun readNotes(brain: Brain) {
+        while (true) {
+            val read = prefs.getStringSet("notesRead", null).orEmpty()
+            fun mark(c: Contact) = c.id.take(8) + c.notes.hashCode()
+            val some = people.filter { c -> c.notes.any { it.length > 8 } && (medhaFull || c.privacy != com.adabala.parichayalu.core.Privacy.PRIVATE) && mark(c) !in read }.take(10); if (some.isEmpty()) return
+            val found = withContext(Dispatchers.IO) { brain.ideas(some, LocalDate.now()) }
+            prefs.edit().putStringSet("notesRead", read + some.map(::mark)).apply()
+            if (found.isNotEmpty()) keepIdeas(ideas + found)
+        }
+    }
+    /** They come from notes, so they are sealed like the book. */
+    private fun keepIdeas(l: List<Brain.Idea>) { ideas = l.takeLast(30); val text = ideas.joinToString("\n") { it.id + "\t" + it.day + "\t" + it.what }; viewModelScope.launch(Dispatchers.IO) { runCatching { prefs.edit().putString("ideas", android.util.Base64.encodeToString(Vault.seal(text.toByteArray()), android.util.Base64.NO_WRAP)).apply() } } }
+    private suspend fun loadIdeas() { val s = prefs.getString("ideas", null) ?: return; ideas = withContext(Dispatchers.IO) { runCatching { String(Vault.unseal(android.util.Base64.decode(s, android.util.Base64.NO_WRAP))) }.getOrDefault("") }.lines().mapNotNull { l -> l.split('\t', limit = 3).takeIf { it.size == 3 }?.let { Brain.Idea(it[0], it[2], it[1]) } } }
+    fun dropIdea(i: Brain.Idea) = keepIdeas(ideas - i)
+
+    /** What to do with a line said to Home: a question is asked, an order to change many people becomes a rule, and anything else is returned to be kept. */
+    fun hear(text: String): Cue? {
+        if (Cue.asks(text)) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse.query = text.trimEnd('?', ' '); if (medhaReady && wish(browse.query)?.people.isNullOrEmpty()) askMedha(browse); return null }
+        if (text.substringBefore(' ').lowercase() in setOf("move", "remove", "delete", "clear", "empty", "replace", "rename")) { if (medhaReady) writeRule(text) else go(Screen.Rules); return null }
+        return Cue.read(text, people, java.time.LocalDateTime.now(), person(me))
+    }
+    /** "Call mom" with no day means today. Words with no day and nothing to do are a note. */
+    fun keep(q: Cue, p: Contact) = note(p, q.what, q.on.ifEmpty { if (q.act == com.adabala.parichayalu.core.Deed.OTHER) null else LocalDate.now().toString() }?.let(LocalDate::parse), q.at)
+    private fun finish() {
+        val keys = com.adabala.parichayalu.data.Alarm.finished(context); if (keys.isEmpty() || !ready) return
+        val list = people.mapNotNull { c -> val left = c.followUps.filter { com.adabala.parichayalu.data.Alarm.key(c, it) !in keys }; if (left.size == c.followUps.size) null else c.withFollowUps(left) }
+        if (list.isNotEmpty()) saveAll(list, "Done"); com.adabala.parichayalu.data.Alarm.forget(context, keys)
+    }
+
     fun stopThinking() { thought?.cancel(); thinking = false }
 
     /** One thought at a time, never on the main thread, and nothing it returns is applied here. */
@@ -265,7 +324,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         thought?.cancel(); thinking = true
         thought = viewModelScope.launch {
             val me = coroutineContext[kotlinx.coroutines.Job]
-            try { done(withContext(Dispatchers.IO) { ask(Brain(medha)) }) }
+            try { done(withContext(Dispatchers.IO) { ask(Brain(medhaFull, medha)) }) }
             catch (e: MedhaException) { e.state?.let { medhaState = it }; notice = Notice(e.message!!) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { Trail.fault("asking Medha", e); notice = Notice("Medha couldn't do that just now") }
@@ -274,7 +333,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
     fun askMedha(b: Browse) { val q = b.query; val list = people; ponder({ brain -> try { brain.ask(q, list) } catch (e: MedhaException) { if (e.message == Medha.TOO_LONG) brain.ask(q, list, 2500) else throw e } }) { b.answer = q to it } }
     fun writeRule(words: String) { val g = groups; ponder({ it.rule(words, g, java.util.UUID.randomUUID().toString()) }) { r -> if (r == null) notice = Notice("Medha couldn't turn that into a rule. Try other words, or make it yourself.", "Rules") { go(Screen.Rules) } else go(Screen.Rule(r)) } }
-    fun sortNote(p: Contact, text: String, done: (List<Brain.Found>) -> Unit) = ponder({ it.sort(text, p, LocalDate.now()) }, done)
+    fun sortNote(p: Contact, text: String, done: (List<Brain.Found>) -> Unit) = ponder({ it.sort(text, p, LocalDate.now(), java.time.LocalDateTime.now()) }, done)
     fun guess(word: String, names: List<String>, done: (com.adabala.parichayalu.core.Spot?) -> Unit) = ponder({ it.guess(word, names) }, done)
     fun draft(p: Contact, about: String, done: (String) -> Unit) { val from = person(me)?.let { it.name.given.ifEmpty { it.label } }.orEmpty(); ponder({ it.message(p, about, from) }, done) }
 
@@ -471,19 +530,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- things to do about someone ----------
     /** Keeps [text] as a note, or as a reminder when there is a day. */
-    fun note(c: Contact, text: String, on: LocalDate?) {
-        if (on == null) save(c.copy(notes = c.notes + text), "Noted") else save(c.withFollowUps(c.followUps + FollowUp(on.toString(), text)), "I'll remind you " + com.adabala.parichayalu.ui.dayText(on))
+    fun note(c: Contact, text: String, on: LocalDate?, at: String = "") {
+        if (on == null) save(c.copy(notes = c.notes + text), "Noted") else save(c.withFollowUps(c.followUps + FollowUp(on.toString(), text, at)), "I'll remind you " + com.adabala.parichayalu.ui.dayText(on) + (if (at.isEmpty()) "" else " at " + com.adabala.parichayalu.ui.timeText(at)))
     }
-    fun done(c: Contact, f: FollowUp) = save(c.withFollowUps(c.followUps - f), "Done")
+    fun done(c: Contact, f: FollowUp) = com.adabala.parichayalu.data.Alarm.clear(context, com.adabala.parichayalu.data.Alarm.key(c, f)).also { finishedNow(c, f) }
+    private fun finishedNow(c: Contact, f: FollowUp) = save(c.withFollowUps(c.followUps - f), "Done")
 
     /** What the call list and reminders say is worth doing now. */
     var insights by mutableStateOf<List<Insight>>(emptyList()); private set
     private suspend fun think() {
         val list = people; val log = calls.orEmpty(); val home = close.map { it.id }.toSet(); val aside = prefs.getStringSet("aside", null).orEmpty()
-        insights = withContext(Dispatchers.Default) { Insights.find(list, home, log, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), phones, limit = 40).filter { it.key !in aside }.take(4) }
+        insights = withContext(Dispatchers.Default) { Insights.find(list, home, log, System.currentTimeMillis(), java.time.ZoneId.systemDefault(), phones, limit = 40, ahead = 1, spam = callers.filterValues { it.spam }.keys).filter { it.key !in aside }.take(10) }
     }
     fun putAside(i: Insight) { insights = insights - i; prefs.edit().putStringSet("aside", (prefs.getStringSet("aside", null).orEmpty().toList().takeLast(200) + i.key).toSet()).apply() }
-    private fun glance() = work(null) { if (phoneApp && allowed(Manifest.permission.READ_CALL_LOG)) { calls = withContext(Dispatchers.IO) { log.read() }; if (ready) { think(); listen() } } }
+    private fun glance() = work(null) { if (phoneApp && allowed(Manifest.permission.READ_CALL_LOG)) { val (l, n, s) = withContext(Dispatchers.IO) { Triple(log.read(), log.unseen().size, Callers.all(context)) }; calls = l; missedNew = n; callers = s; if (ready) listen() }; if (ready) think() }
 
     var mornings by mutableStateOf(prefs.getBoolean("mornings", true)); private set
     fun remindInMornings(on: Boolean) { mornings = on; prefs.edit().putBoolean("mornings", on).apply(); com.adabala.parichayalu.data.Reminder.plan(context, people) }
@@ -765,7 +825,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun left() { leftAt = android.os.SystemClock.elapsedRealtime() }
     fun returned() {
         if (lockOn && leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 60_000) shut = true
-        readAuto(); checkPhone(); checkPhoneApp(); glance(); if (medha.hasKey) checkMedha()
+        readAuto(); checkPhone(); checkPhoneApp(); glance(); finish(); if (medha.hasKey) checkMedha()
     }
 
     // ---------- how Home looks ----------
@@ -792,7 +852,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var calls by mutableStateOf<List<CallEntry>?>(null); private set
     private val log = CallHistory(app)
     fun checkPhoneApp() { val now = Line.holds(context); if (now != phoneApp) Trail.note(if (now) "Now the phone app" else "No longer the phone app"); phoneApp = now; if (!now && stack.last() == Screen.Calls) home() }
-    fun loadCalls() = work(null) { if (allowed(Manifest.permission.READ_CALL_LOG)) calls = withContext(Dispatchers.IO) { if (phoneApp) runCatching { log.seen() }; log.read() }; if (ready) think() }
+    fun loadCalls() = work(null) { if (allowed(Manifest.permission.READ_CALL_LOG)) { val (l, s) = withContext(Dispatchers.IO) { if (phoneApp) runCatching { log.seen() }; log.read() to Callers.all(context) }; calls = l; callers = s; if (phoneApp) missedNew = 0 }; if (ready) think() }
+    /** Missed calls not looked at yet. */
+    var missedNew by mutableStateOf(0); private set
+    /** What the network said about numbers that aren't in the book. */
+    private var callers by mutableStateOf<Map<String, Caller>>(emptyMap())
+    fun callerOf(number: String): Caller? = callers[phones.normalize(number)]
+    fun nameOf(number: String): String = who(number)?.label ?: callerOf(number)?.title(number) ?: number.ifEmpty { "Hidden number" }
+    /** Someone new to save, with the name their call came with. */
+    fun stranger(number: String) = Contact(name = Name(given = callerOf(number)?.takeIf { !it.spam }?.name.orEmpty()), phones = listOf(Entry(number, "mobile")))
     fun removeCalls(ids: List<Long>) = work(null) { withContext(Dispatchers.IO) { log.remove(ids) }; loadCalls() }
     fun lastDialled(): String? = calls?.firstOrNull { it.kind == CallKind.OUTGOING }?.number
     private var numbers: Map<String, Contact> = emptyMap()
@@ -835,7 +903,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     company = extra(ContactsContract.Intents.Insert.COMPANY)), isNew = true))
             }
             Intent.ACTION_DIAL -> { home(); if (phoneApp) go(Screen.Calls); go(Screen.Keypad(intent.data?.schemeSpecificPart.orEmpty())) }
-            HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) go(Screen.Person(id, intent.getBooleanExtra("note", false))) else notice = Notice("This person is no longer in your book") } }
+            HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) { go(Screen.Person(id, intent.getBooleanExtra("note", false))); if (intent.getBooleanExtra("call", false)) call(context, person(id)!!) } else notice = Notice("This person is no longer in your book") } }
             Intent.ACTION_SEND -> if (intent.type?.startsWith("audio/") == true) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { u -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); go(Screen.Clip(u, null)) } }
             else IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
             Intent.ACTION_VIEW -> if (intent.type == android.provider.CallLog.Calls.CONTENT_TYPE) { if (phoneApp) tab(Screen.Calls) } else intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }

@@ -8,6 +8,7 @@ data class Part(val title: String, val people: List<Contact>)
 
 private const val PAST = "X-PAST-ORG"
 private const val FOLLOW = "X-FOLLOW-UP"
+private val TIMED = Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2} ")
 private fun hide(s: String) = s.replace("\\", "\\\\").replace("\n", "\\n")
 private fun show(s: String) = Regex("\\\\(.)").replace(s) { if (it.groupValues[1] == "n") "\n" else it.groupValues[1] }
 
@@ -15,10 +16,13 @@ private fun show(s: String) = Regex("\\\\(.)").replace(s) { if (it.groupValues[1
 val Contact.pastCompanies: List<String> get() = extras.filter { it.name == PAST }.map { show(it.value) }
 fun Contact.withPast(list: List<String>) = copy(extras = extras.filter { it.name != PAST } + list.map { it.trim() }.filter { it.isNotEmpty() }.distinct().map { RawProperty(PAST, emptyList(), hide(it)) })
 
-/** Something to do about someone, on a day. */
-data class FollowUp(val on: String, val what: String)
-val Contact.followUps: List<FollowUp> get() = extras.filter { it.name == FOLLOW && it.value.length > 10 }.map { FollowUp(it.value.take(10), show(it.value.drop(11))) }
-fun Contact.withFollowUps(list: List<FollowUp>) = copy(extras = extras.filter { it.name != FOLLOW } + list.map { RawProperty(FOLLOW, emptyList(), it.on + " " + hide(it.what)) })
+/** Something to do about someone, on a day, and at a time (15:45) if one was given. */
+data class FollowUp(val on: String, val what: String, val at: String = "") {
+    /** When it falls due, or null if the day can't be read. */
+    fun moment(): java.time.LocalDateTime? = runCatching { java.time.LocalDate.parse(on).atTime(java.time.LocalTime.parse(at)) }.getOrNull()
+}
+val Contact.followUps: List<FollowUp> get() = extras.filter { it.name == FOLLOW && it.value.length > 10 }.map { val timed = TIMED.matches(it.value.take(17)); FollowUp(it.value.take(10), show(it.value.drop(if (timed) 17 else 11)), if (timed) it.value.substring(11, 16) else "") }
+fun Contact.withFollowUps(list: List<FollowUp>) = copy(extras = extras.filter { it.name != FOLLOW } + list.map { RawProperty(FOLLOW, emptyList(), it.on + (if (it.at.isEmpty()) "" else "T" + it.at) + " " + hide(it.what)) })
 
 /** Where someone is, as you'd say it: the area if it's known, otherwise the city. */
 val Contact.area: String get() = addresses.firstOrNull()?.let { it.extended.ifEmpty { it.city } }.orEmpty()

@@ -8,6 +8,7 @@ import java.time.temporal.ChronoUnit
 /** Something worth doing, and why. [key] stays the same while the reason does, so putting one aside lasts. */
 sealed interface Insight {
     val key: String
+    /** [late] days ago, or a negative number of days from now. */
     data class Due(val contact: Contact, val what: FollowUp, val late: Int) : Insight { override val key get() = "due ${contact.id} ${what.on} ${what.what}" }
     data class Missed(val contact: Contact?, val number: String, val at: Long, val times: Int) : Insight { override val key get() = "missed $number $at" }
     data class Unsaved(val number: String, val times: Int) : Insight { override val key get() = "unsaved $number" }
@@ -16,15 +17,16 @@ sealed interface Insight {
 
 /** Reads the call list for things a person would want to be told. It counts; it doesn't guess. */
 object Insights {
-    fun find(people: List<Contact>, home: Set<String>, calls: List<CallEntry>, now: Long, zone: ZoneId, phones: Phones = Phones(), limit: Int = 5): List<Insight> {
+    /** [spam] are numbers the network warned about; nobody is asked to call those back. */
+    fun find(people: List<Contact>, home: Set<String>, calls: List<CallEntry>, now: Long, zone: ZoneId, phones: Phones = Phones(), limit: Int = 5, ahead: Int = 0, spam: Set<String> = emptySet()): List<Insight> {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         fun day(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
         fun ago(at: Long) = ChronoUnit.DAYS.between(day(at), today).toInt()
         val who = people.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.toMap()
-        val byNumber = calls.filter { it.number.isNotEmpty() }.groupBy { phones.normalize(it.number) }.mapValues { (_, l) -> l.sortedByDescending { it.at } }
+        val byNumber = calls.filter { it.number.isNotEmpty() && phones.normalize(it.number) !in spam }.groupBy { phones.normalize(it.number) }.mapValues { (_, l) -> l.sortedByDescending { it.at } }
         val byPerson = byNumber.entries.mapNotNull { (n, l) -> who[n]?.let { it to l } }.groupBy({ it.first.id }, { it.second }).mapValues { (_, l) -> l.flatten().sortedByDescending { it.at } }
 
-        val due = people.flatMap { p -> p.followUps.mapNotNull { f -> runCatching { LocalDate.parse(f.on) }.getOrNull()?.takeIf { it <= today }?.let { Insight.Due(p, f, ChronoUnit.DAYS.between(it, today).toInt()) } } }.sortedByDescending { it.late }
+        val due = people.flatMap { p -> p.followUps.mapNotNull { f -> runCatching { LocalDate.parse(f.on) }.getOrNull()?.takeIf { it <= today.plusDays(ahead.toLong()) }?.let { Insight.Due(p, f, ChronoUnit.DAYS.between(it, today).toInt()) } } }.sortedWith(compareBy({ it.what.on }, { it.what.at.ifEmpty { "~" } }))
         // missed, and nobody has called the other since, on any of that person's numbers
         val missed = byNumber.mapNotNull { (n, l) ->
             val p = who[n]; val all = p?.let { byPerson[it.id] } ?: l; val last = all.first()

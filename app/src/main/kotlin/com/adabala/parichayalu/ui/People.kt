@@ -231,19 +231,20 @@ private fun DivideDialog(m: AppModel, group: String, close: () -> Unit) {
 
 /** Something to remember about someone. A day in the words offers a reminder. */
 @Composable
-private fun NoteDialog(m: AppModel, p: Contact, close: () -> Unit) {
+private fun NoteDialog(m: AppModel, p: Contact, words: String, close: () -> Unit) {
     val ctx = LocalContext.current
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(words) }
     var remind by remember { mutableStateOf(true) }
     val today = remember { LocalDate.now() }
-    val on = remember(text) { When.find(text, today) }
+    val at = remember(text) { When.moment(text, java.time.LocalDateTime.now()) }
+    val on = at?.toLocalDate() ?: remember(text) { When.find(text, today) }
     val bell = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     // what Medha found in the note, all ticked until the person says otherwise
     var found by remember { mutableStateOf<List<Brain.Found>?>(null) }
     var off by remember { mutableStateOf(emptySet<Int>()) }
     AlertDialog({ m.stopThinking(); close() }, title = { Text("About ${p.name.given.ifEmpty { p.label }}") }, dismissButton = { TextButton({ m.stopThinking(); close() }) { Text("Cancel") } }, confirmButton = { TextButton({
         val day = on.takeIf { remind }; val more = found.orEmpty().filterIndexed { i, _ -> i !in off }; m.stopThinking()
-        if (more.isEmpty()) m.note(p, text.trim(), day.takeIf { found.isNullOrEmpty() }) else m.save(more.fold(p.copy(notes = p.notes + text.trim())) { c, f -> f.apply(c) }.tidy(), "Noted, with ${if (more.size == 1) "1 detail" else "${more.size} details"}")
+        if (more.isEmpty()) day.takeIf { found.isNullOrEmpty() }.let { d -> m.note(p, if (d != null && at != null) When.strip(text) else text.trim(), d, if (d != null && at != null) at.toLocalTime().toString().take(5) else "") } else m.save(more.fold(p.copy(notes = p.notes + text.trim())) { c, f -> f.apply(c) }.tidy(), "Noted, with ${if (more.size == 1) "1 detail" else "${more.size} details"}")
         close()
         if (day != null && android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
     }, enabled = text.isNotBlank()) { Text("Save") } }, text = { Column {
@@ -251,9 +252,9 @@ private fun NoteDialog(m: AppModel, p: Contact, close: () -> Unit) {
         Field("What to remember", text, { text = it; found = null; off = emptySet() }, Modifier.focusRequester(box), caps = KeyboardCapitalization.Sentences, lines = 3)
         found?.let { l -> if (l.isEmpty()) Text("Medha found no details to pull out. The note is kept as it is.", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
             else l.forEachIndexed { i, f -> Row(Modifier.fillMaxWidth().toggleable(i !in off, role = Role.Checkbox) { off = if (it) off - i else off + i }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Checkbox(i !in off, null); Text(f.title, style = Type.body, modifier = Modifier.padding(start = 12.dp)) } } }
-        if (m.medhaReady && p.privacy != Privacy.PRIVATE && found == null && text.trim().length > 12) { if (m.thinking) Thinking(m, Modifier.padding(top = 8.dp)) else Link("Pull out the details with Medha", { m.sortNote(p, text.trim()) { found = it } }, glyph = Glyph.SPARK) }
-        if (!found.isNullOrEmpty()) { } else if (on != null) FilterChip(remind, { remind = !remind }, { Text("Remind me ${dayText(on)}") }, Modifier.padding(top = 8.dp), leadingIcon = { Icon((if (remind) Glyph.CHECK else Glyph.DATE).icon, null, Modifier.size(18.dp)) })
-        else Text("Add a day for a reminder, like \"call back Tuesday\".", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
+        if (m.medhaReady && (m.medhaFull || p.privacy != Privacy.PRIVATE) && found == null && text.trim().length > 12) { if (m.thinking) Thinking(m, Modifier.padding(top = 8.dp)) else Link("Pull out the details with Medha", { m.sortNote(p, text.trim()) { found = it } }, glyph = Glyph.SPARK) }
+        if (!found.isNullOrEmpty()) { } else if (on != null) FilterChip(remind, { remind = !remind }, { Text("Remind me ${dayText(on)}" + (at?.let { " at " + timeText(it.toLocalTime().toString()) } ?: "")) }, Modifier.padding(top = 8.dp), leadingIcon = { Icon((if (remind) Glyph.CHECK else Glyph.DATE).icon, null, Modifier.size(18.dp)) })
+        else Text("Add a day or time for a reminder, like \"call back Tuesday\" or \"in 15 mins\".", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
     } })
 }
 
@@ -317,7 +318,7 @@ fun GroupDialog(m: AppModel, close: () -> Unit, onPick: (String) -> Unit) {
 
 fun Context.write(number: String) = open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
 
-private fun Context.open(vararg options: Intent): Boolean {
+fun Context.open(vararg options: Intent): Boolean {
     for (i in options) try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true } catch (_: ActivityNotFoundException) { }
     return false
 }
@@ -328,7 +329,7 @@ fun niceDate(iso: String): String = runCatching {
 }.getOrDefault(iso)
 
 @Composable
-fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
+fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String = "") {
     var noting by remember { mutableStateOf(note) }
     val c = LocalPalette.current
     val ctx = LocalContext.current
@@ -350,7 +351,6 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
                 DropdownMenu(open, { open = false }) {
                     DropdownMenuItem({ Text("Show QR code") }, { open = false; m.go(Screen.Qr(p.id)) })
                     DropdownMenuItem({ Text("Add to home screen") }, { open = false; if (!com.adabala.parichayalu.data.HomeScreen.pin(ctx, p, tint.fill.toArgb(), tint.on.toArgb(), m.teluguLetters)) m.notice = Notice("This phone's home screen doesn't take shortcuts") })
-                    if (m.medhaReady && p.privacy != Privacy.PRIVATE) DropdownMenuItem({ Text("Write a message with Medha") }, { open = false; writing = true })
                     DropdownMenuItem({ Text(if (m.me == p.id) "This isn't me" else "This is me") }, { open = false; m.thisIsMe(if (m.me == p.id) null else p.id) })
                 }
             }
@@ -368,10 +368,9 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
             }
             val number = (p.phones.firstOrNull { it.primary } ?: p.phones.firstOrNull())?.value
             fun dial(n: String) { if (!com.adabala.parichayalu.calls.Line.call(ctx, n)) missing() }
-            fun text(n: String) { if (!ctx.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", n, null)))) missing() }
             fun mail(a: String) { if (!ctx.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", a, null)))) missing() }
             if (number != null || p.emails.isNotEmpty()) Row(Modifier.padding(top = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
-                if (number != null) { val w = m.wayFor(p); Quick(glyphOf(w), if (w == Way.PHONE) "Call" else w.title, colourOf(w)) { m.call(ctx, p) }; Quick(Glyph.CHAT, "Message", Color(0xFF1A73E8)) { text(number) } }
+                if (number != null) { val w = m.wayFor(p); Quick(glyphOf(w), if (w == Way.PHONE) "Call" else w.title, colourOf(w)) { m.call(ctx, p) }; Quick(Glyph.CHAT, "Message", Color(0xFF1A73E8)) { writing = true } }
                 m.whatsApp(p)?.let { link ->
                     fun wa(pkg: String?) = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg)
                     Quick(Glyph.SEND, "WhatsApp", Color(0xFF128C7E)) { if (!ctx.open(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null))) missing() }
@@ -379,8 +378,8 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
                 p.emails.firstOrNull()?.let { e -> Quick(Glyph.MAIL, "Email", Color(0xFFC5221F)) { mail(e.value) } }
             }
             Section("Remember") {
-                p.followUps.sortedBy { it.on }.forEach { f -> val day = runCatching { LocalDate.parse(f.on) }.getOrNull(); val late = day != null && day < LocalDate.now()
-                    ListItem({ Text(f.what) }, supportingContent = { Text(niceDate(f.on), color = if (late) c.scheme.error else c.soft) }, leadingContent = { Icon(Glyph.DATE.icon, null, tint = c.soft) }, trailingContent = { Link("Done", { m.done(p, f) }) }, colors = Clear) }
+                p.followUps.sortedBy { it.on + it.at }.forEach { f -> val day = runCatching { LocalDate.parse(f.on) }.getOrNull(); val late = day != null && day < LocalDate.now()
+                    ListItem({ Text(f.what) }, supportingContent = { Text(niceDate(f.on) + (if (f.at.isEmpty()) "" else ", " + timeText(f.at)), color = if (late) c.scheme.error else c.soft) }, leadingContent = { Icon(Glyph.DATE.icon, null, tint = c.soft) }, trailingContent = { Link("Done", { m.done(p, f) }) }, colors = Clear) }
                 p.notes.forEach { Text(it, style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                 Link("Note or reminder", { noting = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
             }
@@ -412,7 +411,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
                 LaunchedEffect(p.id) { m.loadCalls() }
                 val past = remember(m.calls, p) { m.callsWith(p).take(5) }
                 if (past.isNotEmpty()) Section("Recent calls") {
-                    past.forEach { k -> ListItem({ Text(kindText(k), color = if (k.kind == CallKind.MISSED) c.scheme.error else c.ink) }, supportingContent = { Text(whenCalled(k.at)) }, leadingContent = { Icon(Glyph.HISTORY.icon, null, tint = c.soft) }, colors = Clear) }
+                    past.forEach { k -> ListItem({ Text(whenCalled(k.at), color = if (k.kind == CallKind.MISSED) c.scheme.error else c.ink) }, supportingContent = if (k.seconds > 0) ({ Text(com.adabala.parichayalu.core.clock(k.seconds)) }) else null, leadingContent = { Arrow(k.kind, 24.dp) }, colors = Clear) }
                 }
             }
             Section("Groups") {
@@ -426,7 +425,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false) {
             TextButton({ deleting = true }, Modifier.padding(top = 16.dp).heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.error)) { Text("Delete ${p.label}") }
         }
     }
-    if (noting) NoteDialog(m, p) { noting = false }
+    if (noting) NoteDialog(m, p, words) { noting = false }
     if (writing) MessageDialog(m, p) { writing = false }
     if (linking) LinkDialog(m, p) { linking = false }
     if (grouping) GroupDialog(m, { grouping = false }) { g -> m.save(p.copy(groups = p.groups + g), "Added to $g") }

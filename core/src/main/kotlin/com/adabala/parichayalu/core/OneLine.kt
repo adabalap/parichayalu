@@ -76,6 +76,44 @@ object When {
     private val DATE = Regex("\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\b", RegexOption.IGNORE_CASE)
     private val SLASH = Regex("\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?\\b")
 
+    private val SOON = Regex("\\b(?:in|after)\\s+(?:about\\s+)?(half an|\\d{1,3}|an?|one|two|three|four|five|ten|fifteen|twenty|thirty)\\s*(min(?:ute)?s?|h(?:ou)?rs?)\\b", RegexOption.IGNORE_CASE)
+    private val CLOCK = Regex("\\b(?:(?:at|by|around)\\s+)?(\\d{1,2})(?:[:.](\\d{2}))?\\s*([ap])\\.?m\\b\\.?|\\b(?:at|by|around)\\s+(\\d{1,2})(?:[:.](\\d{2}))?\\b(?!\\s*(?:/|days?|weeks?|months?|st\\b|nd\\b|rd\\b|th\\b))|\\b([01]?\\d|2[0-3]):([0-5]\\d)\\b", RegexOption.IGNORE_CASE)
+    private val PART = Regex("\\b(?:in the |this )?(morning|noon|afternoon|evening|tonight|night)\\b", RegexOption.IGNORE_CASE)
+    private val WORDS = Regex("\\b(?:on\\s+|by\\s+)?(?:day after tomorrow|tomorrow|today|next week|next month)\\b", RegexOption.IGNORE_CASE)
+    private val NUMBER = mapOf("half an" to 30L, "a" to 1L, "an" to 1L, "one" to 1L, "two" to 2L, "three" to 3L, "four" to 4L, "five" to 5L, "ten" to 10L, "fifteen" to 15L, "twenty" to 20L, "thirty" to 30L)
+
+    /** Only a date that means the same whenever it is read. "Tomorrow" in an old note has long passed. */
+    fun date(text: String, today: LocalDate): LocalDate? = (DATE.find(text) ?: SLASH.find(text))?.let { find(it.value, today) }
+
+    /** The minute meant by "in 15 mins", "tomorrow at 5" or "Sunday morning". Null when no time was said, only a day or nothing. */
+    fun moment(text: String, now: java.time.LocalDateTime): java.time.LocalDateTime? = runCatching {
+        SOON.find(text)?.destructured?.let { (n, unit) -> val word = n.lowercase(); val k = word.toLongOrNull() ?: NUMBER.getValue(word); return now.plusMinutes(if (unit[0].lowercaseChar() == 'h' && word != "half an") k * 60 else k).let { if (it.second > 0) it.plusMinutes(1) else it }.withSecond(0).withNano(0) }
+        val day = find(text, now.toLocalDate()); val part = PART.find(text)?.groupValues?.get(1)?.lowercase()
+        val m = CLOCK.find(text)
+        val time = if (m == null) when (part) { "morning" -> 9 to 0; "noon" -> 12 to 0; "afternoon" -> 15 to 0; "evening" -> 18 to 0; "tonight", "night" -> 20 to 0; else -> return null }
+        else {
+            val g = m.groupValues; val h = (g[1] + g[4] + g[6]).toInt(); val min = (g[2] + g[5] + g[7]).ifEmpty { "0" }.toInt(); val half = g[3].lowercase()
+            (when {
+                half == "p" -> if (h < 12) h + 12 else h
+                half == "a" -> if (h == 12) 0 else h
+                h > 12 || g[6].isNotEmpty() && g[6].length == 2 -> h
+                part == "morning" -> h
+                part in setOf("afternoon", "evening", "tonight", "night") -> if (h < 12) h + 12 else h
+                h < 7 || h == 12 -> if (h == 12) 12 else h + 12 // "at 5" is nearly always the afternoon
+                day != null && day > now.toLocalDate() -> h
+                now.toLocalTime() >= java.time.LocalTime.of(h, min) -> h + 12
+                else -> h
+            }) to min
+        }
+        val at = java.time.LocalTime.of(time.first, time.second)
+        (day ?: now.toLocalDate()).atTime(at).let { if (day == null && it <= now) it.plusDays(1) else it }
+    }.getOrNull()
+
+    /** The words without the day and time, which are shown beside them. All of them if nothing else is left. */
+    fun strip(text: String): String = text.replace(SOON, " ").replace(CLOCK, " ").replace(PART, " ").replace(WORDS, " ").replace(COUNT, " ").replace(DATE, " ").replace(SLASH, " ")
+        .replace(Regex("\\b(?:next|coming|this|on)\\s+(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?\\b|\\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\\b", RegexOption.IGNORE_CASE), " ")
+        .replace(Regex("\\s+"), " ").replace(Regex("\\s+([,.!?])"), "$1").trim(' ', ',').replace(Regex("\\s+(?:on|at|by|in)$", RegexOption.IGNORE_CASE), "").ifBlank { text.trim() }
+
     fun find(text: String, today: LocalDate): LocalDate? = runCatching {
         fun has(s: String) = Regex("\\b$s\\b", RegexOption.IGNORE_CASE).containsMatchIn(text)
         fun soon(m: Int, d: Int) = LocalDate.of(today.year, m, d).let { if (it < today) it.plusYears(1) else it }
@@ -85,7 +123,7 @@ object When {
         when {
             has("day after tomorrow") -> today.plusDays(2)
             has("tomorrow") -> today.plusDays(1)
-            has("today") || has("tonight") -> today
+            has("today") || has("tonight") || has("this evening") || has("this afternoon") -> today
             has("next week") -> today.plusWeeks(1)
             has("next month") -> today.plusMonths(1)
             else -> NEXT.findAll(text).firstOrNull { m -> m.value.trim().split(Regex("\\s+")).last().let { w -> w.length > 3 || w[0].isUpperCase() } }?.let { m -> val want = DAYS.getValue(m.groupValues[1].lowercase()); (1L..7).map(today::plusDays).first { it.dayOfWeek == want } }
