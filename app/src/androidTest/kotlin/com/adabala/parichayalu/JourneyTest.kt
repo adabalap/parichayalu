@@ -212,6 +212,8 @@ class JourneyTest {
         ui { m.notice = null; m.tab(Screen.People(group = "Nagaram HC")) }; rule.onNodeWithContentDescription("Group options").performClick(); tap("Empty a field"); sees("Empty which field?"); shot("103-empty"); rule.onAllNodesWithText("Notes").onLast().performClick(); tap("Change 3"); until("no notes") { m.people.filter { "Nagaram HC" in it.groups }.all { it.notes.isEmpty() } }
         ui { m.runRule(com.adabala.parichayalu.core.Rule.read("if number ends 33309\nthen delete", "d")!!) }; sees("1 selected"); assertNotNull("nothing goes until it's tapped", m.person("n9")); ui { m.dropRule("kept"); m.notice = null; m.home() }
 
+        ui { m.go(Screen.Readers) }; sees("Who can see contacts"); sees("Can read and change them"); shot("120-readers"); ui { m.home() }
+
         // Medha, played by a small server on this phone's own address
         val heard = java.util.Collections.synchronizedList(ArrayList<String>()); val server = java.net.ServerSocket(0, 8, java.net.InetAddress.getByName("127.0.0.1"))
         Thread { while (!server.isClosed) try { server.accept().use { s ->

@@ -110,6 +110,7 @@ sealed interface Screen {
     data object Rules : Screen
     data class Rule(val rule: com.adabala.parichayalu.core.Rule) : Screen
     data object Medha : Screen
+    data object Readers : Screen
     data class Review(val plan: com.adabala.parichayalu.core.SheetPlan) : Screen
     data object Fonts : Screen
     data object Calls : Screen

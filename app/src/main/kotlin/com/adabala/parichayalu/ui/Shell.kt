@@ -96,6 +96,7 @@ fun AppUi(m: AppModel) {
                 Screen.Rules -> RulesScreen(m)
                 is Screen.Rule -> RuleScreen(m, s.rule)
                 Screen.Medha -> MedhaScreen(m)
+                Screen.Readers -> ReadersScreen(m)
                 is Screen.Review -> ReviewScreen(m, s.plan)
                 Screen.Fonts -> FontsScreen(m)
                 Screen.Calls -> CallsScreen(m)
@@ -284,6 +285,7 @@ private fun SettingsScreen(m: AppModel) {
             }
             Section("Caller ID and WhatsApp") {
                 Toggle("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
+                Go("Who can see contacts", "The apps on this phone that may read them", Glyph.PERSON, { m.go(Screen.Readers) })
             }
             Section("Reminders") { Toggle("In the morning", "At about 9, only on days with a birthday or something you asked to be reminded of.", m.mornings, m::remindInMornings) }
             Section("Privacy") {
@@ -296,7 +298,7 @@ private fun SettingsScreen(m: AppModel) {
                 Go("Problem log", "Read or send it if something goes wrong", Glyph.LIST, { m.go(Screen.Log) })
             }
             Section("Letters") { Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu) }
-            Text("Parichayalu has no internet permission, so it can't send your people anywhere. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))
+            Text("Parichayalu can only connect to this phone itself, for Medha. Every other address is refused, so it can't send your people anywhere. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))
         }
     }
     if (replying) {

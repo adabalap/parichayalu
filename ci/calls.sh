@@ -29,9 +29,16 @@ tap "Add call"; adb shell am start -W -a android.intent.action.DIAL -d tel:98480
 tap "Swap"; sleep 2; sees "Yadagiri, on hold" "swapped"; look; grep -o 'content-desc="Join calls"[^>]*enabled="[a-z]*"' /tmp/c.xml | grep -o 'enabled.*' >> $OUT
 tap "End call"; sleep 3; sees "Yadagiri" "ending one leaves the other"; tap "End call"; sleep 3; idle && echo "ok    both calls ended" | tee -a $OUT || echo "FAIL  both calls ended" | tee -a $OUT
 
+# the call screen and the banner never show together: ids 1 and 3 are the loud and the quiet notification
+has() { adb shell cmd notification list | grep -q "|$PKG|$1|"; }
+adb shell input keyevent HOME; sleep 2; adb emu gsm call 9848000006; note "Anu" "a call while another app is open"; has 1 && echo "ok    a banner shows over another app" | tee -a $OUT || echo "FAIL  a banner shows over another app" | tee -a $OUT
+adb shell input tap $((W * 40 / 100)) $((W * 22 / 100)); sleep 3; sees "Decline with a message" "tapping it opens the call screen"; shot 74-no-banner 0
+! has 1 && has 3 && echo "ok    the banner goes when the call screen opens" | tee -a $OUT || echo "FAIL  the banner goes when the call screen opens" | tee -a $OUT
+adb shell input keyevent HOME; sleep 2; has 1 && echo "ok    it returns when you leave a ringing call" | tee -a $OUT || echo "FAIL  it returns when you leave a ringing call" | tee -a $OUT; quiet 9848000006
+
 # locked: full screen, a name, and no note
 adb shell locksettings set-pin 1234; adb shell input keyevent 223; sleep 3; adb emu gsm call 9848000006; sleep 6; shot 55-locked 0
-sees "Anu" "the lock screen names the caller"; sees "Answer" "the call fills the lock screen"; hides "cashews" "the note stays hidden on the lock screen"
+sees "Anu" "the lock screen names the caller"; sees "Answer" "the call fills the lock screen"; ! has 1 && echo "ok    with no banner over it" | tee -a $OUT || echo "FAIL  with no banner over it" | tee -a $OUT; hides "cashews" "the note stays hidden on the lock screen"
 tap "Answer"; sleep 2; sees "End call" "answered without unlocking"; hides "cashews" "the note stays hidden during a locked call"; tap "End call"; sleep 4
 adb shell dumpsys window | grep -qE 'isKeyguardShowing=true|mShowingLockscreen=true|KeyguardShowing=true' && echo "ok    the phone is still locked afterwards" | tee -a $OUT || echo "??    lock state unknown" >> $OUT
 adb shell input keyevent 224; adb shell wm dismiss-keyguard; sleep 1; adb shell input text 1234; adb shell input keyevent 66; sleep 2; adb shell locksettings clear --old 1234

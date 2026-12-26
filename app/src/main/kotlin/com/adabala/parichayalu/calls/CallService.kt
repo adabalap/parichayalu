@@ -52,6 +52,9 @@ object Hub {
     /** Digits the number still wants to send, waiting for a yes. */
     var waiting by mutableStateOf<Pair<Call, String>?>(null)
     internal var service: CallService? = null
+    /** Whether the call screen is showing. While it is, a banner over it would say the same thing twice. */
+    internal var seen = false
+        set(on) { if (field != on) { field = on; service?.let { Bell.update(it, talks) } } }
 
     /** The one that matters most: ringing, then being placed, then talking, then on hold. */
     val front: Talk? get() = talks.minByOrNull { when { it.ringing -> 0; it.over -> 5; it.live -> 2; it.held -> 3; else -> 1 } }
@@ -108,7 +111,7 @@ class CallService : InCallService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        Hub.talks = emptyList(); Hub.waiting = null; Hub.service = null
+        Hub.talks = emptyList(); Hub.waiting = null; Hub.service = null; Hub.seen = false
         Bell.clear(this); holdToEar(); scope.cancel()
     }
 
@@ -173,7 +176,10 @@ object Bell {
         fun base(channel: String, t: Talk) = NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_call).setContentTitle(t.name).setCategory(NotificationCompat.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open)
         try {
             val ring = talks.firstOrNull { it.ringing }
-            if (ring == null) n.cancel(1) else {
+            if (ring == null || Hub.seen) n.cancel(1)
+            if (ring == null || !Hub.seen) n.cancel(3)
+            if (ring != null && Hub.seen) n.notify(3, base(TALK, ring).setContentText("Incoming call").setShowWhen(false).build())
+            else if (ring != null) {
                 val answer = PendingIntent.getActivity(c, 1, CallActivity.open(c).setAction(CallActivity.ANSWER), PendingIntent.FLAG_IMMUTABLE)
                 n.notify(1, base(RING, ring).setContentText("Incoming call" + (ring.sim?.let { ", $it" } ?: "")).setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setFullScreenIntent(open, true)
                     .setStyle(NotificationCompat.CallStyle.forIncomingCall(Person.Builder().setName(ring.name).setImportant(true).build(), press(c, DECLINE), answer)).build())
@@ -184,7 +190,7 @@ object Bell {
         } catch (e: Exception) { Trail.fault("showing a call notification", e); runCatching { c.startActivity(CallActivity.open(c)) } }
     }
 
-    fun clear(c: Context) = c.getSystemService(NotificationManager::class.java).run { cancel(1); cancel(2) }
+    fun clear(c: Context) = c.getSystemService(NotificationManager::class.java).run { cancel(1); cancel(2); cancel(3) }
 }
 
 /** Decline and End, pressed on a notification. */

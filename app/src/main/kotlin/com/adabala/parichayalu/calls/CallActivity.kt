@@ -44,6 +44,14 @@ class CallActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() { super.onStart(); Hub.seen = true }
+    /** Gone to another app: the banner comes back. If the screen was only turned off, it stays quiet, or it would light up again. */
+    override fun onStop() {
+        super.onStop()
+        val away = getSystemService(android.os.PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        if (away || isFinishing || Hub.talks.none { it.ringing }) Hub.seen = false
+    }
+
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); act(intent) }
     private fun act(i: Intent) { if (i.action == ANSWER) { Hub.talks.firstOrNull { it.ringing }?.let(Hub::answer); i.action = null } }
 
