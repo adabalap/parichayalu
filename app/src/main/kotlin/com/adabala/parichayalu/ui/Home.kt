@@ -60,7 +60,7 @@ import kotlin.math.sin
 /** The top-level screens share Material's navigation bar and an add button. */
 @Composable
 fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @Composable (PaddingValues) -> Unit) = Scaffold(
-    modifier = Modifier.glow(), containerColor = Color.Transparent,
+    modifier = if (here is Screen.People) Modifier else Modifier.glow(), containerColor = if (here is Screen.People) LocalPalette.current.ground else Color.Transparent,
     topBar = top,
     bottomBar = {
         val c = LocalPalette.current

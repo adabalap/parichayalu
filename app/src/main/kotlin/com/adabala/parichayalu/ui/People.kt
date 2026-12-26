@@ -102,7 +102,7 @@ fun PeopleScreen(m: AppModel) {
             IconTap(Glyph.TAG, "Add to a group", { grouping = true })
             IconTap(Glyph.DELETE, "Delete", { deleting = true })
             Button({ changing = true }, Modifier.padding(horizontal = 8.dp)) { Text("Change") }
-        } else Column(Modifier.glow(c.hue(group ?: "everyone"), c.primary, reach = 220.dp).statusBarsPadding()) {
+        } else Column(Modifier.glow(c.hue(group ?: "everyone"), c.primary, reach = 165.dp).statusBarsPadding()) {
             TextField(query, { b.query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(box), placeholder = { Text("Name, తెలుగు, or \"no group\"", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = CircleShape,
                 leadingIcon = { IconTap(Glyph.MENU, "Menu", LocalMenu.current) }, trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { b.query = "" }) else Icon(Glyph.SEARCH.icon, null) },
                 colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))

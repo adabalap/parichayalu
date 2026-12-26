@@ -129,7 +129,7 @@ fun Swipe(onCall: (() -> Unit)?, onWrite: (() -> Unit)?, content: @Composable ()
         if (v != 0f) Row(Modifier.matchParentSize().background(if (v > 0) Color(0xFF1E8E3E) else Color(0xFF1A73E8)).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (v > 0) Arrangement.Start else Arrangement.End) {
             Icon((if (v > 0) Glyph.CALL else Glyph.CHAT).icon, null, tint = Color.White.copy(alpha = (abs(v) / far).coerceIn(0.3f, 1f)))
         }
-        Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.background(c.ground).draggable(rememberDraggableState { d -> x = (x + d).coerceIn(if (onWrite == null) 0f else -far * 1.3f, if (onCall == null) 0f else far * 1.3f) }, Orientation.Horizontal, onDragStopped = {
+        Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.background(if (v == 0f) Color.Transparent else c.ground).draggable(rememberDraggableState { d -> x = (x + d).coerceIn(if (onWrite == null) 0f else -far * 1.3f, if (onCall == null) 0f else far * 1.3f) }, Orientation.Horizontal, onDragStopped = {
             val end = x
             if (end >= far) onCall?.invoke() else if (end <= -far) onWrite?.invoke()
             androidx.compose.animation.core.animate(end, 0f, animationSpec = spring(0.9f, 700f)) { now, _ -> x = now }

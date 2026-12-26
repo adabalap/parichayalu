@@ -30,12 +30,28 @@ Medha's local web address, with the key sealed by the Keystore.
   that were in the request, and a detail from a note is kept only if the note says it. Days are worked out by `When`.
 - Nothing is applied by a model. A rule opens in the rule screen, details are ticked in the note, a message is edited and sent
   by the person.
-- Numbers, emails, street addresses and private people are never sent.
+- "Everything in your book", in the Medha screen, decides what is sent. On (the default), it is the whole book. Off, numbers, emails, street addresses and private people are left out, and long numbers in notes are hidden.
+- The brief on Home is made of facts the app already shows below it. A brief with a number that is not in those facts is dropped. Each note is read once.
 - The app works fully without it, and falls back to the built-in rules.
 
 The internet permission is there only for this. `res/xml/network.xml` allows 127.0.0.1 and nothing else, with no trusted
 certificates, `Medha.kt` is the only file allowed to open a connection, and the build and the on-device test check both.
 One limit: if Medha isn't running, another app on the phone could listen on its port. Nothing is sent until the person asks.
+
+## Reminders
+
+A `FollowUp` has a day and, if one was said, a time. `When` reads both from words and `Cue` finds who is meant. Those with a time ring
+through `Alarm` (an exact alarm, set again after a restart). Those with only a day are in the morning note. "Done" on a notice is
+applied by the open app, so there is one writer to the book.
+
+## Callers
+
+The network's own name for a number, and its spam warning, arrive with the call. `Caller` separates the two, and `Callers` keeps the
+name sealed so the call list can show it. Nothing is looked up anywhere. Android leaves missed call notices to the phone app, and
+`Missed` shows one with a count, which is what launchers put on the icon.
+
+Not possible for an app like this: playing a greeting into a phone call, or recording one. Android gives call audio to the system only,
+so voicemail has to come from the network, through call forwarding.
 
 ## Rules
 
