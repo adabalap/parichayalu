@@ -102,7 +102,7 @@ fun BriefPanel(m: AppModel) {
     }
 
     if (items.isNotEmpty()) Panel(Modifier.padding(top = 12.dp)) {
-        (if (all) items else items.take(4)).forEach { r ->
+        (if (all) items else items.take(3)).forEach { r ->
             Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = r.open ?: r.run).padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box { if (r.face != null) Face(r.face, 44.dp, m.teluguLetters) else Mark(r.glyph, r.colour, 44.dp)
                     if (r.face != null) Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(22.dp).clip(CircleShape).background(c.scheme.surfaceContainer).padding(2.dp).clip(CircleShape).background(r.colour), contentAlignment = Alignment.Center) { Icon(r.glyph.icon, null, Modifier.size(12.dp), tint = Color.White) } }
@@ -111,7 +111,7 @@ fun BriefPanel(m: AppModel) {
                 r.aside?.let { IconTap(Glyph.CLOSE, "Not now", it, Modifier.size(40.dp), tint = c.soft) }
             }
         }
-        if (items.size > 4) Link(if (all) "Show fewer" else "Show ${items.size - 4} more", { all = !all }, Modifier.padding(start = 8.dp))
+        if (items.size > 3) Link(if (all) "Show fewer" else "Show ${items.size - 3} more", { all = !all }, Modifier.padding(start = 8.dp))
     }
     writing?.let { MessageDialog(m, it) { writing = null } }
     asking?.let { q -> WhoSheet(m, q) { asking = null } }
