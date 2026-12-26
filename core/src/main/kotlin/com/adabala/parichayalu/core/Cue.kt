@@ -21,6 +21,10 @@ data class Cue(val what: String, val people: List<Contact>, val on: String, val 
         private val VAGUE = Regex("\\b(after|before|later|soon|once|until|lunch|dinner|breakfast|weekend|end of|early|mid|office hours)\\b", RegexOption.IGNORE_CASE)
         /** Words about time that plain rules can't place, such as "after lunch". */
         fun vague(text: String, cue: Cue) = cue.at.isEmpty() && VAGUE.containsMatchIn(text)
+        private val ORDER = Regex("^(move|remove|delete|clear|empty|replace|rename)\\b", RegexOption.IGNORE_CASE)
+        private val MANY = Regex("\\b(groups?|contacts?|people|everyone|everybody|all|names?|numbers?|emails?|company|companies|notes?|nicknames?|birthdays?|address(es)?|photos?|prefix|starting|ending|containing)\\b|[\"“]", RegexOption.IGNORE_CASE)
+        /** An order to change many people, such as "remove HC from all names". "Remove stitches on Monday" is only something to remember. */
+        fun orders(text: String) = ORDER.containsMatchIn(text.trim()) && MANY.containsMatchIn(text)
         fun asks(text: String) = QUESTION.containsMatchIn(text.trim())
         fun act(text: String): Deed { val c = CALLING.find(text)?.range?.first ?: Int.MAX_VALUE; val w = WRITING.find(text)?.range?.first ?: Int.MAX_VALUE; return if (c == Int.MAX_VALUE && w == Int.MAX_VALUE) Deed.OTHER else if (c <= w) Deed.CALL else Deed.WRITE }
 

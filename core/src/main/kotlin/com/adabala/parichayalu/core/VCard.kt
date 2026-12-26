@@ -29,7 +29,7 @@ object VCard {
             val lines = card ?: return
             card = null
             number++
-            val raw = lines.joinToString("\r\n")
+            val raw by lazy(LazyThreadSafetyMode.NONE) { lines.joinToString("\r\n") }
             try {
                 val warnings = ArrayList<String>()
                 val contact = toContact(lines, warnings)
@@ -42,8 +42,9 @@ object VCard {
             }
         }
 
-        for (line in text.split("\r\n", "\n", "\r")) {
-            val mark = if (line.startsWith(" ")) "" else line.trimEnd().uppercase() // a leading space means folded text, not a marker
+        for (line in text.lineSequence()) {
+            // a leading space means folded text, not a marker. Most lines are pieces of a photo, so only likely ones are looked at closely
+            val mark = if (line.isEmpty() || line[0] !in "BbEe" || ':' !in line) "" else line.trimEnd().uppercase()
             when {
                 mark == "BEGIN:VCARD" -> { finish(false); card = ArrayList() }
                 mark == "END:VCARD" -> finish(true)
@@ -130,7 +131,7 @@ object VCard {
         return String(out.toByteArray(), charset)
     }
 
-    private fun unescape(s: String): String = buildString {
+    private fun unescape(s: String): String = if ('\\' !in s) s else buildString {
         var i = 0
         while (i < s.length) {
             if (s[i] == '\\' && i + 1 < s.length) {
@@ -258,7 +259,7 @@ object VCard {
                     val photo = when {
                         v.startsWith("data:") && ";base64," in v ->
                             Photo(v.substringAfter(";base64,").filterNot { it.isWhitespace() }, v.substringAfter('/').substringBefore(';').uppercase())
-                        encoded -> Photo(v.filterNot { it.isWhitespace() }, p.types.firstOrNull() ?: "JPEG")
+                        encoded -> Photo(if (v.any { it.isWhitespace() }) v.filterNot { it.isWhitespace() } else v, p.types.firstOrNull() ?: "JPEG")
                         else -> Photo(uri = unescape(v).trim())
                     }
                     val ok = photo.base64.isEmpty() || runCatching { Base64.getDecoder().decode(photo.base64) }.isSuccess

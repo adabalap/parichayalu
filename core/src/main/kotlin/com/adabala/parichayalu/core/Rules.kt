@@ -53,6 +53,11 @@ data class Rule(val id: String, val tests: List<Test>, val steps: List<Step>, va
         Do.CODE -> c.coded(phones); Do.FORMAT -> c.copy(phones = c.phones.map { it.copy(value = written(it.value, phones)) }); Do.CAPITALS -> c.properName(); Do.PLAIN -> c.copy(name = with(c.name) { Name(plain(prefix), plain(given), plain(middle), plain(family), plain(suffix)) }, displayName = plain(c.displayName)); Do.DELETE -> null
     }
 
+    /** The same rule after the group [old] was given the name [new], so it doesn't quietly stop working or bring the old group back. */
+    fun renamed(old: String, new: String): Rule = copy(
+        tests = tests.map { if (it.field == Field.GROUP && it.how == How.IS && alike(it.text, old)) it.copy(text = new) else it },
+        steps = steps.map { s -> if ((s.act == Do.JOIN || s.act == Do.LEAVE || s.act == Do.MOVE && s.spot == Spot.GROUP || s.act == Do.SET && s.field == Field.GROUP) && s.text.isNotBlank() && alike(s.text, old)) s.copy(text = new) else s })
+
     /** The rule in one sentence. */
     val title: String get() {
         val who = tests.joinToString(" and ") { t -> t.field.title.lowercase() + " " + t.how.title + if (t.how.asks) " \"${t.text.trim()}\"" else "" }.ifEmpty { "everyone" }

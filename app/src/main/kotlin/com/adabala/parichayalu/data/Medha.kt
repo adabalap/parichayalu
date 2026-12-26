@@ -33,7 +33,8 @@ class Medha(private val context: Context) : Mind {
     private fun key(): String? = prefs.getString("key", null)?.let { k -> runCatching { String(Vault.unseal(Base64.decode(k, Base64.NO_WRAP))) }.getOrNull() }
 
     fun keep(port: Int, key: String?) { prefs.edit().putInt("port", port).apply { if (!key.isNullOrBlank()) putString("key", Base64.encodeToString(Vault.seal(key.trim().removePrefix("Bearer ").trim().toByteArray()), Base64.NO_WRAP)) }.apply() }
-    fun forget() = prefs.edit().clear().apply()
+    /** What it may see is remembered, so connecting again never lets it see more than the person allowed. */
+    fun forget() = prefs.edit().remove("key").remove("port").apply()
 
     /** Medha's own permission screen, when it is installed. Android tells it which app is asking, so there is no key to copy. */
     fun invitation(): Intent? {

@@ -16,6 +16,8 @@ import com.adabala.parichayalu.MainActivity
 import com.adabala.parichayalu.R
 import com.adabala.parichayalu.core.Phones
 import com.adabala.parichayalu.data.Callers
+import com.adabala.parichayalu.core.Shared
+import com.adabala.parichayalu.data.SharedNames
 import com.adabala.parichayalu.data.Trail
 import com.adabala.parichayalu.data.Vault
 
@@ -27,8 +29,8 @@ object Missed {
         val n = c.getSystemService(NotificationManager::class.java)
         if (c.checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return
         val list = CallHistory(c).unseen(); if (list.isEmpty()) { n.cancel(7); return }
-        val phones = Phones(); val said = Callers.all(c); val people = runCatching { Vault.shared(c).all() }.getOrDefault(emptyList())
-        fun name(number: String): String = if (number.isEmpty()) "Hidden number" else people.firstOrNull { p -> p.phones.any { phones.same(it.value, number) } }?.label ?: said[phones.normalize(number)]?.title(number) ?: number
+        val phones = Phones(); val said = Callers.all(c); val titles = SharedNames.all(c); val people = runCatching { Vault.shared(c).all() }.getOrDefault(emptyList())
+        fun name(number: String): String = if (number.isEmpty()) "Hidden number" else Shared.callers(people, number, phones).let { l -> if (l.size > 1) titles[phones.normalize(number)] ?: Shared.names(l, "or") else l.firstOrNull()?.label } ?: said[phones.normalize(number)]?.title(number) ?: number
         val numbers = list.map { it.number }.distinctBy { phones.normalize(it) }
         n.createNotificationChannel(NotificationChannel(CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(true) })
         val open = PendingIntent.getActivity(c, 7, Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setType(CallLog.Calls.CONTENT_TYPE), PendingIntent.FLAG_IMMUTABLE)

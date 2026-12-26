@@ -90,7 +90,7 @@ fun PickScreen(m: AppModel) {
     val here = remember(m.everyone) { m.everyone.map { it.id }.toSet() }
     var off by remember { mutableStateOf(emptySet<String>()) }
     var query by remember { mutableStateOf("") }
-    val fresh = remember(all, here) { all.orEmpty().filter { it.bookId !in here } }
+    val fresh = remember(all, here, m.phoneHere) { all.orEmpty().filter { it.bookId !in here && it.key !in m.phoneHere } }
     val chosen = fresh.filter { it.key !in off }
     val shown = remember(fresh, query) { if (query.isBlank()) fresh else fresh.filter { it.name.contains(query.trim(), true) } }
     Scaffold(topBar = { TopBar("Copy from this phone", m::back) { if (fresh.isNotEmpty()) Link(if (chosen.isEmpty()) "Select all" else "Select none", { off = if (chosen.isEmpty()) emptySet() else fresh.map { it.key }.toSet() }) } },

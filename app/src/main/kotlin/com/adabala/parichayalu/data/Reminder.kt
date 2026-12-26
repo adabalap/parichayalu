@@ -58,7 +58,7 @@ object Reminder {
             fun note() = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_call).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c, 2, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             val plain = note().setContentTitle(if (list.size == 1) "Something to remember today" else "${list.size} things to remember today").build()
             val hide = prefs(c).getBoolean("lock", false) // a locked book gives nothing away
-            n.notify(2, if (hide) plain else note().setContentTitle(if (list.size == 1) list[0].second else "${list.size} things to remember today").setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(plain)
+            n.notify(20, if (hide) plain else note().setContentTitle(if (list.size == 1) list[0].second else "${list.size} things to remember today").setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(plain)
                 .apply { if (list.size > 1) { setContentText(list.joinToString(", ") { it.second }); setStyle(NotificationCompat.BigTextStyle().bigText(list.joinToString("\n") { it.second })) } }.build())
             prefs(c).edit().putString("said", today.toString()).apply()
             Trail.note("Morning note: ${list.size}")

@@ -30,6 +30,9 @@ object HomeScreen {
             .setIcon(Icon.createWithAdaptiveBitmap(picture(c, fill, ink, telugu))).setIntent(intent).build(), null)
     }
 
+    /** Someone who came back, by an undo for example, gets their shortcut back too. */
+    fun remember(context: Context, here: (String) -> Boolean) { runCatching { val s = context.getSystemService(ShortcutManager::class.java); val back = s.pinnedShortcuts.filter { !it.isEnabled && here(it.id.removePrefix("p-")) }.map { it.id }; if (back.isNotEmpty()) s.enableShortcuts(back) } }
+
     fun forget(context: Context, ids: List<String>) { runCatching { context.getSystemService(ShortcutManager::class.java).disableShortcuts(ids.map { "p-$it" }, "This person is no longer in your book") } }
 
     private fun picture(c: Contact, fill: Int, ink: Int, telugu: Boolean): Bitmap {

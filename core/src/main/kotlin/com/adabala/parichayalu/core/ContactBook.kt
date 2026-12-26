@@ -3,16 +3,20 @@ package com.adabala.parichayalu.core
 /** One saved action. Absent before = created; absent after = deleted. */
 data class Change(val id: Long, val at: Long, val action: String, val before: Map<String, Contact>, val after: Map<String, Contact>)
 
+/** A line in the history: enough to show it, without reading everyone it touched. [names] holds the first few of [count]. */
+data class Past(val id: Long, val at: Long, val action: String, val names: List<String>, val count: Int)
+
 /** Where contacts and history live. The app implements this with its encrypted database; [apply] must be one transaction. */
 interface ContactStore {
     fun all(): List<Contact>
     fun get(id: String): Contact?
     fun apply(save: List<Contact>, delete: List<String>, change: Change?, dropChange: Long? = null)
-    fun changes(): List<Change>
-    /** Every change from [id] on, newest first, however many there are. [changes] may stop early, as it is only for showing. */
+    /** For showing: the latest hundred, and every marked point, newest first. */
+    fun past(): List<Past>
+    /** Every change from [id] on, newest first, however many there are. */
     fun since(id: Long): List<Change>
-    fun change(id: Long): Change? = changes().firstOrNull { it.id == id }
-    fun lastChangeId(): Long = changes().maxOfOrNull { it.id } ?: 0
+    fun change(id: Long): Change?
+    fun lastChangeId(): Long
 }
 
 class MemoryStore : ContactStore {
@@ -20,7 +24,8 @@ class MemoryStore : ContactStore {
     private val log = ArrayList<Change>()
     override fun all() = contacts.values.toList()
     override fun get(id: String) = contacts[id]
-    override fun changes() = log.takeLast(100)
+    override fun past() = log.takeLast(100).reversed().map { h -> val who = (h.after.values + h.before.values.filter { it.id !in h.after }).map { it.label }; Past(h.id, h.at, h.action, who.take(2), who.size) }
+    override fun lastChangeId() = log.maxOfOrNull { it.id } ?: 0
     override fun since(id: Long) = log.filter { it.id >= id }.sortedByDescending { it.id }
     override fun change(id: Long) = log.firstOrNull { it.id == id }
     override fun apply(save: List<Contact>, delete: List<String>, change: Change?, dropChange: Long?) {
@@ -39,7 +44,7 @@ sealed interface UndoResult {
 class ContactBook(private val store: ContactStore, private val merger: Merger = Merger(), private val now: () -> Long = System::currentTimeMillis) {
     fun all() = store.all()
     fun get(id: String) = store.get(id)
-    fun history(contactId: String? = null) = store.changes().filter { contactId == null || contactId in it.before || contactId in it.after }
+    fun history(): List<Past> = store.past()
 
     private fun commit(action: String, save: List<Contact>, delete: List<String> = emptyList()): Long? {
         val tidy = save.map { it.tidy() }.filter { it.hasContent && store.get(it.id) != it }

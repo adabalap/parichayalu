@@ -38,7 +38,7 @@ import com.adabala.parichayalu.core.followUps
 import com.adabala.parichayalu.core.withFollowUps
 import com.adabala.parichayalu.core.BackupException
 import com.adabala.parichayalu.core.Calendar
-import com.adabala.parichayalu.core.Change
+import com.adabala.parichayalu.core.Past
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.ContactBook
 import com.adabala.parichayalu.core.ContactsCsv
@@ -195,7 +195,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var duplicates by mutableStateOf<List<Duplicate>>(emptyList()); private set
     var upcoming by mutableStateOf<List<Upcoming>>(emptyList()); private set
     var lapsed by mutableStateOf<List<Contact>>(emptyList()); private set
-    var history by mutableStateOf<List<Change>?>(null); private set
+    var history by mutableStateOf<List<Past>?>(null); private set
     var phonePeople by mutableStateOf<List<PhonePerson>?>(null); private set
     /** What the app is busy with, or null. */
     var busy by mutableStateOf<String?>(null); private set
@@ -220,8 +220,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             Trail.fault("opening the book", e.cause ?: e)
             locked = true
         }
-        ready = true; loadIdeas(); finish(); com.adabala.parichayalu.data.Alarm.onDone = { viewModelScope.launch { finish() } }
+        ready = true; loadIdeas(); finish(); if (com.adabala.parichayalu.data.Alarm.onDone == null) com.adabala.parichayalu.data.Alarm.onDone = atDone
     }
+    private val atDone: () -> Unit = { viewModelScope.launch { finish() } }
+    override fun onCleared() { if (com.adabala.parichayalu.data.Alarm.onDone === atDone) com.adabala.parichayalu.data.Alarm.onDone = null; io.close(); outside.close() }
 
     fun startNewBook() = viewModelScope.launch { withContext(io) { Vault.setAside(context) }; open() }
 
@@ -238,6 +240,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Goes home when work started on [from] ends, unless the person has moved on in the meantime. */
     private fun homeFrom(from: Screen) { if (stack.last() == from) home() }
     fun person(id: String?) = everyone.firstOrNull { it.id == id }
+    /** Whoever [id] was joined into, if they were. */
+    private fun current(id: String): Contact? { var at = id; val into = prefs.getStringSet("joined", null).orEmpty().associate { it.substringBefore(' ') to it.substringAfter(' ') }; repeat(20) { person(at)?.let { return it }; at = into[at] ?: return null }; return null }
 
     // ---------- one line about someone ----------
     private var reader = com.adabala.parichayalu.core.OneLine(emptyList())
@@ -346,14 +350,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What to do with a line said to Home: a question is asked, an order to change many people becomes a rule, and anything else is returned to be kept. */
     fun hear(text: String): Cue? {
         if (Cue.asks(text)) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse.query = text.trimEnd('?', ' '); if (medhaReady && wish(browse.query)?.people.isNullOrEmpty()) askMedha(browse); return null }
-        if (text.substringBefore(' ').lowercase() in setOf("move", "remove", "delete", "clear", "empty", "replace", "rename")) { if (medhaReady) writeRule(text) else go(Screen.Rules); return null }
+        if (Cue.orders(text)) { if (medhaReady) writeRule(text) else go(Screen.Rules); return null }
         return Cue.read(text, people, java.time.LocalDateTime.now(), person(me))
     }
     /** "Call mom" with no day means today. Words with no day and nothing to do are a note. */
     fun keep(q: Cue, p: Contact) = note(p, q.what, q.on.ifEmpty { if (q.act == com.adabala.parichayalu.core.Deed.OTHER) null else LocalDate.now().toString() }?.let(LocalDate::parse), q.at)
     private fun finish() {
         val keys = com.adabala.parichayalu.data.Alarm.finished(context); if (keys.isEmpty() || !ready) return
-        val list = everyone.mapNotNull { c -> val left = c.followUps.filter { com.adabala.parichayalu.data.Alarm.key(c, it) !in keys }; if (left.size == c.followUps.size) null else c.withFollowUps(left) }
+        val list = com.adabala.parichayalu.data.Alarm.without(everyone, keys)
         if (list.isNotEmpty()) saveAll(list, "Done"); com.adabala.parichayalu.data.Alarm.forget(context, keys)
     }
 
@@ -481,6 +485,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     private var settling: Job? = null
     private var settled = false
+    private var settledOn: LocalDate? = null
 
     /** The slower work after a change: search, doubles, dates, backup and names for other apps. A newer change starts it over. */
     private fun settle() {
@@ -503,7 +508,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             upcoming = soon.first; lapsed = soon.second; duplicates = pairs.filterNot { it.match == com.adabala.parichayalu.core.Match.POSSIBLE && it.reason.startsWith("Same ") && it.reason != "Same name" }; shared = crowded
             untidy = withContext(Dispatchers.Default) { Tidy.find(list, phones) }.filter { it.key.substringBeforeLast(' ', it.key) !in fine }
             if (settled) kotlinx.coroutines.delay(600)
-            settled = true
+            settled = true; settledOn = today
             try { auto.changed(withContext(io) { vault!!.lastChangeId() }); if (sharing) share() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Trail.fault("sharing names", e) }
         }
@@ -551,7 +556,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun makeGroup(name: String): String { if (isArchive(name)) return ARCHIVED; val n = groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim(); if (n !in groups) keepTones(tones.group(n, null)); made = made + n; regroup(); return n }
 
     fun renameGroup(old: String, to: String) {
-        val name = to.trim(); made = made - old + name; keepTones(tones.renamed(old, name)); splits[old]?.let { keepSplits(splits - old + (name to it)) }
+        val name = to.trim(); if (isArchive(name)) { notice = Notice("\"$name\" is where archived people go. To put this group's people there, select them and tap Change"); return }
+        if (rules.any { it.renamed(old, name) != it }) keepRules(rules.map { it.renamed(old, name) })
+        made = made - old + name; keepTones(tones.renamed(old, name)); splits[old]?.let { keepSplits(splits - old + (name to it)) }
         val list = everyone.filter { old in it.groups }.map { p -> p.copy(groups = p.groups.map { if (it == old) name else it }.distinct()) }
         if (list.isEmpty()) regroup() else saveAll(list, "Renamed to $name")
     }
@@ -639,10 +646,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Stores what is already on screen. If that fails, the screen goes back to what is really in the book. */
     private fun store(change: () -> Long?): kotlinx.coroutines.Deferred<Long?> {
         val done = kotlinx.coroutines.CompletableDeferred<Long?>()
-        work(null) { try { done.complete(withContext(io) { change() }) } catch (e: Exception) { done.complete(null); refresh(); throw e }; refresh() }
+        work(null) { try { done.complete(withContext(kotlinx.coroutines.NonCancellable + io) { change() }) } catch (e: Exception) { done.completeExceptionally(e); refresh(); throw e }; refresh() }
         return done
     }
-    private fun undoableLater(text: String, id: kotlinx.coroutines.Deferred<Long?>) { viewModelScope.launch { undoable(text, id.await()) } }
+    private fun undoableLater(text: String, id: kotlinx.coroutines.Deferred<Long?>) { viewModelScope.launch { val change = try { id.await() } catch (e: Exception) { return@launch }; undoable(text, change) } } // a failure has already said so
 
     /** Hands over contact cards only: no notes, links, groups or dates. */
     fun send(list: List<Contact>, from: Context) = work(null) {
@@ -677,6 +684,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Ringtones and places on Home follow the one who stays. */
     private fun moved(main: String, ids: List<String>) {
         keepTones(tones.joined(main, ids - main))
+        if (me != main && me in ids) thisIsMe(main)
+        // a shortcut on the phone's home screen, or a reminder already showing, still leads to them
+        prefs.edit().putStringSet("joined", prefs.getStringSet("joined", null).orEmpty() + (ids - main).map { "$it $main" }).apply()
         seats?.takeIf { s -> s.any { it in ids } }?.let { s -> keepSeats(s.map { if (it in ids) main else it }) }
     }
     /** The one whose details lead, first. */
@@ -717,7 +727,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun undo(change: Long) = work(null) {
         val r = withContext(io) { book!!.undo(change) }
-        refresh(); if (history != null) loadHistory()
+        refresh(); HomeScreen.remember(context) { person(it) != null }; if (history != null) loadHistory()
         notice = Notice(if (r is UndoResult.Done) "Undone" else "Someone in this change was edited later. Undo the later change first.")
     }
 
@@ -727,14 +737,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     suspend fun before(change: Long) = withContext(io) { book!!.before(change) }
     fun goBack(change: Long) = work("Going back") {
         val id = withContext(io) { book!!.goBack(change) }
-        refresh(); loadHistory(); undoable(if (id == null) "Your book is already as it was then" else "Your book is as it was then", id)
+        refresh(); HomeScreen.remember(context) { person(it) != null }; loadHistory(); undoable(if (id == null) "Your book is already as it was then" else "Your book is as it was then", id)
     }
 
     fun loadHistory() = viewModelScope.launch { history = withContext(io) { book!!.history() } }
     fun clearHistory() = work("Clearing history") { withContext(io) { vault!!.clearHistory() }; loadHistory(); notice = Notice("History cleared") }
 
     // ---------- bringing people in ----------
-    fun loadPhone() = work("Reading names") { phonePeople = withContext(Dispatchers.IO) { phone.list() } }
+    fun loadPhone() = work("Reading names") { val l = withContext(Dispatchers.IO) { phone.list() }; phoneHere = already(l); phonePeople = l }
+    /** Those of [phonePeople] who are in the book, though the phone now knows them by another id. */
+    var phoneHere by mutableStateOf<Set<String>>(emptySet()); private set
+    private suspend fun already(l: List<PhonePerson>): Set<String> { val mine = everyone; return withContext(Dispatchers.IO) { val here = Elsewhere.here(mine, phone.outline(l), phones); l.filterIndexed { i, _ -> here[i] }.map { it.key }.toSet() } }
 
     fun copyFromPhone(chosen: List<PhonePerson>) = work("Copying ${chosen.size} people") {
         val from = stack.last()
@@ -812,8 +825,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val fresh = now.filter { it.bookId !in here && it.bookId !in seen }
         if (fresh.isEmpty()) { arrivals = emptyList(); return@work }
         val known = everyone.flatMap { p -> p.phones.map { phones.normalize(it.value) } }.toSet()
-        val numbers = withContext(Dispatchers.IO) { phone.numbers(fresh.map { it.id }) }
-        arrivals = fresh.filter { p -> numbers[p.id].orEmpty().none { phones.normalize(it) in known } }
+        val numbers = withContext(Dispatchers.IO) { phone.numbers(fresh.map { it.id }) }; val same = already(fresh)
+        arrivals = fresh.filter { p -> p.key !in same && numbers[p.id].orEmpty().none { phones.normalize(it) in known } }
         if (bringIn && arrivals.size in 1..50) bringQuietly()
     }
 
@@ -933,6 +946,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun left() { leftAt = android.os.SystemClock.elapsedRealtime() }
     fun returned() {
         if (lockOn && leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 60_000) shut = true
+        if (settledOn != null && settledOn != LocalDate.now()) settle() // a new day: birthdays and reminders have moved
         readAuto(); checkPhone(); checkPhoneApp(); glance(); finish(); if (medha.hasKey) checkMedha()
     }
 
@@ -1012,7 +1026,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             }
             Intent.ACTION_DIAL -> { home(); if (phoneApp) go(Screen.Calls); go(Screen.Keypad(intent.data?.schemeSpecificPart.orEmpty())) }
             ADD_CALL -> { fun open() { home(); go(Screen.AddCall); loadCalls() }; if (ready) open() else work(null) { while (!ready) kotlinx.coroutines.delay(50); open() } }
-            HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) { go(Screen.Person(id, intent.getBooleanExtra("note", false))); if (intent.getBooleanExtra("call", false)) call(context, person(id)!!) } else notice = Notice("This person is no longer in your book") } }
+            HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); val who = current(id); if (who != null) { go(Screen.Person(who.id, intent.getBooleanExtra("note", false))); if (intent.getStringExtra("call") == com.adabala.parichayalu.data.Alarm.pass(context)) call(context, who) } else notice = Notice("This person is no longer in your book") } }
             Intent.ACTION_SEND -> if (intent.type?.startsWith("audio/") == true) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { u -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); go(Screen.Clip(u, null)) } }
             else IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
             Intent.ACTION_VIEW -> if (intent.type == android.provider.CallLog.Calls.CONTENT_TYPE) { if (phoneApp) tab(Screen.Calls) } else intent.data?.let { uri -> if (uri.authority == ContactsContract.AUTHORITY) show(uri) else whenOpen(uri) }

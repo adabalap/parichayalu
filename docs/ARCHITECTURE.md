@@ -86,7 +86,7 @@ Every mass change is a list of `Edit`s: a person before, after, and the differen
 
 `Wishes` turns plain requests into a list of people and, sometimes, an action. It steps aside when the words are simply in the book.
 
-`ContactBook.goBack` works out how everyone was before a change and saves that as a new change. History is never rewritten, so going back can be undone.
+`ContactBook.goBack` works out how everyone was before a change and saves that as a new change. History is never rewritten, so going back can be undone. A photo in the history is stored once, in `old_photo`, however many changes its person was part of, and the History screen reads only names and counts.
 
 ## Ways to call
 

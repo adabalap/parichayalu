@@ -304,16 +304,15 @@ fun HistoryScreen(m: AppModel) {
     val c = LocalPalette.current
     var sure by remember { mutableStateOf(false) }
     var marking by remember { mutableStateOf(false) }
-    var back by remember { mutableStateOf<Change?>(null) }
+    var back by remember { mutableStateOf<Past?>(null) }
     LaunchedEffect(Unit) { m.loadHistory() }
     val list = m.history
     Scaffold(topBar = { TopBar("History", m::back) { IconTap(Glyph.FLAG, "Mark this point", { marking = true }); if (!list.isNullOrEmpty()) Link("Clear", { sure = true }) } }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { Text("Undo takes back one change. Go back returns your whole book to how it was just before it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
             itemsIndexed(list.orEmpty(), key = { _, h -> h.id }) { i, h ->
-                val names = (h.after.values + h.before.values.filter { it.id !in h.after }).map { it.label }.distinct()
                 val point = h.action.startsWith(ContactBook.MARK)
-                ListItem({ Text(if (point) h.action.removePrefix(ContactBook.MARK) else "${h.action} ${names.take(2).joinToString(" and ")}" + if (names.size > 2) " and ${names.size - 2} more" else "") },
+                ListItem({ Text(if (point) h.action.removePrefix(ContactBook.MARK) else "${h.action} ${h.names.joinToString(" and ")}" + if (h.count > 2) " and ${h.count - 2} more" else "") },
                     leadingContent = { if (point) Mark(Glyph.FLAG, Rainbow[1].fill) else Mark(when (h.action) { "Deleted" -> Glyph.DELETE; "Merged" -> Glyph.MERGE; "Added", "Imported" -> Glyph.ADD; "Went back" -> Glyph.HISTORY; else -> Glyph.EDIT }, Rainbow[when (h.action) { "Deleted" -> 0; "Merged" -> 6; "Added", "Imported" -> 3; "Went back" -> 1; else -> 5 }].fill) },
                     supportingContent = { Text(Instant.ofEpochMilli(h.at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM, h:mm a"))) },
                     trailingContent = { Row { if (!point) Link("Undo", { m.undo(h.id) }); if (point || i > 0) Link("Go back", { back = h }) } }, colors = Clear)

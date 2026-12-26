@@ -25,7 +25,9 @@ private interface Shelf {
 }
 
 private class PlainShelf(private val dir: File) : Shelf {
-    override fun put(name: String, bytes: ByteArray) { File(dir, name).writeBytes(bytes); check(File(dir, name).readBytes().contentEquals(bytes)) { "changed" } }
+    override fun put(name: String, bytes: ByteArray) { val f = File(dir, name)
+        try { f.writeBytes(bytes); check(f.readBytes().contentEquals(bytes)) { "changed" } } catch (e: Exception) { f.delete(); throw e } // half a backup must never pass for one
+    }
     override fun names() = dir.list().orEmpty().toList()
     override fun remove(name: String) { File(dir, name).delete() }
 }
@@ -42,8 +44,10 @@ private class ChosenShelf(context: Context, private val tree: Uri) : Shelf {
     }
     override fun put(name: String, bytes: ByteArray) {
         val doc = DocumentsContract.createDocument(r, DocumentsContract.buildDocumentUriUsingTree(tree, top), "application/octet-stream", name)!!
-        r.openOutputStream(doc, "wt")!!.use { it.write(bytes) }
-        check(r.openInputStream(doc)!!.use { it.readBytes() }.contentEquals(bytes)) { "changed" }
+        try {
+            r.openOutputStream(doc, "wt")!!.use { it.write(bytes) }
+            check(r.openInputStream(doc)!!.use { it.readBytes() }.contentEquals(bytes)) { "changed" }
+        } catch (e: Exception) { runCatching { DocumentsContract.deleteDocument(r, doc) }; throw e } // half a backup must never pass for one
     }
     override fun names() = all().keys.toList()
     override fun remove(name: String) { all()[name]?.let { DocumentsContract.deleteDocument(r, it) } }
@@ -71,7 +75,7 @@ class AutoBackup(private val context: Context) {
     fun changed(changeId: Long) {
         if (!on || changeId == prefs.getLong("change", -1)) return
         val jobs = context.getSystemService(JobScheduler::class.java)
-        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java)).setMinimumLatency(WAIT).setOverrideDeadline(DEADLINE).build())
+        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java)).setMinimumLatency(WAIT).setOverrideDeadline(DEADLINE).setPersisted(true).build())
     }
 
     /** True if a backup was made and read back. Slow; never call it on the main thread. */

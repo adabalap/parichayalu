@@ -37,6 +37,13 @@ data class Shared(val value: String, val shown: String, val email: Boolean, val 
         }
         fun names(people: List<Contact>, or: String = "and"): String { val l = distinct(people).map { it.name.given.ifEmpty { it.label } }; return when (l.size) { 0 -> ""; 1 -> distinct(people)[0].label; 2 -> "${l[0]} $or ${l[1]}"; else -> "${l[0]} $or ${l.size - 1} others" } }
 
+        /** Who a call from [number] could be. Someone in use wins over someone archived with the same number. */
+        fun callers(people: List<Contact>, number: String, phones: Phones = Phones()): List<Contact> {
+            val full = phones.normalize(number); if (full.isEmpty()) return emptyList()
+            val all = people.filter { p -> p.phones.any { phones.normalize(it.value) == full } }
+            return distinct(all.filter { !it.archived }.ifEmpty { all })
+        }
+
         /** [settled] are keys the person has already answered. The most crowded comes first. */
         fun find(people: List<Contact>, phones: Phones = Phones(), settled: Set<String> = emptySet()): List<Shared> {
             fun group(email: Boolean, of: (Contact) -> List<Pair<String, String>>): List<Shared> {
@@ -53,6 +60,20 @@ data class Shared(val value: String, val shown: String, val email: Boolean, val 
 object Elsewhere {
     /** Someone as another app has them. */
     data class Other(val name: String, val phones: List<String>, val emails: List<String>)
+
+    /**
+     * Which of [others] are already here. An app's own id for someone changes when Android joins entries, so it can't be relied on:
+     * they are the same person if a number or email matches and the names agree, or if there is only a name and it is here.
+     */
+    fun here(people: List<Contact>, others: List<Other>, phones: Phones = Phones()): List<Boolean> {
+        fun words(s: String) = Telugu.fold(s).split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }.toSet()
+        val by = HashMap<String, MutableList<Set<String>>>(); val names = HashSet<Set<String>>()
+        people.forEach { c -> val w = words(c.label); names += w; (c.phones.map { phones.normalize(it.value) } + c.emails.map { it.value.trim().lowercase() }).filter { it.isNotEmpty() }.forEach { by.getOrPut(it) { ArrayList() } += w } }
+        return others.map { o ->
+            val w = words(o.name); val keys = o.phones.map(phones::normalize) + o.emails.map { it.trim().lowercase() }
+            if (keys.isEmpty()) w.isNotEmpty() && w in names else keys.any { k -> by[k].orEmpty().any { x -> w.isEmpty() || x.isEmpty() || x.containsAll(w) || w.containsAll(x) } }
+        }
+    }
 
     /** Only ever adds. A number that is already on anyone here is left alone, so what was sorted out stays sorted out. */
     fun additions(people: List<Contact>, others: List<Other>, phones: Phones = Phones()): List<Edit> {

@@ -291,6 +291,22 @@ class JourneyTest {
         // and the whole book back to where it was
         ui { m.home(); m.notice = null; m.go(Screen.History) }; until("the history") { m.history?.any { it.action == "Point: Before tidying" } == true }; rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Before tidying")); sees("Before tidying"); shot("99b-history"); val mark = m.history!!.first { it.action == "Point: Before tidying" }.id
         ui { m.goBack(mark) }; until("as it was") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() && calm.all { m.person(it.id) == it } }; ui { m.dropGroup("Colleagues"); m.dropGroup("Nagaram HC"); m.notice = null; m.home() }
+        // faults found in review stay fixed. A photo in the history comes back whole
+        val face = com.adabala.parichayalu.core.Photo(android.util.Base64.encodeToString(ByteArray(30_000) { (it * 7).toByte() }, android.util.Base64.NO_WRAP)); val pic = Contact(id = "pic", name = Name(given = "Zed"), phones = listOf(Entry("9848055001", "mobile")), photo = face)
+        ui { m.save(pic); m.save(pic.copy(notes = listOf("One"))); m.delete(listOf("pic"), "Zed deleted") }; until("nobody") { m.person("pic") == null && m.notice?.action == "Undo" }; ui { m.notice!!.run() }; until("the photo back") { m.person("pic")?.photo == face && m.person("pic")!!.notes == listOf("One") }
+        ui { m.loadHistory() }; until("a light history") { m.history!!.first().let { it.action == "Edited" && it.names == listOf("Zed") && it.count == 1 } }
+        // a rule follows its group's new name, and a group can't be given the archive's name
+        ui { m.saveAll(listOf(m.person("pic")!!.copy(groups = listOf("Zoo"))), "x"); m.keepRule(com.adabala.parichayalu.core.Rule("zr", listOf(com.adabala.parichayalu.core.Test(com.adabala.parichayalu.core.Field.GROUP, com.adabala.parichayalu.core.How.IS, "Zoo")), listOf(com.adabala.parichayalu.core.Step(com.adabala.parichayalu.core.Do.CAPITALS)))); m.renameGroup("Zoo", "Archived"); m.renameGroup("Zoo", "Park") }
+        assertEquals("Park", m.rules.first { it.id == "zr" }.tests[0].text); assertEquals(listOf("Park"), m.person("pic")!!.groups); ui { m.dropRule("zr") }
+        // Done, pressed while the app is closed, reaches the book itself
+        val plan = com.adabala.parichayalu.core.FollowUp(java.time.LocalDate.now().toString(), "Water the plants", "23:59"); ui { m.save(m.person("pic")!!.withFollowUps(listOf(plan)), "kept") }; until("kept") { m.notice?.text == "kept" }
+        val alarm = com.adabala.parichayalu.data.Alarm; val live = alarm.onDone; alarm.onDone = null; alarm.done(app, alarm.key(m.person("pic")!!, plan)); alarm.onDone = live
+        assertTrue("taken off the book", com.adabala.parichayalu.data.Vault.shared(app).get("pic")!!.followUps.isEmpty()); assertTrue(alarm.finished(app).isEmpty())
+        // someone joined into another is still found from their old shortcut, and another app can't make a call through it
+        ui { m.save(Contact(id = "pic2", name = Name(given = "Zed"), phones = listOf(Entry("9848055001", "mobile")), company = "Acme")) }; until("a double") { m.duplicates.any { it.ids.toSet() == setOf("pic", "pic2") } }
+        ui { m.mergeCertain() }; until("one Zed") { m.everyone.count { it.name.given == "Zed" } == 1 }; val stays = m.everyone.single { it.name.given == "Zed" }.id
+        ui { m.handle(android.content.Intent(com.adabala.parichayalu.data.HomeScreen.OPEN).putExtra("id", if (stays == "pic") "pic2" else "pic").putExtra("call", "a guess")) }; until("their page") { (m.stack.last() as? Screen.Person)?.id == stays }; assertTrue(com.adabala.parichayalu.calls.Hub.talks.isEmpty())
+        ui { m.home(); m.goBack(mark) }; until("as it was again") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() }; ui { m.notice = null }
         // someone WhatsApp knows: the row it leaves is what starts the call
         val known = app.contentResolver.applyBatch(ContactsContract.AUTHORITY, arrayListOf(
             ContentProviderOperation.newInsert(RawContacts.CONTENT_URI).withValue(RawContacts.ACCOUNT_TYPE, null).withValue(RawContacts.ACCOUNT_NAME, null).build(),

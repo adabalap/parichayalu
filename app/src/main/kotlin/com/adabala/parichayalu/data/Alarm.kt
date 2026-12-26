@@ -18,6 +18,7 @@ import com.adabala.parichayalu.core.Deed
 import com.adabala.parichayalu.core.FollowUp
 import com.adabala.parichayalu.core.archived
 import com.adabala.parichayalu.core.followUps
+import com.adabala.parichayalu.core.withFollowUps
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -53,14 +54,14 @@ object Alarm {
         if (due.isNotEmpty()) {
             val n = c.getSystemService(NotificationManager::class.java); n.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders with a time", NotificationManager.IMPORTANCE_HIGH))
             due.forEach { n.notify(it.key, 6, note(c, it)) }
-            prefs(c).edit().putStringSet("rung", (rung.toList().takeLast(300) + due.map { it.key }).toSet()).apply()
+            prefs(c).edit().putStringSet("rung", (rung intersect all(c, people).map { it.key }.toSet()) + due.map { it.key }).apply()
             Trail.note("Reminders rung: ${due.size}")
         }
         plan(c, people)
     }
 
     private fun note(c: Context, o: One): android.app.Notification {
-        fun open(call: Boolean) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).setAction(HomeScreen.OPEN).setData(Uri.parse("due:${Uri.encode(o.key)}/$call")).putExtra("id", o.who.id).putExtra("call", call), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        fun open(call: Boolean) = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).setAction(HomeScreen.OPEN).setData(Uri.parse("due:${Uri.encode(o.key)}/$call")).putExtra("id", o.who.id).putExtra("call", if (call) pass(c) else null), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun press(action: String) = PendingIntent.getBroadcast(c, 0, Intent(c, AlarmReceiver::class.java).setAction(action).setData(Uri.parse("due:" + Uri.encode(o.key))).putExtra("key", o.key), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun base() = NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_call).setCategory(NotificationCompat.CATEGORY_REMINDER).setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).setContentIntent(open(false))
         val plain = base().setContentTitle("A reminder is due").build()
@@ -73,8 +74,15 @@ object Alarm {
         prefs(c).edit().putLong("later $key", System.currentTimeMillis() + 15 * 60_000L).putStringSet("rung", prefs(c).getStringSet("rung", null).orEmpty() - key).apply()
         clear(c, key); plan(c, Vault.shared(c).all())
     }
-    /** The open app takes finished ones off the book. If it isn't open, it does so when it next is. */
-    fun done(c: Context, key: String) { prefs(c).edit().putStringSet("done", prefs(c).getStringSet("done", null).orEmpty() + key).remove("later $key").apply(); clear(c, key); onDone?.invoke() }
+    /** Proves that a request to call at once came from this app's own notice. Any app can send a request, but none can know this. */
+    @Synchronized fun pass(c: Context): String = prefs(c).getString("pass", null) ?: java.util.UUID.randomUUID().toString().also { prefs(c).edit().putString("pass", it).apply() }
+    /** The open app takes finished ones off the book, as it has them on screen. If it isn't open, they are taken off here, so the morning note doesn't mention them again. */
+    fun done(c: Context, key: String) {
+        prefs(c).edit().putStringSet("done", prefs(c).getStringSet("done", null).orEmpty() + key).remove("later $key").apply(); clear(c, key)
+        val app = onDone; if (app != null) app() else { val list = without(Vault.shared(c).all(), setOf(key)); if (list.isNotEmpty()) com.adabala.parichayalu.core.ContactBook(Vault.shared(c)).saveAll(list, "Done"); forget(c, setOf(key)) }
+    }
+    /** Those of [people] who have one of [keys], without it. */
+    fun without(people: List<Contact>, keys: Set<String>) = people.mapNotNull { p -> val left = p.followUps.filter { key(p, it) !in keys }; if (left.size == p.followUps.size) null else p.withFollowUps(left) }
     fun finished(c: Context): Set<String> = prefs(c).getStringSet("done", null).orEmpty()
     fun forget(c: Context, keys: Set<String>) = prefs(c).edit().putStringSet("done", finished(c) - keys).apply()
     fun clear(c: Context, key: String) = c.getSystemService(NotificationManager::class.java).cancel(key, 6)

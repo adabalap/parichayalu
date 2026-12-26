@@ -165,9 +165,9 @@ class CallService : InCallService() {
     private fun find(number: String) {
         known[number] = null
         scope.launch {
-            val all = withContext(Dispatchers.IO) { runCatching { val full = phones.normalize(number); Vault.shared(this@CallService).all().filter { p -> p.phones.any { phones.normalize(it.value) == full } } to com.adabala.parichayalu.data.SharedNames.all(this@CallService)[full] }.onFailure { Trail.fault("naming a caller", it) }.getOrNull() }
+            val all = withContext(Dispatchers.IO) { runCatching { com.adabala.parichayalu.core.Shared.callers(Vault.shared(this@CallService).all(), number, phones) to com.adabala.parichayalu.data.SharedNames.all(this@CallService)[phones.normalize(number)] }.onFailure { Trail.fault("naming a caller", it) }.getOrNull() }
             // several people with this number: the name chosen for it, or everyone it could be, rather than a guess
-            all?.let { (list, title) -> val apart = com.adabala.parichayalu.core.Shared.distinct(list); if (apart.size > 1) crowd[number] = title ?: com.adabala.parichayalu.core.Shared.names(list, "or"); known[number] = apart.firstOrNull() }
+            all?.let { (apart, title) -> if (apart.size > 1) crowd[number] = title ?: com.adabala.parichayalu.core.Shared.names(apart, "or"); known[number] = apart.firstOrNull() }
             if (known[number] != null) refresh()
         }
     }
