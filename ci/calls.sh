@@ -25,12 +25,12 @@ tap "Mute"; adb shell dumpsys audio | grep -i 'mic mute' | head -2 >> $OUT; tap 
 # a second call comes in. Some emulators have no call waiting, so this part only reports.
 adb emu gsm call 5551234567 | tee -a $OUT; sleep 5; look; grep -q 5551234567 /tmp/c.xml && echo "ok    call waiting shows the second caller" | tee -a $OUT || echo "??    this emulator has no call waiting" | tee -a $OUT; shot 53-second 0; adb emu gsm cancel 5551234567; sleep 2
 # a second call goes out: the first must wait on hold, and come back
-tap "Add call"; adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 2; tap "Call"; sleep 5; adb emu gsm accept 9848000077; sleep 2; sees "Yadagiri" "the second call goes out"; sees "Swap" "the first call waits on hold"; shot 54-two-calls 0
+tap "Add call"; sleep 2; sees "Add to call" "adding to a call offers your people"; shot 77-add-call 0; adb shell input keyevent BACK; sleep 2; sees "End call" "leaving it returns to the call"; tap "Add call"; sleep 2; tap "Yadagiri"; sleep 5; for n in 9848000077 +919848000077 919848000077; do adb emu gsm accept $n > /dev/null 2>&1; done; sleep 2; sees "Yadagiri" "the second call goes out"; sees "Swap" "the first call waits on hold"; shot 54-two-calls 0
 tap "Swap"; sleep 2; sees "Yadagiri, on hold" "swapped"; look; grep -o 'content-desc="Join calls"[^>]*enabled="[a-z]*"' /tmp/c.xml | grep -o 'enabled.*' >> $OUT
 tap "End call"; sleep 3; sees "Yadagiri" "ending one leaves the other"; tap "End call"; sleep 3; idle && echo "ok    both calls ended" | tee -a $OUT || echo "FAIL  both calls ended" | tee -a $OUT
 
 # both joined into one group call, with a face for each. Some emulators can't join, so this part may only report.
-adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000006; note "Anu" "a first caller for the group"; sleep 2; press 75; tap "Add call"; sleep 2; sees "Add to call" "adding to a call offers your people"; shot 77-add-call 0; tap "Yadagiri"; sleep 5; for n in 9848000077 +919848000077 919848000077; do adb emu gsm accept $n > /dev/null 2>&1; done; sleep 3; tap "Join calls"; sleep 5; look; shot 76-group 0
+adb shell input keyevent HOME; sleep 1; adb emu gsm call 9848000006; note "Anu" "a first caller for the group"; sleep 2; press 75; tap "Add call"; sleep 2; tap "Yadagiri"; sleep 5; for n in 9848000077 +919848000077 919848000077; do adb emu gsm accept $n > /dev/null 2>&1; done; sleep 3; tap "Join calls"; sleep 5; look; shot 76-group 0
 grep -qE 'Anu and Yadagiri|Yadagiri and Anu' /tmp/c.xml && echo "ok    a group call names everyone on it" | tee -a $OUT || echo "??    no group call on this emulator" | tee -a $OUT
 tap "End call"; sleep 3; quiet 9848000006 9848000077; adb shell input keyevent HOME; sleep 6
 

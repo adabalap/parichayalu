@@ -26,6 +26,9 @@ fun AddCallScreen(m: AppModel) {
     var query by remember { mutableStateOf("") }
     var which by remember { mutableStateOf<Contact?>(null) }
     val on = Hub.talks.filter { !it.over }.flatMap { t -> (if (t.members.isEmpty()) listOf(t.number) else t.members.map { it.number }) }.map(phones::normalize).toSet()
+    /** Back to the call, which is where they came from. */
+    fun leave() { m.back(); if (on.isNotEmpty()) ctx.startActivity(android.content.Intent(ctx, com.adabala.parichayalu.calls.CallActivity::class.java)) }
+    androidx.activity.compose.BackHandler { leave() }
     fun dial(n: String) { m.back(); if (!Line.call(ctx, n)) m.notice = Notice("This device can't make calls") }
     fun pick(p: Contact) { if (p.phones.size == 1) dial(p.phones[0].value) else which = p }
     val typed = query.trim().takeIf { q -> q.count { it.isDigit() } >= 3 && q.all { it.isDigit() || it in "+ -()#*" } }
@@ -33,7 +36,7 @@ fun AddCallScreen(m: AppModel) {
         val some = if (query.isNotBlank()) m.find(query) else (m.close + m.calls.orEmpty().take(60).mapNotNull { m.who(it.number) }.filter { !it.archived } + m.people).distinctBy { it.id }
         some.filter { p -> p.phones.isNotEmpty() && p.phones.none { phones.normalize(it.value) in on } }
     }
-    Scaffold(topBar = { TopBar("Add to call", m::back, close = true) { IconTap(Glyph.KEYS, "Keypad", { m.back(); m.go(Screen.Keypad("")) }) } }) { pad ->
+    Scaffold(topBar = { TopBar("Add to call", ::leave, close = true) { IconTap(Glyph.KEYS, "Keypad", { m.back(); m.go(Screen.Keypad("")) }) } }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
             TextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Name or number") }, singleLine = true, shape = CircleShape, leadingIcon = { Icon(Glyph.SEARCH.icon, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { query = "" }) }, colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent))

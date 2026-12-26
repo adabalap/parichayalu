@@ -181,7 +181,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var people by mutableStateOf<List<Contact>>(emptyList()); private set
     var archive by mutableStateOf<List<Contact>>(emptyList()); private set
     private var oldSearch by mutableStateOf(Search(emptyList()))
-    fun findArchived(query: String): List<Contact> = if (query.isBlank()) archive else oldSearch.find(query)
+    fun findArchived(query: String): List<Contact> = if (query.isBlank()) archive else oldSearch.find(query).filter { it.id !in inUse && person(it.id) != null }
     fun putAway(list: List<Contact>) { val l = list.filter { !it.archived }; if (l.isNotEmpty()) saveAll(l.map { it.archive() }, if (l.size == 1) "${l[0].label} archived" else "${l.size} people archived") }
     fun bringBack(list: List<Contact>) { val l = list.filter { it.archived }; if (l.isNotEmpty()) saveAll(l.map { it.restore() }, if (l.size == 1) "${l[0].label} is back" else "${l.size} people are back") }
     /** The starred few on Home, up to eight. */
@@ -189,7 +189,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var groups by mutableStateOf<List<String>>(emptyList()); private set
     private var search by mutableStateOf(Search(emptyList()))
 
-    fun find(query: String): List<Contact> = if (query.isBlank()) people else search.find(query)
+    /** The index catches up a moment after a change, so anyone archived or deleted meanwhile is left out here. */
+    fun find(query: String): List<Contact> = if (query.isBlank()) people else search.find(query).filter { it.id in inUse }
+    private var inUse: Set<String> = emptySet()
     var duplicates by mutableStateOf<List<Duplicate>>(emptyList()); private set
     var upcoming by mutableStateOf<List<Upcoming>>(emptyList()); private set
     var lapsed by mutableStateOf<List<Contact>>(emptyList()); private set
@@ -468,7 +470,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Shows [list] at once. */
     private fun put(list: List<Contact>) {
         val live = list.filter { !it.archived }
-        reseat(people, live); everyone = list; people = live; archive = list.filter { it.archived }; gather(); regroup(); settle()
+        reseat(people, live); everyone = list; people = live; inUse = live.mapTo(HashSet(live.size * 2)) { it.id }; archive = list.filter { it.archived }; gather(); regroup(); settle()
     }
 
     /** Shows a change before it is stored, so the person never waits for it. */
@@ -1009,7 +1011,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     company = extra(ContactsContract.Intents.Insert.COMPANY)), isNew = true))
             }
             Intent.ACTION_DIAL -> { home(); if (phoneApp) go(Screen.Calls); go(Screen.Keypad(intent.data?.schemeSpecificPart.orEmpty())) }
-            ADD_CALL -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); go(Screen.AddCall); loadCalls() }
+            ADD_CALL -> { fun open() { home(); go(Screen.AddCall); loadCalls() }; if (ready) open() else work(null) { while (!ready) kotlinx.coroutines.delay(50); open() } }
             HomeScreen.OPEN -> intent.getStringExtra("id")?.let { id -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); if (person(id) != null) { go(Screen.Person(id, intent.getBooleanExtra("note", false))); if (intent.getBooleanExtra("call", false)) call(context, person(id)!!) } else notice = Notice("This person is no longer in your book") } }
             Intent.ACTION_SEND -> if (intent.type?.startsWith("audio/") == true) IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let { u -> work(null) { while (!ready) kotlinx.coroutines.delay(50); home(); go(Screen.Clip(u, null)) } }
             else IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.let(::whenOpen)
