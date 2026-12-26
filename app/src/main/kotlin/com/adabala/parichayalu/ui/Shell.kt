@@ -56,7 +56,7 @@ fun AppUi(m: AppModel) {
     BackHandler(m.stack.size > 1) { m.back() }
     val view = LocalView.current
     LaunchedEffect(c.dark) { (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !c.dark; isAppearanceLightNavigationBars = !c.dark } } }
-    val tabbed = m.ready && !m.locked && m.people.isNotEmpty() && m.stack.last().let { it == Screen.Home || it is Screen.People || it == Screen.Organise || it == Screen.Calls }
+    val tabbed = m.ready && !m.locked && m.everyone.isNotEmpty() && m.stack.last().let { it == Screen.Home || it is Screen.People || it == Screen.Organise || it == Screen.Calls }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val open = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
@@ -75,7 +75,7 @@ fun AppUi(m: AppModel) {
                 else (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 10 }) togetherWith fadeOut(tween(120)) }, label = "screen") { s ->
             CompositionLocalProvider(LocalZoom provides (shared to this)) {
             when (s) {
-                Screen.Home -> if (m.people.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
+                Screen.Home -> if (m.everyone.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
                 is Screen.People -> PeopleScreen(m)
                 is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it, s.noting, s.words) } ?: Gone(m)
                 is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo)
@@ -99,6 +99,7 @@ fun AppUi(m: AppModel) {
                 Screen.Medha -> MedhaScreen(m)
                 Screen.Readers -> ReadersScreen(m)
                 Screen.Sync -> SyncScreen(m)
+                Screen.AddCall -> AddCallScreen(m)
                 is Screen.Review -> ReviewScreen(m, s.plan)
                 Screen.Fonts -> FontsScreen(m)
                 Screen.Calls -> CallsScreen(m)
@@ -145,6 +146,7 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             NavigationDrawerItem({ Text("Groups") }, false, { unfolded = !unfolded }, Modifier.padding(horizontal = 12.dp).height(52.dp).semantics { stateDescription = if (unfolded) "Open" else "Closed" }, { Mark(Glyph.TAG, Rainbow[7].fill, 34.dp) }, { Row(verticalAlignment = Alignment.CenterVertically) { Text("${m.groups.size}"); Icon(Glyph.DOWN.icon, null, Modifier.graphicsLayer { rotationZ = if (unfolded) 180f else 0f }) } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
             if (unfolded) Column(Modifier.padding(start = 20.dp)) { m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0, c.hue(g)) { m.tab(Screen.People(group = g)) } }
             NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)) }
+            if (m.archive.isNotEmpty()) Item(Glyph.HISTORY, "Archived", (here as? Screen.People)?.group == com.adabala.parichayalu.core.ARCHIVED, m.archive.size, c.soft) { m.tab(Screen.People(group = com.adabala.parichayalu.core.ARCHIVED)) }
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
             Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.doubles).takeIf { it > 0 }) { m.go(Screen.Tidy) }

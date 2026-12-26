@@ -13,6 +13,7 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.adabala.parichayalu.MainActivity
 import com.adabala.parichayalu.R
+import com.adabala.parichayalu.core.archived
 import com.adabala.parichayalu.core.Calendar
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.followUps
@@ -49,7 +50,7 @@ object Reminder {
 
     /** Shows today's note once, then sets the next. Slow; never call it on the main thread. */
     fun ring(c: Context) = try {
-        val people = Vault.shared(c).all(); val today = LocalDate.now(); val list = lines(people, today)
+        val people = Vault.shared(c).all().filter { !it.archived }; val today = LocalDate.now(); val list = lines(people, today)
         if (list.isNotEmpty() && prefs(c).getString("said", null) != today.toString()) {
             val n = c.getSystemService(NotificationManager::class.java)
             n.createNotificationChannel(NotificationChannel(CHANNEL, "Morning reminders", NotificationManager.IMPORTANCE_DEFAULT))

@@ -16,6 +16,7 @@ import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Cue
 import com.adabala.parichayalu.core.Deed
 import com.adabala.parichayalu.core.FollowUp
+import com.adabala.parichayalu.core.archived
 import com.adabala.parichayalu.core.followUps
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -32,7 +33,7 @@ object Alarm {
     private data class One(val who: Contact, val what: FollowUp, val key: String, val due: Long)
     private fun all(c: Context, people: List<Contact>): List<One> {
         val later = prefs(c); val zone = ZoneId.systemDefault()
-        return people.flatMap { p -> p.followUps.mapNotNull { f -> f.moment()?.let { t -> val k = key(p, f); One(p, f, k, maxOf(t.atZone(zone).toInstant().toEpochMilli(), later.getLong("later $k", 0))) } } }
+        return people.filter { !it.archived }.flatMap { p -> p.followUps.mapNotNull { f -> f.moment()?.let { t -> val k = key(p, f); One(p, f, k, maxOf(t.atZone(zone).toInstant().toEpochMilli(), later.getLong("later $k", 0))) } } }
     }
 
     /** Sets the next one. Anything that came due while the phone was off, in the last day, rings straight away. */

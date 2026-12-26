@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.adabala.parichayalu.MainActivity
 import com.adabala.parichayalu.calls.Hub
 import com.adabala.parichayalu.calls.Talk
+import com.adabala.parichayalu.core.archived
 import com.adabala.parichayalu.core.clock
 import com.adabala.parichayalu.core.followUps
 import kotlinx.coroutines.delay
@@ -115,7 +116,7 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                 t.held -> "On hold"
                 t.live -> if (t.since > 0) clock((now - t.since) / 1000) else "Connected"
                 else -> "Calling"
-            } + (if (t.members.size > 1 && !gone) ", ${t.members.size} people" else "") + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null || t.caller.spam && t.ringing) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
+            } + (if (t.members.size > 1 && !gone) ", ${t.members.size} people" else "") + (if (t.who?.archived == true && !gone) ", archived" else "") + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null || t.caller.spam && t.ringing) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
             if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft)
             Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
                 Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -134,9 +135,9 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                     runCatching { ctx.contentResolver.insert(android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI, android.content.ContentValues().apply { put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, t.number) }) }.onFailure { com.adabala.parichayalu.data.Trail.fault("blocking a number", it) }
                     (ctx as? android.app.Activity)?.finish()
                 }, Modifier.padding(top = 24.dp))
-                else Pill(if (who == null) "Save this number" else "Note or reminder", {
+                else Pill(if (who == null) "Save this number" else if (who.archived) "Open from archive" else "Note or reminder", {
                     ctx.startActivity(if (who == null) Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_INSERT).putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, t.number).putExtra(android.provider.ContactsContract.Intents.Insert.NAME, t.caller.name)
-                        else Intent(ctx, MainActivity::class.java).setAction(com.adabala.parichayalu.data.HomeScreen.OPEN).putExtra("id", who.id).putExtra("note", true)); (ctx as? android.app.Activity)?.finish()
+                        else Intent(ctx, MainActivity::class.java).setAction(com.adabala.parichayalu.data.HomeScreen.OPEN).putExtra("id", who.id).putExtra("note", !who.archived)); (ctx as? android.app.Activity)?.finish()
                 }, Modifier.padding(top = 24.dp))
             }
             Spacer(Modifier.height(if (gone) 96.dp else 20.dp))
@@ -238,7 +239,7 @@ private fun Talking(t: Talk, keys: Boolean, onKeys: (Boolean) -> Unit) {
         }
         if (!keys) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             Choice(Glyph.PAUSE, if (t.held) "Resume" else "Hold", t.held, t.can(Call.Details.CAPABILITY_HOLD) && held < 2) { if (t.held) t.call.unhold() else t.call.hold() }
-            Choice(Glyph.ADD, "Add call", false, t.live && Hub.talks.size < 2) { ctx.startActivity(Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_DIAL)) }
+            Choice(Glyph.ADD, "Add call", false, t.live && Hub.talks.size < 2) { ctx.startActivity(Intent(ctx, MainActivity::class.java).setAction(com.adabala.parichayalu.ADD_CALL)) }
             Choice(Glyph.MERGE, "Join calls", false, t.canJoin) { Hub.join(t) }
         }
         Box(Modifier.padding(top = 8.dp, bottom = 16.dp)) { Big(Glyph.HANGUP, "End call", Hangup) { Hub.end(t) } }

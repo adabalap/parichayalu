@@ -77,10 +77,11 @@ fun PeopleScreen(m: AppModel) {
     var changing by remember { mutableStateOf(false) }
     val box = remember { FocusRequester() }
     LaunchedEffect(b) { if (b.focus) { b.focus = false; box.requestFocus() } }
-    val wish = remember(query, m.people, m.talks) { m.wish(query) }
+    val old = group == ARCHIVED // a place of its own: nothing here is mixed with the rest of the book
+    val wish = remember(query, m.people, m.talks, old) { if (old) null else m.wish(query) }
     val told = b.answer?.takeIf { it.first == query }?.second?.people?.takeIf { it.isNotEmpty() }
-    val found = remember(m.people, m.talks, query, group, b.only, b.traits, b.order, told) {
-        val from = told?.mapNotNull(m::person) ?: wish?.people ?: m.find(query).filter { p -> query.isNotBlank() || b.only?.let { p.id in it.second } ?: (group == null || group in p.groups) } // a search looks at everyone
+    val found = remember(m.everyone, m.talks, query, group, b.only, b.traits, b.order, told) {
+        val from = if (old) m.findArchived(query) else told?.mapNotNull(m::person) ?: wish?.people ?: m.find(query).filter { p -> query.isNotBlank() || b.only?.let { p.id in it.second } ?: (group == null || group in p.groups) } // a search looks at everyone
         from.filter { m.fits(it, b.traits) }.let { l -> if (query.isBlank()) arrange(l, b.order, m.talks) else l }
     }
     // where we are inside a group that divides itself: Helpers, then Plumber, then KPHB
@@ -92,16 +93,16 @@ fun PeopleScreen(m: AppModel) {
     fun show(g: String?) { b.group = g; b.path = emptyList(); b.only = null }
     BackHandler(query.isNotEmpty() && picked.isEmpty()) { b.query = "" }
     BackHandler(path.isNotEmpty() && picked.isEmpty()) { b.path = path.dropLast(1) }
-    val chosen = m.people.filter { it.id in picked }
+    val chosen = m.everyone.filter { it.id in picked }
     BackHandler(picked.isNotEmpty()) { b.picked = emptySet() }
     fun toggle(id: String) { b.picked = if (id in picked) picked - id else picked + id }
 
     Tabs(m, Screen.People(), top = {
         if (chosen.isNotEmpty()) TopBar("${chosen.size} selected", { b.picked = emptySet() }, close = true) {
             if (inside.any { it.id !in picked }) IconTap(Glyph.TICKS, "Select all", { b.picked = picked + inside.map { it.id } })
-            IconTap(Glyph.TAG, "Add to a group", { grouping = true })
+            if (!old) IconTap(Glyph.TAG, "Add to a group", { grouping = true })
             IconTap(Glyph.DELETE, "Delete", { deleting = true })
-            Button({ changing = true }, Modifier.padding(horizontal = 8.dp)) { Text("Change") }
+            if (old) Button({ m.bringBack(chosen); b.picked = emptySet() }, Modifier.padding(horizontal = 8.dp)) { Text("Restore") } else Button({ changing = true }, Modifier.padding(horizontal = 8.dp)) { Text("Change") }
         } else Column(Modifier.glow(c.hue(group ?: "everyone"), c.primary, reach = 165.dp).statusBarsPadding()) {
             TextField(query, { b.query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(box), placeholder = { Text("Name, తెలుగు, or \"no group\"", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = CircleShape,
                 leadingIcon = { IconTap(Glyph.MENU, "Menu", LocalMenu.current) }, trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { b.query = "" }) else Icon(Glyph.SEARCH.icon, null) },
@@ -130,18 +131,20 @@ fun PeopleScreen(m: AppModel) {
         Box(Modifier.padding(pad).fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(end = if (letters) 20.dp else 0.dp), state, contentPadding = PaddingValues(bottom = 88.dp)) {
             if (wish != null && told == null) item(key = "wish") { WishCard(m, wish) { b.picked = wish.people.map { it.id }.toSet() } }
-            if (query.isNotBlank() && (wish == null || wish.people.isEmpty())) item(key = "ask") { AskCard(m, b, found.isEmpty()) }
+            if (old && query.isBlank()) item(key = "about") { Text("Kept for reference. They stay out of every list, search and suggestion. If they call, you still see their name.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+            if (!old && query.isNotBlank() && (wish == null || wish.people.isEmpty())) item(key = "ask") { AskCard(m, b, found.isEmpty()) }
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (query.isBlank()) (if (inside.size == 1) "1 person" else "${inside.size} people") else "${found.size} found", style = Type.label, color = c.soft, modifier = Modifier.weight(1f))
                     val g = group
                     if (b.traits.isNotEmpty() || b.only != null) Link("Select all", { b.picked = inside.map { it.id }.toSet() })
+                    else if (old && query.isBlank()) Link("Select all", { b.picked = inside.map { it.id }.toSet() })
                     else if (g != null && query.isBlank()) {
                         Link("Choose people", { m.go(Screen.Members(g)) })
                         Box {
                             var open by remember { mutableStateOf(false) }
                             IconTap(Glyph.MORE, "Group options", { open = true })
-                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Select everyone") }, { open = false; b.picked = inside.map { it.id }.toSet() }); DropdownMenuItem({ Text("Empty a field") }, { open = false; emptying = true }); DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Divide by") }, { open = false; dividing = true }); DropdownMenuItem({ Text("Group ringtone") }, { open = false; ringing = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
+                            DropdownMenu(open, { open = false }) { DropdownMenuItem({ Text("Select everyone") }, { open = false; b.picked = inside.map { it.id }.toSet() }); DropdownMenuItem({ Text("Empty a field") }, { open = false; emptying = true }); DropdownMenuItem({ Text("Archive everyone") }, { open = false; m.putAway(inside) }); DropdownMenuItem({ Text("Rename group") }, { open = false; renaming = true }); DropdownMenuItem({ Text("Divide by") }, { open = false; dividing = true }); DropdownMenuItem({ Text("Group ringtone") }, { open = false; ringing = true }); DropdownMenuItem({ Text("Remove group") }, { open = false; dropping = true }) }
                         }
                     }
                 }
@@ -170,11 +173,14 @@ fun PeopleScreen(m: AppModel) {
                 }
             }
             }
+            // they aren't mixed in, but you are told they exist
+            if (!old && query.isNotBlank()) item(key = "old") { val n = remember(query, m.archive) { m.findArchived(query).size }; if (n > 0) ListItem({ Text(if (n == 1) "1 more in your archive" else "$n more in your archive") }, Modifier.clickable(role = Role.Button) { b.only = null; b.traits = emptySet(); b.path = emptyList(); b.group = ARCHIVED }, leadingContent = { Mark(Glyph.HISTORY, c.soft, 44.dp) }, colors = Clear) }
             if (found.isEmpty() && (b.traits.isNotEmpty() || b.only != null)) item { Text("Nobody here fits.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            else if (found.isEmpty() && old) item { Text("Nobody here.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && query.isBlank() && group != null) item { Text("Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && wish == null) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
-            if (found.isEmpty() && wish == null && query.trim().length > 2) item { Column(Modifier.padding(horizontal = 16.dp)) { Text("You can also ask for", style = Type.small, color = c.soft); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Wishes.IDEAS.forEach { i -> SuggestionChip({ b.query = i }, { Text(i) }) } } } }
-            if (found.isEmpty() && wish == null && query.trim().length > 2) item { val new = remember(query) { m.read(query) }; if (new.hasContent) ListItem({ Text("Add ${new.label.ifEmpty { "this number" }}") }, Modifier.clickable(role = Role.Button) { m.go(Screen.Edit(new, isNew = true)) }, supportingContent = summary(new).takeIf { it.isNotEmpty() }?.let { t -> { Text(t) } },
+            if (!old && found.isEmpty() && wish == null && query.trim().length > 2) item { Column(Modifier.padding(horizontal = 16.dp)) { Text("You can also ask for", style = Type.small, color = c.soft); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Wishes.IDEAS.forEach { i -> SuggestionChip({ b.query = i }, { Text(i) }) } } } }
+            if (!old && found.isEmpty() && wish == null && query.trim().length > 2) item { val new = remember(query) { m.read(query) }; if (new.hasContent) ListItem({ Text("Add ${new.label.ifEmpty { "this number" }}") }, Modifier.clickable(role = Role.Button) { m.go(Screen.Edit(new, isNew = true)) }, supportingContent = summary(new).takeIf { it.isNotEmpty() }?.let { t -> { Text(t) } },
                 leadingContent = { Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.ADD.icon, null, tint = c.scheme.onPrimary) } }, colors = Clear) }
         }
         if (letters) LetterRail(starts.keys.toList(), Modifier.align(Alignment.TopEnd).padding(bottom = 88.dp)) { l -> scope.launch { state.scrollToItem(starts.getValue(l)) } }
@@ -350,6 +356,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
                 val tint = c.of(p.id)
                 IconTap(Glyph.MORE, "More", { open = true })
                 DropdownMenu(open, { open = false }) {
+                    DropdownMenuItem({ Text(if (p.archived) "Restore" else "Archive") }, { open = false; if (p.archived) m.bringBack(listOf(p)) else { m.back(); m.putAway(listOf(p)) } })
                     DropdownMenuItem({ Text("Show QR code") }, { open = false; m.go(Screen.Qr(p.id)) })
                     DropdownMenuItem({ Text("Add to home screen") }, { open = false; if (!com.adabala.parichayalu.data.HomeScreen.pin(ctx, p, tint.fill.toArgb(), tint.on.toArgb(), m.teluguLetters)) m.notice = Notice("This phone's home screen doesn't take shortcuts") })
                     DropdownMenuItem({ Text(if (m.me == p.id) "This isn't me" else "This is me") }, { open = false; m.thisIsMe(if (m.me == p.id) null else p.id) })
@@ -363,6 +370,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
             val line = m.upcoming.firstOrNull { it.contact.id == p.id }?.let(::describe) ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ")
             if (line.isNotEmpty()) Text(line, style = Type.body, color = c.soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             m.abroad(p)?.let { thereNow(it) }?.let { (t, night) -> Text(if (night) "$t. They may be asleep." else t, style = Type.label, color = if (night) c.scheme.tertiary else c.primary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)) }
+            if (p.archived) Card(Modifier.fillMaxWidth().padding(top = 16.dp), colors = CardDefaults.cardColors(c.panel, c.ink)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Archived. Kept for reference only.", style = Type.body, modifier = Modifier.weight(1f)); Link("Restore", { m.bringBack(listOf(p)) }) } }
             if (m.lapsed.any { it.id == p.id }) Card(Modifier.fillMaxWidth().padding(top = 16.dp), colors = CardDefaults.cardColors(c.scheme.tertiaryContainer, c.scheme.onTertiaryContainer)) {
                 Text("Temporary until ${niceDate(p.expiresOn)}. Still need them?", style = Type.strong, modifier = Modifier.padding(16.dp))
                 Row(Modifier.padding(start = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Keep", { m.save(p.copy(expiresOn = ""), "Kept") }); Pill("Delete", { m.back(); m.delete(listOf(p.id), "${p.label} deleted") }, solid = false) }
@@ -399,7 +407,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
                 Link("Link someone", { linking = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
             }
             if (number != null) Section("Calling") { Calling(m, p) }
-            val facts = p.phones.map { e -> Fact(Glyph.CALL, e.label.ifEmpty { "Phone" }, e.value) { dial(e.value) } } + p.emails.map { e -> Fact(Glyph.MAIL, e.label.ifEmpty { "Email" }, e.value) { mail(e.value) } } +
+            val facts = p.phones.map { e -> Fact(Glyph.CALL, e.label.ifEmpty { "Phone" } + if (m.usesWhatsApp(e.value)) ", on WhatsApp" else "", e.value) { dial(e.value) } } + p.emails.map { e -> Fact(Glyph.MAIL, e.label.ifEmpty { "Email" }, e.value) { mail(e.value) } } +
                 p.addresses.map { a -> listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ").let { t -> Fact(Glyph.PLACE, a.label.ifEmpty { if (t == a.extended) "Area" else "Address" }, t) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t))))) missing() } } } +
                 p.dates.map { Fact(Glyph.DATE, it.label.ifEmpty { "Date" }, niceDate(it.value)) } + p.websites.map { w -> Fact(Glyph.LINK, "Website", w.value) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse(if (w.value.startsWith("http://", true) || w.value.startsWith("https://", true)) w.value else "https://" + w.value)))) missing() } } +
                 p.ims.map { Fact(Glyph.CHAT, it.label.ifEmpty { "Chat" }, it.value) } + p.nicknames.map { Fact(Glyph.PERSON, "Also known as", it) } + p.departments.map { Fact(Glyph.WORK, "Department", it) } + p.pastCompanies.map { Fact(Glyph.WORK, "Was at", it) } +
@@ -422,7 +430,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
             }
             Section("Groups") {
                 FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    p.groups.forEach { g -> InputChip(true, { m.save(p.copy(groups = p.groups - g), "Removed from $g") }, { Text(g) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Remove", Modifier.size(18.dp)) }) }
+                    p.groups.filterNot(::isArchive).forEach { g -> InputChip(true, { m.save(p.copy(groups = p.groups - g), "Removed from $g") }, { Text(g) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Remove", Modifier.size(18.dp)) }) }
                     AssistChip({ grouping = true }, { Text("Add to a group") }, leadingIcon = { Icon(Glyph.ADD.icon, null, Modifier.size(18.dp)) })
                 }
             }

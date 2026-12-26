@@ -69,6 +69,7 @@ fun GroupSheet(m: AppModel, now: String?, close: () -> Unit, onPick: (String?) -
     else Sheet("Show", close) {
         Item(m.family, m.family, counts[m.family] ?: 0, c.hue(m.family)); Item(null, "Everyone", m.people.size, c.primary)
         m.groups.filter { it != m.family }.forEach { g -> Item(g, g, counts[g] ?: 0, c.hue(g)) }
+        if (m.archive.isNotEmpty()) Item(ARCHIVED, ARCHIVED, m.archive.size, c.soft)
         ListItem({ Text("New group", color = c.primary) }, Modifier.clickable(role = Role.Button) { naming = true }, leadingContent = { Mark(Glyph.ADD, c.primary) }, colors = Clear)
     }
 }
@@ -136,6 +137,7 @@ fun ManySheet(m: AppModel, list: List<Contact>, close: () -> Unit, done: () -> U
             if (list.size in 2..6) Do(Glyph.MERGE, "Join into one", "Choose what to keep from each") { done(); m.go(Screen.Compare(Duplicate(list.map { it.id }, Match.LIKELY, "You chose them"))) }
             if (list.any { it.groups.isNotEmpty() }) Do(Glyph.TAG, "Take out of a group") { leaving = true }
             Do(Glyph.WORK, "Set their company") { ask = Spot.COMPANY }; Do(Glyph.EDIT, "Set their work") { ask = Spot.WORK }; Do(Glyph.PLACE, "Set their area") { ask = Spot.AREA }
+            Do(Glyph.HISTORY, "Archive", "Out of every list, until you restore them. Calls still show their name.") { m.putAway(list); done() }
             Do(Glyph.CLOSE, "Empty a field", "Notes, birthday, email and others") { emptying = true }
             Do(Glyph.CALL, "How to call them", "Phone, WhatsApp and others") { calling = true }
             val coded = remember(list) { m.coded(list) }

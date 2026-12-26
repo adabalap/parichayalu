@@ -38,6 +38,18 @@ The internet permission is there only for this. `res/xml/network.xml` allows 127
 certificates, `Medha.kt` is the only file allowed to open a connection, and the build and the on-device test check both.
 One limit: if Medha isn't running, another app on the phone could listen on its port. Nothing is sent until the person asks.
 
+## Archived people
+
+Archived means kept for reference and nothing more. It is stored as a group called Archived, so every backup, export and import
+carries it, and a group of that name made by hand works the same way.
+
+- `AppModel.people` is the people in use. `everyone` is the whole book, and `archive` is the rest. Lists, groups, counts, search,
+  Home, reminders, tidying, rules and Medha read `people`, so a new screen is right by default. Use `everyone` only for caller ID,
+  looking up one person by id, backup, export, and deciding whether someone from another app is already here.
+- Their other groups stay on them, unseen, so restoring puts them back exactly where they were.
+- If they call, the call screen and call list name them and say "archived". They stay archived until restored by hand.
+- They are still shared with the phone's contacts, or WhatsApp and messages would show a bare number.
+
 ## Reminders
 
 A `FollowUp` has a day and, if one was said, a time. `When` reads both from words and `Cue` finds who is meant. Those with a time ring

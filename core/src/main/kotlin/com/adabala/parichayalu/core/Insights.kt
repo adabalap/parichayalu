@@ -18,11 +18,12 @@ sealed interface Insight {
 /** Reads the call list for things a person would want to be told. It counts; it doesn't guess. */
 object Insights {
     /** [spam] are numbers the network warned about; nobody is asked to call those back. */
-    fun find(people: List<Contact>, home: Set<String>, calls: List<CallEntry>, now: Long, zone: ZoneId, phones: Phones = Phones(), limit: Int = 5, ahead: Int = 0, spam: Set<String> = emptySet()): List<Insight> {
+    fun find(people: List<Contact>, home: Set<String>, calls: List<CallEntry>, now: Long, zone: ZoneId, phones: Phones = Phones(), limit: Int = 5, ahead: Int = 0, spam: Set<String> = emptySet(), archived: List<Contact> = emptyList()): List<Insight> {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         fun day(at: Long): LocalDate = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
         fun ago(at: Long) = ChronoUnit.DAYS.between(day(at), today).toInt()
-        val who = people.asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.toMap()
+        // someone archived is still named when they ring, but nothing else is suggested about them
+        val who = (people + archived).asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.toMap()
         val byNumber = calls.filter { it.number.isNotEmpty() && phones.normalize(it.number) !in spam }.groupBy { phones.normalize(it.number) }.mapValues { (_, l) -> l.sortedByDescending { it.at } }
         val byPerson = byNumber.entries.mapNotNull { (n, l) -> who[n]?.let { it to l } }.groupBy({ it.first.id }, { it.second }).mapValues { (_, l) -> l.flatten().sortedByDescending { it.at } }
 

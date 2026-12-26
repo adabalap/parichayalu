@@ -87,7 +87,7 @@ fun PickScreen(m: AppModel) {
     val c = LocalPalette.current
     LaunchedEffect(Unit) { m.loadPhone() }
     val all = m.phonePeople
-    val here = remember(m.people) { m.people.map { it.id }.toSet() }
+    val here = remember(m.everyone) { m.everyone.map { it.id }.toSet() }
     var off by remember { mutableStateOf(emptySet<String>()) }
     var query by remember { mutableStateOf("") }
     val fresh = remember(all, here) { all.orEmpty().filter { it.bookId !in here } }

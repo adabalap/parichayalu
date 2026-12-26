@@ -109,7 +109,7 @@ fun CallsScreen(m: AppModel) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(false to "All", true to "Missed").forEach { (k, name) -> FilterChip(missed == k, { missed = k }, { Text(name) }, leadingIcon = if (missed == k) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) } }
         }
     }) { pad ->
-        val list = remember(m.calls, missed, query, m.people) { val q = query.trim(); val named = if (q.isEmpty()) emptySet() else m.find(q).map { it.id }.toSet()
+        val list = remember(m.calls, missed, query, m.people) { val q = query.trim(); val named = if (q.isEmpty()) emptySet() else (m.find(q) + m.findArchived(q)).map { it.id }.toSet()
             m.calls.orEmpty().filter { e -> (!missed || e.kind == CallKind.MISSED) && (q.isEmpty() || m.who(e.number)?.id?.let { it in named } == true || (q.any { it.isDigit() } && Keypad.diallable(q) in e.number)) }.let { l -> bundle(l, phones) { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() } } }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp)) {
             items(list, key = { it.latest.id }) { b ->
@@ -121,7 +121,7 @@ fun CallsScreen(m: AppModel) {
                 Swipe(number?.let { n -> { Line.call(ctx, n); Unit } }, number?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(name + if (b.entries.size > 1) " (${b.entries.size})" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (bad || spam) c.scheme.error else c.ink) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Remove", onLongClick = { removing = b }) { if (who != null) m.go(Screen.Person(who.id)) else if (spam || b.number.isEmpty()) removing = b else m.go(Screen.Edit(m.stranger(b.number), isNew = true)) },
-                    supportingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Arrow(b.latest.kind); Text(listOfNotNull(whenCalled(b.latest.at), b.latest.seconds.takeIf { it > 0 }?.let(::clock), if (said != null && !spam && said.name.isNotEmpty()) "tap to save" else null).joinToString(", "), Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    supportingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Arrow(b.latest.kind); Text(listOfNotNull(whenCalled(b.latest.at), if (who?.archived == true) "archived" else null, b.latest.seconds.takeIf { it > 0 }?.let(::clock), if (said != null && !spam && said.name.isNotEmpty()) "tap to save" else null).joinToString(", "), Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     leadingContent = { if (who != null) Face(who, 44.dp, m.teluguLetters) else Surface(Modifier.size(44.dp), CircleShape, if (spam) Color(0xFFD93025) else c.panel) { Box(contentAlignment = Alignment.Center) { Icon((if (spam) Glyph.BLOCK else Glyph.PERSON).icon, null, tint = if (spam) Color.White else c.soft) } } },
                     trailingContent = { if (b.number.isNotEmpty()) IconTap(Glyph.CALL, "Call $name", { if (!Line.call(ctx, b.number)) m.notice = Notice("This device can't make calls") }, tint = c.primary) }, colors = Clear)
                 }

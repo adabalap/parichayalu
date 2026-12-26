@@ -10,6 +10,7 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **One question per shared number.** A reception on twenty people is one card, not a pair for every two of them. Make it one contact, give it to one person, or keep it shared with a name for calls.
 - **Sync.** Bring in people and details other apps have, share yours, and see where every contact on the phone is kept. Nothing is written into Google or Outlook.
 - **Photos.** Take one or choose one. It centres on the face, and you can straighten, flip, fit it whole, and adjust light, colour and warmth. Group calls show everyone's face.
+- **Archive.** Put people away without deleting them. They leave every list and suggestion, keep their name if they call, and return to their old groups when restored.
 - **Rules.** Move words out of names into a group, find and replace, empty or fill in a field, delete by number. See every change first, and keep a rule for people you add later.
 - **Remembers people, not only numbers.** Notes, family links, dates, and search in Telugu or English spelling.
 - **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Edit everyone in Excel and bring the changes back. Backups are encrypted with your passphrase, and can make themselves in a folder you choose. A page that needs no internet opens one on a computer.

@@ -227,6 +227,26 @@ class JourneyTest {
         val four = m.shared.first { it.people.size == 4 }; ui { m.notice = null; m.keepShared(four, "Acme desk") }; until("settled") { m.shared.none { it.people.size == 4 } && m.nameOf("04027770000") == "Acme desk" }; ui { m.notice = null; m.home() }; shot("133-home"); ui { m.delete(m.people.filter { it.id.startsWith("q") }.map { it.id }, "x"); m.notice = null }
         ui { m.go(Screen.Sync) }; sees("Sync now"); ui { m.syncNow() }; until("a sync") { m.synced != null && m.busy == null }; ui { m.notice = null }; shot("134-sync"); ui { m.home() }
 
+        // archived: out of every list, still there to look up, still named, still backed up, and back exactly as they were
+        ui { m.notice = null; m.saveAll(listOf("Vasudha" to "z1", "Varun" to "z2").map { (n, id) -> Contact(id = id, name = Name(given = n), company = "Oldco", groups = listOf("Old team"), phones = listOf(Entry(if (id == "z1") "+91 98480 77701" else "+91 98480 77702", "mobile"))) }, "x"); m.notice = null; m.home(); m.go(Screen.Person("z1")) }
+        rule.onNodeWithContentDescription("More").performClick(); tap("Archive"); until("archived") { m.archive.map { it.id } == listOf("z1") && m.people.none { it.id == "z1" } }; ui { m.notice = null }
+        assertTrue("others stay", "Old team" in m.groups); assertFalse("no such group in the lists", m.groups.any { it == "Archived" }); assertTrue(m.find("Vasudha").isEmpty()); until("still named") { m.who("+919848077701")?.id == "z1" }
+        ui { m.tab(Screen.People(group = "Old team")) }; sees("Varun"); rule.onAllNodesWithText("Vasudha").assertCountEquals(0); rule.onNode(hasSetTextAction()).performTextInput("Vasudha"); sees("1 more in your archive"); shot("140-search"); tap("1 more in your archive"); sees("Vasudha"); shot("141-archive")
+        ui { m.browse.query = "" }; tap("Vasudha"); sees("Archived. Kept for reference only."); shot("142-archived-person"); rule.onAllNodesWithText("Restore").onFirst().performClick(); until("back where she was") { m.people.any { it.id == "z1" && it.groups == listOf("Old team") } && m.archive.isEmpty() }
+        // someone already in a group called Archived needs nothing done
+        ui { m.notice = null; m.save(m.person("z2")!!.let { it.copy(groups = it.groups + "archive") }, "x") }; until("archived by group") { m.archive.map { it.id } == listOf("z2") }; ui { m.delete(listOf("z1", "z2"), "x"); m.notice = null; m.home() }
+
+        // WhatsApp's own marks: who uses it, and who it knows that we don't
+        ins.uiAutomation.adoptShellPermissionIdentity(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.WRITE_CONTACTS)
+        val rc = android.provider.ContactsContract.RawContacts.CONTENT_URI; val dc = android.provider.ContactsContract.Data.CONTENT_URI
+        val raws = listOf("Wa Friend" to "919848099001", "Meera Wa" to "919848000005").map { (n, d) -> val id = android.content.ContentUris.parseId(app.contentResolver.insert(rc, android.content.ContentValues().apply { put("account_name", "WhatsApp"); put("account_type", "com.whatsapp") })!!)
+            fun row(type: String, a: String) = app.contentResolver.insert(dc, android.content.ContentValues().apply { put("raw_contact_id", id); put("mimetype", type); put("data1", a) })
+            row("vnd.android.cursor.item/name", n); row("vnd.android.cursor.item/phone_v2", "+$d"); row("vnd.android.cursor.item/vnd.com.whatsapp.profile", "$d@s.whatsapp.net"); id }
+        ins.uiAutomation.dropShellPermissionIdentity()
+        ui { m.syncNow() }; until("read") { m.onWhatsApp?.contains("+919848099001") == true && m.busy == null }; ui { m.settle(m.arrivals, false); m.syncNow() }; until("someone to bring") { m.whatsAppOnly.any { it.name == "Wa Friend" } && m.busy == null }
+        ui { m.notice = null; m.go(Screen.Sync) }; sees("On WhatsApp, but not in your book: Wa Friend"); shot("143-whatsapp"); ui { m.home() }
+        ins.uiAutomation.adoptShellPermissionIdentity(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.WRITE_CONTACTS); raws.forEach { app.contentResolver.delete(android.content.ContentUris.withAppendedId(rc, it).buildUpon().appendQueryParameter("caller_is_syncadapter", "true").build(), null, null) }; ins.uiAutomation.dropShellPermissionIdentity()
+
         // Home: something said in passing becomes a reminder that rings
         ui { m.notice = null; m.saveAll(listOf(Contact(id = "mom", name = Name(given = "Amma"), phones = listOf(Entry("+91 98480 44401", "mobile"))), Contact(id = "rv", name = Name(given = "Mahesh", family = "Rao"), phones = listOf(Entry("+91 98480 44402", "mobile")))), "x"); m.notice = null; m.home() }; until("Amma") { m.person("mom") != null }
         fun say(words: String) { rule.onNodeWithContentDescription("Tell or ask").performScrollTo().performTextInput(words); rule.onNodeWithContentDescription("Remember this").performClick() }

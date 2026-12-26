@@ -168,7 +168,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
             }
             Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (m.groups + groups).distinct().sorted().forEach { g -> val on = g in groups
+                (m.groups + groups).filterNot(::isArchive).distinct().sorted().forEach { g -> val on = g in groups
                     FilterChip(on, { if (on) groups -= g else groups += g }, { Text(g) }, leadingIcon = if (on) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
                 AssistChip({ grouping = true }, { Text(if (m.groups.isEmpty()) "Add to a group" else "New group") }, leadingIcon = { Icon(Glyph.ADD.icon, null, Modifier.size(18.dp)) })
             }

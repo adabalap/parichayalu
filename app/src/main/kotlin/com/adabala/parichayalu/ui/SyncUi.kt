@@ -42,6 +42,15 @@ fun SyncScreen(m: AppModel) {
                 if (s.more.isNotEmpty()) Go("More for ${if (s.more.size == 1) "1 person" else "${s.more.size} people"}", "Numbers or emails that another app has and you don't", Glyph.ADD, { m.go(Screen.Preview("Details from other apps", s.more)) })
                 if (s.absent > 0) Go(if (s.absent == 1) "1 person isn't in your book" else "${s.absent} people aren't in your book", "Choose who to copy, if anyone", Glyph.CROWD, { m.go(Screen.Pick) })
             }
+            if (m.hasWhatsApp || !m.onWhatsApp.isNullOrEmpty()) Section("WhatsApp") {
+                val known = m.onWhatsApp; val here = remember(known, m.people) { m.people.filter(m::usesWhatsApp).map { it.id }.toSet() }
+                if (known.isNullOrEmpty()) Text(if (known == null) "Tap Sync now to see who uses it." else "WhatsApp hasn't told this phone about anyone. In the phone's Settings, open Apps, WhatsApp, Permissions and allow Contacts. Then open WhatsApp once and sync again.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                else {
+                    Go(if (here.size == 1) "1 of your people uses it" else "${here.size} of your people use it", "See who", Glyph.CHAT, { m.look("On WhatsApp", here) })
+                    if (m.whatsAppOnly.isNotEmpty()) Go(if (m.whatsAppOnly.size == 1) "Bring in 1 person" else "Bring in ${m.whatsAppOnly.size} people", "On WhatsApp, but not in your book: " + m.whatsAppOnly.take(3).joinToString(", ") { it.name.ifEmpty { "No name" } } + if (m.whatsAppOnly.size > 3) " and others" else "", Glyph.ADD, m::bringFromWhatsApp)
+                }
+                Text("WhatsApp shares only people whose numbers are saved. Someone you chat with but never saved stays inside WhatsApp until you save them there.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
             Section("Keep in step") {
                 Toggle("Share your people with other apps", if (m.sharing) "WhatsApp, the car and others follow your changes." else "Off. WhatsApp shows names from other apps only.", m.sharing) { on -> if (may) m.shareNames(on) else ask.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }
                 Toggle("Bring in new people by itself", "When another app saves someone new. You can undo it.", m.bringIn, m::bringInAlways)
