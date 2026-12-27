@@ -893,7 +893,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         // people already there when an account is ticked again aren't new
         if (on) work(null) { val l = withContext(Dispatchers.IO) { phone.list() }; seen = seen + l.map { it.bookId } }
     }
-    private suspend fun outgoing(a: com.adabala.parichayalu.data.PhoneAccount) = withContext(Dispatchers.IO) { com.adabala.parichayalu.core.Accounts.plan(everyone, accountBook.cards().filter { it.account == a.key }, LocalDate.now().toString(), phones).filter { it.card.raw.toString() !in leaveAlone } }
+    private suspend fun outgoing(a: com.adabala.parichayalu.data.PhoneAccount) = withContext(Dispatchers.IO) { accountBook.fresh(com.adabala.parichayalu.core.Accounts.plan(everyone, accountBook.cards().filter { it.account == a.key }, LocalDate.now().toString(), phones)).filter { it.card.raw.toString() !in leaveAlone } }
     /** Nothing is changed in an account until its first list of changes has been looked at. */
     fun lookAt(a: com.adabala.parichayalu.data.PhoneAccount) = work("Comparing names") { val l = outgoing(a); if (l.isEmpty()) { keepUp(a); notice = Notice("${a.title} already matches your book") } else go(Screen.Outgoing(a, l)) }
     private fun keepUp(a: com.adabala.parichayalu.data.PhoneAccount) { sendTo = sendTo + a.key; prefs.edit().putStringSet("sendTo", sendTo).apply() }

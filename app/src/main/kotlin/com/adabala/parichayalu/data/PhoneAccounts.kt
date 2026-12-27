@@ -90,13 +90,20 @@ class PhoneAccounts(private val context: Context) {
             val ops = ArrayList<ContentProviderOperation>()
             part.forEach { e -> val raw = e.card.raw.toString()
                 e.name?.let { n -> ops += if (kept.getJSONObject(raw).isNull("name")) ContentProviderOperation.newInsert(Data.CONTENT_URI).withValue(Data.RAW_CONTACT_ID, e.card.raw).withValue(Data.MIMETYPE, StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, n).build()
-                    else ContentProviderOperation.newUpdate(Data.CONTENT_URI).withSelection("${Data.RAW_CONTACT_ID} = ? AND ${Data.MIMETYPE} = ?", arrayOf(raw, StructuredName.CONTENT_ITEM_TYPE)).withValue(StructuredName.DISPLAY_NAME, n).build() }
+                    else ContentProviderOperation.newUpdate(Data.CONTENT_URI).withSelection("${Data.RAW_CONTACT_ID} = ? AND ${Data.MIMETYPE} = ?", arrayOf(raw, StructuredName.CONTENT_ITEM_TYPE)).apply { parts.forEach { p -> withValue(p, null) } }.withValue(StructuredName.DISPLAY_NAME, n).build() } // Android splits the new name itself, but keeps an old middle name unless told not to
                 e.numbers.forEach { n -> ops += ContentProviderOperation.newInsert(Data.CONTENT_URI).withValue(Data.RAW_CONTACT_ID, e.card.raw).withValue(Data.MIMETYPE, Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, n).withValue(Phone.TYPE, Phone.TYPE_OTHER).build(); kept.getJSONObject(raw).getJSONArray("numbers").put(n) }
             }
-            keep(kept); resolver.applyBatch(ContactsContract.AUTHORITY, ops); done += part.size
+            keep(kept); resolver.applyBatch(ContactsContract.AUTHORITY, ops)
+            part.forEach { e -> val k = kept.getJSONObject(e.card.raw.toString()); if (e.name != null) k.put("asked", e.name).put("shows", shown(e.card.raw)) }
+            keep(kept); done += part.size
         }
         return done
     }
+
+    private fun shown(raw: Long): String = resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.DISPLAY_NAME_PRIMARY), "${RawContacts._ID} = ?", arrayOf(raw.toString()), null)?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+    /** Without the names that were already sent and that Android writes in its own way, or they would be sent again at every sync. */
+    fun fresh(edits: List<CardEdit>): List<CardEdit> { val kept = kept(); return edits.mapNotNull { e -> val k = kept.optJSONObject(e.card.raw.toString())
+        if (e.name == null || k == null || k.optString("asked") != e.name || k.optString("shows") != e.card.name) e else if (e.numbers.isEmpty()) null else e.copy(name = null) } }
 
     private val parts = arrayOf(StructuredName.DISPLAY_NAME, StructuredName.GIVEN_NAME, StructuredName.FAMILY_NAME, StructuredName.PREFIX, StructuredName.MIDDLE_NAME, StructuredName.SUFFIX)
     private fun names(raw: Long): JSONArray? = resolver.query(Data.CONTENT_URI, parts, "${Data.RAW_CONTACT_ID} = ? AND ${Data.MIMETYPE} = ?", arrayOf(raw.toString(), StructuredName.CONTENT_ITEM_TYPE), null)?.use { c -> if (c.moveToFirst()) JSONArray(parts.indices.map { c.getString(it).orEmpty() }) else null }
