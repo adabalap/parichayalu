@@ -343,6 +343,13 @@ class JourneyTest {
         ui { m.shareNames(false) }; until("sharing off puts his own back") { ring("9848000002") == "content://settings/system/ringtone" }; his(null); ui { m.setTone(Whose.Person(r.id), null); m.shareNames(true) }; until("sharing again") { callerId("+919848000006") == "Anu" && ring("+919848000077") != null && m.busy == null }
         ui { m.setTone(Whose.Group("Useful"), null) }; until("silence again") { ring("+919848000077") == null && ring("+914023450000") == null }; ui { m.notice = null }
 
+        // no part of a name is hidden in Edit, and every filled field has a minus
+        val whole = Contact(id = "doc", name = Name("Dr", "Dr Arjun Rao Garu", "Arjun", "Varma"), phones = listOf(Entry("9848066001", "mobile"), Entry("9848066002", "work")), company = "Acme"); ui { m.save(whole, "saved") }; until("saved twice over") { m.person("doc")?.label == "Dr Dr Arjun Rao Garu Arjun Varma" && m.notice?.text == "saved" }
+        fun minus(name: String) { rule.onAllNodesWithContentDescription("Remove $name").onFirst().performScrollTo().performClick(); rule.waitForIdle() }
+        ui { m.notice = null; m.go(Screen.Edit(m.person("doc")!!, isNew = false)) }; sees("Middle name"); sees("Title"); shot("150-name-parts"); minus("title"); minus("middle name"); until("as it will look") { rule.onAllNodesWithText("Dr Arjun Rao Garu Varma").fetchSemanticsNodes().isNotEmpty() }; shot("151-name-clean")
+        minus("number"); minus("company"); shot("152-minus"); tap("Save"); until("only what was left") { m.person("doc")!!.let { it.label == "Dr Arjun Rao Garu Varma" && it.name == Name(given = "Dr Arjun Rao Garu", family = "Varma") && it.company.isEmpty() && it.phones.map { p -> p.value } == listOf("9848066002") } }
+        ui { m.save(whole.copy(company = ""), "again") }; until("found by Tidy") { m.untidy.any { it.key == "twice" } }; ui { m.home(); m.delete(listOf("doc"), "gone") }; until("gone") { m.person("doc") == null && m.notice?.text == "gone" }; ui { m.notice = null }
+
         // the book leads. Another app has him under an old name, on cards of its own
         addToPhone("Acme: Arjun", "+919848077001"); addToPhone("Acme: Arjun (2)", "98480 77001"); assertTrue(callerId("+919848077001")!!.startsWith("Acme"))
         ui { m.save(Contact(id = "arj", name = Name(given = "Arjun", family = "Varma"), phones = listOf(Entry("9848077001", "mobile"), Entry("9848077002", "mobile"))), "saved") }

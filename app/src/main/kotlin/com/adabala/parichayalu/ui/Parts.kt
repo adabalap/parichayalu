@@ -111,12 +111,14 @@ private val Lens = drawn("Camera", "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0
 private val Gallery = drawn("Pictures", "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z")
 private val Barred = drawn("Block", "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z")
 
+private val Minus = drawn("Minus", "M7 11v2h10v-2H7zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z")
+
 enum class Glyph(val icon: ImageVector) {
     BACK(Icons.AutoMirrored.Outlined.ArrowBack), STAR(HollowStar), STAR_ON(Icons.Filled.Star), SEARCH(Icons.Outlined.Search), GEAR(Icons.Outlined.Settings), CLOSE(Icons.Outlined.Close),
     EDIT(Icons.Outlined.Edit), ADD(Icons.Outlined.Add), CALL(Icons.Outlined.Call), MAIL(Icons.Outlined.Email), SEND(Icons.AutoMirrored.Outlined.Send), SHARE(Icons.Outlined.Share), DELETE(Icons.Outlined.Delete),
     HOME(Icons.Outlined.Home), PERSON(Icons.Outlined.Person), LIST(Icons.AutoMirrored.Outlined.List), CHECK(Icons.Outlined.Check), MORE(Icons.Outlined.MoreVert), LOCK(Icons.Outlined.Lock),
     MENU(Icons.Outlined.Menu), DATE(Icons.Outlined.DateRange), PLACE(Icons.Outlined.Place), DOWN(Icons.Outlined.ArrowDropDown), CROWD(Crowd), CHAT(Bubble), WORK(Case), TAG(Tag), LINK(Chain), HISTORY(Clock),
-    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera), IN(CameIn), OUT(WentOut), MISSED(NotTaken), BLOCK(Barred), FLIP(Mirror), WHOLE(Frame), PHOTO(Lens), PICTURE(Gallery),
+    HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera), IN(CameIn), OUT(WentOut), MISSED(NotTaken), BLOCK(Barred), FLIP(Mirror), WHOLE(Frame), PHOTO(Lens), PICTURE(Gallery), MINUS(Minus)
 }
 
 private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
@@ -188,14 +190,15 @@ fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Mo
     androidx.compose.material3.TextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, minLines = lines, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         colors = bare(LocalPalette.current.panel), keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
 
-/** One line of a form: an icon for the first of its kind, the words, and whatever belongs at the end. */
+/** One line of a form: an icon for the first of its kind, the words, and whatever belongs at the end. [clear] empties it, or takes the line away, by its minus. */
 @Composable
-fun Line(glyph: Glyph?, label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1, wraps: Boolean = false, end: @Composable RowScope.() -> Unit = {}) =
+fun Line(glyph: Glyph?, label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1, wraps: Boolean = false, clear: (() -> Unit)? = null, end: @Composable RowScope.() -> Unit = {}) =
     androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.padding(start = 20.dp).size(24.dp)) { if (glyph != null) Icon(glyph.icon, null, tint = LocalPalette.current.soft) }
         androidx.compose.material3.TextField(value, onChange, Modifier.weight(1f), label = { Text(label) }, singleLine = !wraps, minLines = lines, colors = bare(Color.Transparent),
             keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
         end()
+        if (clear != null) IconTap(Glyph.MINUS, "Remove ${label.lowercase()}", clear, tint = LocalPalette.current.soft)
     }
 
 @Composable

@@ -58,6 +58,14 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     val nameless = start.name.full.isEmpty()
     var given by remember { mutableStateOf(if (nameless) start.displayName else start.name.given) }
     var family by remember { mutableStateOf(start.name.family) }
+    var title by remember { mutableStateOf(start.name.prefix) }
+    var middle by remember { mutableStateOf(start.name.middle) }
+    var suffix by remember { mutableStateOf(start.name.suffix) }
+    /** A name kept apart from its parts, which is shown instead of them. */
+    val apart = if (nameless || start.displayName.trim() == start.name.full.trim()) "" else start.displayName
+    var shownAs by remember { mutableStateOf(apart) }
+    /** Which of the less common parts have a line. Whatever is filled always does, so no part of a name is ever hidden. */
+    val parts = remember { mutableStateListOf<String>().apply { if (title.isNotBlank()) add("Title"); if (middle.isNotBlank()) add("Middle name"); if (suffix.isNotBlank()) add("Suffix"); if (shownAs.isNotBlank()) add("Shown as") } }
     val phones = remember { mutableStateListOf<Entry>().apply { addAll(start.phones.ifEmpty { listOf(Entry("", "mobile")) }) } }
     val emails = remember { mutableStateListOf<Entry>().apply { addAll(start.emails.ifEmpty { listOf(Entry("")) }) } }
     var notes by remember { mutableStateOf(start.notes.joinToString("\n\n")) }
@@ -105,10 +113,14 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
         groups -= put.groups; d.groups.forEach { if (it !in groups) groups += it }; put = d
     }
 
+    val asWas = given == (if (nameless) start.displayName else start.name.given) && family == start.name.family && title == start.name.prefix && middle == start.name.middle && suffix == start.name.suffix
+    /** Typing a new name puts an old "shown as" aside, or the new one would never be seen. */
+    fun named() { shownAs = "" }
+
     // Only what this screen shows is changed. Everything else on the contact is carried over.
     fun result() = start.copy(
-        name = if (nameless && given == start.displayName && family.isEmpty()) start.name else start.name.copy(given = given, family = family),
-        displayName = if (given == (if (nameless) start.displayName else start.name.given) && family == start.name.family) start.displayName else "",
+        name = if (asWas) start.name else Names.settle(Name(title, given, middle, family, suffix).let { n -> Name(n.prefix.trim(), n.given.trim(), n.middle.trim(), n.family.trim(), n.suffix.trim()) }),
+        displayName = if (shownAs != apart) shownAs else if (asWas) start.displayName else shownAs,
         phones = phones.filter { it.value.isNotBlank() }, emails = emails.filter { it.value.isNotBlank() },
         notes = if (notes == start.notes.joinToString("\n\n")) start.notes else listOf(notes), company = company, jobTitle = job,
         dates = if (birthday == oldBirthday && dates.toList() == others) start.dates
@@ -137,36 +149,47 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
                     Box(Modifier.size(34.dp).align(Alignment.BottomEnd).clip(CircleShape).background(c.ground), contentAlignment = Alignment.Center) { Box(Modifier.size(28.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon((if (photo == null) Glyph.ADD else Glyph.EDIT).icon, null, Modifier.size(16.dp), tint = c.scheme.onPrimary) } }
                 }
                 if (photo != null) Link("Edit photo", { again = photo })
+                // exactly what their page and every list will show
+                if (now.label.isNotEmpty()) Text(now.label, style = Type.head, color = c.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp).semantics { contentDescription = "Shown as ${now.label}" })
             }
             if (isNew && !start.hasContent || isNew && start.phones.isNotEmpty() && start.label == start.phones[0].value) Panel {
                 Line(Glyph.EDIT, "All in one line", line, ::fill, caps = KeyboardCapitalization.Words, wraps = true)
                 Text(if (line.isBlank()) "Like: Ravi plumber KPHB 98480 00077" else summary(put).ifEmpty { "Keep going: work, area, company or number" }, style = Type.small, color = if (line.isBlank()) c.soft else c.primary, modifier = Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
             }
             Panel {
-                Line(Glyph.PERSON, "Name", given, { given = it }, caps = KeyboardCapitalization.Words); Rule()
-                Line(null, "Family name", family, { family = it }, caps = KeyboardCapitalization.Words)
+                @Composable fun Part(name: String, value: String, set: (String) -> Unit) { if (name in parts) { Line(null, name, value, { set(it); if (name != "Shown as") named() }, caps = KeyboardCapitalization.Words, clear = { set(""); parts -= name; if (name != "Shown as") named() }) } }
+                fun gone(v: String, run: () -> Unit) = if (v.isEmpty()) null else run
+                Line(Glyph.PERSON, "Name", given, { given = it; named() }, caps = KeyboardCapitalization.Words, clear = gone(given) { given = ""; named() }); Rule()
+                if ("Title" in parts) { Part("Title", title) { title = it }; Rule() }
+                if ("Middle name" in parts) { Part("Middle name", middle) { middle = it }; Rule() }
+                Line(null, "Family name", family, { family = it; named() }, caps = KeyboardCapitalization.Words, clear = gone(family) { family = ""; named() })
+                if ("Suffix" in parts) { Rule(); Part("Suffix", suffix) { suffix = it } }
+                if ("Shown as" in parts) { Rule(); Part("Shown as", shownAs) { shownAs = it }; Text("This is shown instead of the name above. Remove it to use the parts.", style = Type.small, color = c.soft, modifier = Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp)) }
+                val rest = listOf("Title", "Middle name", "Suffix", "Shown as") - parts.toSet()
+                if (rest.isNotEmpty()) { var open by remember { mutableStateOf(false) }
+                    Box(Modifier.padding(start = 48.dp)) { Link("More name fields", { open = true }); DropdownMenu(open, { open = false }) { rest.forEach { n -> DropdownMenuItem({ Text(n) }, { parts += n; open = false }) } } } }
             }
             Panel {
-                phones.forEachIndexed { i, e -> if (i > 0) Rule(); Line(if (i == 0) Glyph.CALL else null, "Number", e.value, { phones[i] = e.copy(value = it) }, KeyboardType.Phone) { LabelMenu(e.label, PhoneLabels) { phones[i] = e.copy(label = it) } } }
+                phones.forEachIndexed { i, e -> if (i > 0) Rule(); Line(if (i == 0) Glyph.CALL else null, "Number", e.value, { phones[i] = e.copy(value = it) }, KeyboardType.Phone, clear = if (e.value.isEmpty() && phones.size == 1) null else ({ phones.removeAt(i); if (phones.isEmpty()) phones += Entry("", "mobile") })) { LabelMenu(e.label, PhoneLabels) { phones[i] = e.copy(label = it) } } }
                 if (phones.last().value.isNotBlank()) Link("Another number", { phones += Entry("", "mobile") }, Modifier.padding(start = 48.dp))
                 Rule()
-                emails.forEachIndexed { i, e -> if (i > 0) Rule(); Line(if (i == 0) Glyph.MAIL else null, "Email", e.value, { emails[i] = e.copy(value = it) }, KeyboardType.Email) }
+                emails.forEachIndexed { i, e -> if (i > 0) Rule(); Line(if (i == 0) Glyph.MAIL else null, "Email", e.value, { emails[i] = e.copy(value = it) }, KeyboardType.Email, clear = if (e.value.isEmpty() && emails.size == 1) null else ({ emails.removeAt(i); if (emails.isEmpty()) emails += Entry("") })) }
                 if (emails.last().value.isNotBlank()) Link("Another email", { emails += Entry("") }, Modifier.padding(start = 48.dp))
             }
             Panel {
-                Line(Glyph.EDIT, "What to remember", notes, { notes = it }, caps = KeyboardCapitalization.Sentences, lines = if (notes.isEmpty()) 1 else 2, wraps = true)
+                Line(Glyph.EDIT, "What to remember", notes, { notes = it }, caps = KeyboardCapitalization.Sentences, lines = if (notes.isEmpty()) 1 else 2, wraps = true, clear = if (notes.isEmpty()) null else ({ notes = "" }))
                 if (notes.isEmpty()) Text("Where you met, or who introduced you. You can search for it later.", style = Type.small, color = c.soft, modifier = Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
             }
             Panel {
-                Line(Glyph.WORK, "Work", job, { job = it }, caps = KeyboardCapitalization.Sentences); Rule()
-                Line(null, "Company", company, { company = it }, caps = KeyboardCapitalization.Words)
+                Line(Glyph.WORK, "Work", job, { job = it }, caps = KeyboardCapitalization.Sentences, clear = if (job.isEmpty()) null else ({ job = "" })); Rule()
+                Line(null, "Company", company, { company = it }, caps = KeyboardCapitalization.Words, clear = if (company.isEmpty()) null else ({ company = "" }))
                 left?.let { l -> FilterChip(moved, { moved = !moved }, { Text("Used to be at $l") }, Modifier.padding(start = 60.dp), leadingIcon = if (moved) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
                 Rule()
                 Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.DATE.icon, null, Modifier.padding(start = 20.dp).size(24.dp), tint = c.soft)
                     Column(Modifier.weight(1f).padding(start = 16.dp)) { if (birthday.isEmpty()) Text("Birthday", style = Type.body, color = c.soft) else { Text("Birthday", style = MaterialTheme.typography.bodySmall, color = c.soft); Text(niceDate(birthday), style = Type.body, color = c.ink) } }
-                    if (birthday.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear birthday", { birthday = "" }, tint = c.soft)
                     Link(if (birthday.isEmpty()) "Choose" else "Change", { picking = -1 })
+                    if (birthday.isNotEmpty()) IconTap(Glyph.MINUS, "Remove birthday", { birthday = "" }, tint = c.soft)
                 }
             }
             Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
@@ -181,20 +204,20 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
                     Panel {
                         Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Glyph.PLACE.icon, null, Modifier.padding(start = 20.dp).size(24.dp), tint = c.soft)
-                            Text("Address", style = Type.strong, color = c.ink, modifier = Modifier.weight(1f).padding(start = 16.dp)); LabelMenu(a.label, PlaceLabels) { addresses[i] = a.copy(label = it) }; IconTap(Glyph.CLOSE, "Remove address", { addresses.removeAt(i) }, tint = c.soft)
+                            Text("Address", style = Type.strong, color = c.ink, modifier = Modifier.weight(1f).padding(start = 16.dp)); LabelMenu(a.label, PlaceLabels) { addresses[i] = a.copy(label = it) }; IconTap(Glyph.MINUS, "Remove address", { addresses.removeAt(i) }, tint = c.soft)
                         }
-                        Line(null, "House and street", a.street, { addresses[i] = a.copy(street = it) }, caps = KeyboardCapitalization.Words, wraps = true); Rule()
-                        Line(null, "Area", a.extended, { addresses[i] = a.copy(extended = it) }, caps = KeyboardCapitalization.Words); Rule()
-                        Line(null, "City or town", a.city, { addresses[i] = a.copy(city = it) }, caps = KeyboardCapitalization.Words); Rule()
-                        Line(null, "State", a.region, { addresses[i] = a.copy(region = it) }, caps = KeyboardCapitalization.Words); Rule()
-                        Line(null, "PIN code", a.postcode, { addresses[i] = a.copy(postcode = it) }); Rule()
-                        Line(null, "Country", a.country, { addresses[i] = a.copy(country = it) }, caps = KeyboardCapitalization.Words)
+                        Line(null, "House and street", a.street, { addresses[i] = a.copy(street = it) }, caps = KeyboardCapitalization.Words, wraps = true, clear = if (a.street.isEmpty()) null else ({ addresses[i] = a.copy(street = "") })); Rule()
+                        Line(null, "Area", a.extended, { addresses[i] = a.copy(extended = it) }, caps = KeyboardCapitalization.Words, clear = if (a.extended.isEmpty()) null else ({ addresses[i] = a.copy(extended = "") })); Rule()
+                        Line(null, "City or town", a.city, { addresses[i] = a.copy(city = it) }, caps = KeyboardCapitalization.Words, clear = if (a.city.isEmpty()) null else ({ addresses[i] = a.copy(city = "") })); Rule()
+                        Line(null, "State", a.region, { addresses[i] = a.copy(region = it) }, caps = KeyboardCapitalization.Words, clear = if (a.region.isEmpty()) null else ({ addresses[i] = a.copy(region = "") })); Rule()
+                        Line(null, "PIN code", a.postcode, { addresses[i] = a.copy(postcode = it) }, clear = if (a.postcode.isEmpty()) null else ({ addresses[i] = a.copy(postcode = "") })); Rule()
+                        Line(null, "Country", a.country, { addresses[i] = a.copy(country = it) }, caps = KeyboardCapitalization.Words, clear = if (a.country.isEmpty()) null else ({ addresses[i] = a.copy(country = "") }))
                     }
                 }
-                if (websites.isNotEmpty()) Panel { websites.forEachIndexed { i, w -> if (i > 0) Rule(); Line(if (i == 0) Glyph.LINK else null, "Website", w.value, { websites[i] = w.copy(value = it) }, KeyboardType.Uri) { IconTap(Glyph.CLOSE, "Remove website", { websites.removeAt(i) }, tint = c.soft) } } }
+                if (websites.isNotEmpty()) Panel { websites.forEachIndexed { i, w -> if (i > 0) Rule(); Line(if (i == 0) Glyph.LINK else null, "Website", w.value, { websites[i] = w.copy(value = it) }, KeyboardType.Uri, clear = { websites.removeAt(i) }) } }
                 if (dates.isNotEmpty()) Panel { dates.forEachIndexed { i, d -> if (i > 0) Rule()
-                    Line(if (i == 0) Glyph.DATE else null, "What day is it?", d.label, { dates[i] = d.copy(label = it) }, caps = KeyboardCapitalization.Sentences) { Link(if (d.value.isEmpty()) "Choose" else niceDate(d.value), { picking = i }); IconTap(Glyph.CLOSE, "Remove date", { dates.removeAt(i) }, tint = c.soft) } } }
-                Panel { Line(Glyph.TAG, "Also known as", nicknames, { nicknames = it }, caps = KeyboardCapitalization.Words); Rule(); Line(Glyph.WORK, "Past companies", past, { past = it }, caps = KeyboardCapitalization.Words) }
+                    Line(if (i == 0) Glyph.DATE else null, "What day is it?", d.label, { dates[i] = d.copy(label = it) }, caps = KeyboardCapitalization.Sentences) { Link(if (d.value.isEmpty()) "Choose" else niceDate(d.value), { picking = i }); IconTap(Glyph.MINUS, "Remove date", { dates.removeAt(i) }, tint = c.soft) } } }
+                Panel { Line(Glyph.TAG, "Also known as", nicknames, { nicknames = it }, caps = KeyboardCapitalization.Words, clear = if (nicknames.isEmpty()) null else ({ nicknames = "" })); Rule(); Line(Glyph.WORK, "Past companies", past, { past = it }, caps = KeyboardCapitalization.Words, clear = if (past.isEmpty()) null else ({ past = "" })) }
                 FlowRow { Link("Address", { addresses += Address(label = "home") }, glyph = Glyph.ADD); Link("Website", { websites += Entry("") }, glyph = Glyph.ADD); Link("Date", { dates += Entry("", "anniversary") }, glyph = Glyph.ADD) }
             }
             Text("Keep this person", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))

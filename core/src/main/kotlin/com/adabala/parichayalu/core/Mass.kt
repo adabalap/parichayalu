@@ -178,6 +178,7 @@ object Tidy {
         fix("codes", "Numbers without a country code") { it.coded(phones).takeIf { n -> n != it } }
         fix("capitals", "Names all in capitals or small letters") { c -> val s = c.displayName.ifBlank { c.name.full }; if (shouting(s) || whispering(s)) c.properName() else null }
         fix("repeats", "The same number or email twice") { c -> val p = c.phones.distinctBy { phones.normalize(it.value).ifEmpty { it.value } }; val e = c.emails.distinctBy { it.value.lowercase() }; if (p.size < c.phones.size || e.size < c.emails.size) c.copy(phones = p, emails = e) else null }
+        fix("twice", "Words repeated in names") { Names.once(it) }
         fix("marks", "Stray marks in names") { c -> c.copy(name = Name(neat(c.name.prefix), neat(c.name.given), neat(c.name.middle), neat(c.name.family), neat(c.name.suffix)), displayName = neat(c.displayName)).takeIf { it != c } }
         // one spelling for each company, work, area and group
         fun one(list: List<String>): Map<String, String> = list.filter { it.isNotBlank() }.groupBy { squash(Telugu.fold(it.replace(LEGAL, ""))) }.values.filter { it.toSet().size > 1 }.flatMap { l -> val best = l.groupingBy { it }.eachCount().entries.maxWith(compareBy({ it.value }, { it.key.any(Char::isLowerCase) && it.key.first().isUpperCase() })).key; l.toSet().filter { it != best }.map { it to best } }.toMap()
