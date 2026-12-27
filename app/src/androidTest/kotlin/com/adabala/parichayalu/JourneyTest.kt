@@ -37,7 +37,9 @@ class JourneyTest {
         ins.uiAutomation.takeScreenshot()?.let { b -> File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
     private fun until(what: String, ok: () -> Boolean) { try { rule.waitUntil(60_000) { ok() } } catch (e: Throwable) { shot("failed"); throw AssertionError("Waited for: $what. Notice: ${m.notice?.text}. Stack: ${m.stack.map { it::class.java.simpleName }}. Busy: ${m.busy}. History: ${m.history?.size}. Log: ${com.adabala.parichayalu.data.Trail.read().lines().takeLast(4)}", e) } }
-    private fun tap(text: String) { until("\"$text\"") { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }; rule.onAllNodesWithText(text)[0].apply { runCatching { performScrollTo() } }.performClick() }
+    private fun tap(text: String) { until("\"$text\"") { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        if (m.notice != null && m.notice?.action != text) ui { m.notice = null } // a message at the foot of the screen would catch the tap
+        rule.onAllNodesWithText(text)[0].apply { runCatching { performScrollTo() } }.performClick() }
     private fun sees(text: String) = until("\"$text\"") { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     /** Presses a button on one of Android's own screens. */
     private fun outside(text: String) {
