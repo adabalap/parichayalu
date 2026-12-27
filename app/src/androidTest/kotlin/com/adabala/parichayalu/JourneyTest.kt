@@ -354,7 +354,7 @@ class JourneyTest {
         until("both cards follow the book") { cards().size == 3 && cards().all { it.first == "Arjun Varma" } && m.busy == null && m.changedIn[here.key] == 2 }
         assertEquals("and the number they lacked", "Arjun Varma", callerId("+919848077002")); ui { m.putBack(here) }; until("as they were") { cards().count { it.first.startsWith("Acme") } == 2 && m.busy == null && m.changedIn.isEmpty() && here.key !in m.sendTo }
         ui { m.takeFrom(here, false) }; assertTrue(m.arrivals.isEmpty()); ui { m.loadPhone() }; until("nobody from an account that isn't wanted") { m.phonePeople?.isEmpty() == true && m.busy == null }; ui { m.takeFrom(here, true) }; until("ticked again") { m.busy == null && here.key !in m.notFrom }
-        app.contentResolver.delete(ContactsContract.RawContacts.CONTENT_URI, "display_name LIKE 'Acme%'", null); ui { m.home(); m.delete(listOf("arj"), "gone"); m.notice = null }; until("he left") { callerId("+919848077001") == null }
+        app.contentResolver.delete(ContactsContract.RawContacts.CONTENT_URI, "display_name LIKE 'Acme%'", null); ui { m.home(); m.delete(listOf("arj"), "gone"); m.notice = null }; until("he left") { callerId("+919848077001") == null && m.notice?.text == "gone" }; ui { m.notice = null }
 
         ui { m.go(Screen.Person("anu")) }; tap("Nothing"); until("Anu hidden") { callerId("+919848000006") == null }; rule.onNodeWithText("Nothing").performScrollTo(); shot("12-visibility")
         assertEquals("a name the app shared must not be offered for copying", 6, com.adabala.parichayalu.data.PhoneContacts(app).list().size)

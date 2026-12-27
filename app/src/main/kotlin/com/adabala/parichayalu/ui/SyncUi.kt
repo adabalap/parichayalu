@@ -93,7 +93,7 @@ fun OutgoingScreen(m: AppModel, s: Screen.Outgoing) {
     val c = LocalPalette.current
     var off by remember { mutableStateOf(emptySet<Long>()) }
     val (no, yes) = s.edits.partition { it.card.raw in off }
-    Scaffold(topBar = { TopBar("Update ${s.account.title}", m::back, close = true) { Button({ m.back(); m.sendNow(s.account, yes, no) }, Modifier.padding(end = 8.dp), enabled = yes.isNotEmpty() && m.busy == null) { Text("Update ${yes.size}") } } }) { pad ->
+    Scaffold(topBar = { TopBar(if (s.account.local) "Update this phone" else "Update ${s.account.title}", m::back, close = true) { Button({ m.back(); m.sendNow(s.account, yes, no) }, Modifier.padding(end = 8.dp), enabled = yes.isNotEmpty() && m.busy == null) { Text("Update ${yes.size}") } } }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(if (s.account.local) "These change on this phone" else "These change in ${s.account.title}, on every device that uses it", style = Type.strong, color = c.ink); Text("Untick any to leave alone for good. You can put the old names back later.", style = Type.small, color = c.soft) }
                 Link(if (off.isEmpty()) "Untick all" else "Tick all", { off = if (off.isEmpty()) s.edits.map { it.card.raw }.toSet() else emptySet() }) } }
