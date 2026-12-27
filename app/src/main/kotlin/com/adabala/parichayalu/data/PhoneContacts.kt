@@ -28,13 +28,16 @@ data class Copied(val contacts: List<Contact>, val missed: List<Pair<String, Str
 
 /** Reads the phone's shared contacts. Used only after the person chooses to copy from them. Never changes them. */
 class PhoneContacts(private val context: Context) {
+    /** Accounts the person doesn't want people from, as [PhoneAccounts.key]. */
+    var skip: Set<String> = emptySet()
+    private fun skips(type: String?, name: String?) = type == PhoneSync.TYPE || skip.isNotEmpty() && PhoneAccounts.key(type.orEmpty(), name.orEmpty()) in skip
     private val resolver get() = context.contentResolver
 
     fun list(): List<PhonePerson> {
-        val ours = HashSet<Long>()
+        val ours = HashSet<Long>() // ours, or from an account that isn't wanted
         val others = HashSet<Long>()
-        resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE), "${RawContacts.DELETED} = 0", null, null)?.use {
-            while (it.moveToNext()) (if (it.getString(1) == PhoneSync.TYPE) ours else others) += it.getLong(0)
+        resolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.CONTACT_ID, RawContacts.ACCOUNT_TYPE, RawContacts.ACCOUNT_NAME), "${RawContacts.DELETED} = 0", null, null)?.use {
+            while (it.moveToNext()) (if (skips(it.getString(1), it.getString(2))) ours else others) += it.getLong(0)
         }
         val out = ArrayList<PhonePerson>()
         var noKey = 0
@@ -59,16 +62,16 @@ class PhoneContacts(private val context: Context) {
         out
     }.onFailure { Trail.fault("reading group names", it) }.getOrDefault(emptyMap())
 
-    private val columns = arrayOf(Data.CONTACT_ID, Data.MIMETYPE, Data.IS_SUPER_PRIMARY, RawContacts.ACCOUNT_TYPE) + (1..10).map { "data$it" }
+    private val columns = arrayOf(Data.CONTACT_ID, Data.MIMETYPE, Data.IS_SUPER_PRIMARY, RawContacts.ACCOUNT_TYPE, RawContacts.ACCOUNT_NAME) + (1..10).map { "data$it" }
 
     /** Every detail row for [ids]. If a batch fails, each person is read alone, so one bad entry stays one bad entry. */
     private fun rows(ids: List<Long>, faults: MutableMap<Long, Throwable>): Map<Long, List<PhoneRow>> {
         val out = HashMap<Long, MutableList<PhoneRow>>()
         fun read(batch: List<Long>) = resolver.query(Data.CONTENT_URI, columns, "${Data.CONTACT_ID} IN (${batch.joinToString(",")})", null, Data._ID)!!.use {
             while (it.moveToNext()) {
-                if (it.getString(3) == PhoneSync.TYPE) continue
+                if (skips(it.getString(3), it.getString(4))) continue
                 // a cell can hold something that is not text; that costs the cell, not the person
-                out.getOrPut(it.getLong(0)) { ArrayList() } += PhoneRow(it.getString(1) ?: continue, (4..13).map { n -> runCatching { it.getString(n) }.getOrNull() }, it.getInt(2) != 0)
+                out.getOrPut(it.getLong(0)) { ArrayList() } += PhoneRow(it.getString(1) ?: continue, (5..14).map { n -> runCatching { it.getString(n) }.getOrNull() }, it.getInt(2) != 0)
             }
         }
         try { read(ids) } catch (e: Exception) {
@@ -123,8 +126,8 @@ class PhoneContacts(private val context: Context) {
     /** Names, numbers and emails only, from every account but our own. */
     fun outline(people: List<PhonePerson>): List<com.adabala.parichayalu.core.Elsewhere.Other> {
         val phones = HashMap<Long, MutableList<String>>(); val mails = HashMap<Long, MutableList<String>>(); val email = android.provider.ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
-        resolver.query(Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, Data.MIMETYPE, RawContacts.ACCOUNT_TYPE, Data.DATA1), "${Data.MIMETYPE} IN (?, ?)", arrayOf(Phone.CONTENT_ITEM_TYPE, email), null)?.use {
-            while (it.moveToNext()) { if (it.getString(2) == PhoneSync.TYPE) continue; val v = it.getString(3) ?: continue; (if (it.getString(1) == email) mails else phones).getOrPut(it.getLong(0)) { ArrayList() } += v }
+        resolver.query(Data.CONTENT_URI, arrayOf(Data.CONTACT_ID, Data.MIMETYPE, RawContacts.ACCOUNT_TYPE, Data.DATA1, RawContacts.ACCOUNT_NAME), "${Data.MIMETYPE} IN (?, ?)", arrayOf(Phone.CONTENT_ITEM_TYPE, email), null)?.use {
+            while (it.moveToNext()) { if (skips(it.getString(2), it.getString(4))) continue; val v = it.getString(3) ?: continue; (if (it.getString(1) == email) mails else phones).getOrPut(it.getLong(0)) { ArrayList() } += v }
         }
         return people.map { com.adabala.parichayalu.core.Elsewhere.Other(it.name, phones[it.id].orEmpty(), mails[it.id].orEmpty()) }
     }

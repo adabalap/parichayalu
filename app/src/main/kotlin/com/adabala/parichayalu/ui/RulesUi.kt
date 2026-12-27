@@ -75,7 +75,7 @@ fun RuleScreen(m: AppModel, start: Rule) {
     fun test(i: Int, t: Test) { r = r.copy(tests = r.tests.toMutableList().also { it[i] = t }) }
     fun step(i: Int, s: Step) { r = r.copy(steps = r.steps.toMutableList().also { it[i] = s }) }
     val n = result?.let { if (r.deletes) it.first else it.second.size } ?: 0
-    Scaffold(topBar = { TopBar("Rule", m::back, close = true) { Button({ m.back(); if (keep) m.keepRule(r); if (n > 0) m.runRule(r) else m.notice = Notice("Rule kept. It fits nobody right now") }, Modifier.padding(end = 8.dp), enabled = missing == null && (n > 0 || keep)) { Text(if (n > 0) "Next" else "Keep") } } }) { pad ->
+    Scaffold(topBar = { TopBar("Rule", m::back, close = true) { Button({ m.back(); if (keep) m.keepRule(r) else if (m.rules.any { it.id == r.id }) m.dropRule(r.id); if (n > 0) m.runRule(r) else m.notice = Notice("Rule kept. It fits nobody right now") }, Modifier.padding(end = 8.dp), enabled = missing == null && (n > 0 || keep)) { Text(if (n > 0) "Next" else "Keep") } } }) { pad ->
         Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Section(if (r.tests.isEmpty()) "Everyone" else "People whose") {
                 r.tests.forEachIndexed { i, t -> Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -181,7 +181,7 @@ fun MessageDialog(m: AppModel, p: Contact, close: () -> Unit) {
             val ready = if (text.isBlank()) "" else "?text=" + android.net.Uri.encode(text.trim())
             fun wa(pkg: String?): Intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link + ready)).setPackage(pkg)
             fun send(vararg i: Intent) { if (ctx.open(*i)) shut() else failed() }
-            if (link != null) Button({ send(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null)) }, Modifier.weight(1f).heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(Color(0xFF128C7E), Color.White)) { Icon(Glyph.SEND.icon, null, Modifier.padding(end = 8.dp).size(18.dp)); Text("WhatsApp") }
+            if (link != null) Button({ send(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null)) }, Modifier.weight(1f).heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(Color(0xFF128C7E), Color.White)) { val own = whatsAppIcon(); if (own != null) androidx.compose.foundation.Image(own, null, Modifier.padding(end = 8.dp).size(22.dp)) else Icon(Glyph.CHAT.icon, null, Modifier.padding(end = 8.dp).size(18.dp)); Text("WhatsApp") }
             if (number != null) Button({ send(Intent(Intent.ACTION_SENDTO, android.net.Uri.fromParts("smsto", number, null)).putExtra("sms_body", text.trim())) }, Modifier.weight(1f).heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(Color(0xFF1A73E8), Color.White)) { Icon(Glyph.CHAT.icon, null, Modifier.padding(end = 8.dp).size(18.dp)); Text("SMS") }
         }
         Row(verticalAlignment = Alignment.CenterVertically) { Text("The chat opens with this ready. Press send there.", style = Type.small, color = c.soft, modifier = Modifier.weight(1f)); Link("Other apps", { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)); shut() }) }

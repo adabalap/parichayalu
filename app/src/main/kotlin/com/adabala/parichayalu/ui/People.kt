@@ -383,7 +383,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
                 if (number != null) { val w = m.wayFor(p); Quick(glyphOf(w), if (w == Way.PHONE) "Call" else w.title, colourOf(w)) { m.call(ctx, p) }; Quick(Glyph.CHAT, "Message", Color(0xFF1A73E8)) { writing = true } }
                 m.whatsApp(p)?.let { link ->
                     fun wa(pkg: String?) = Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg)
-                    Quick(Glyph.SEND, "WhatsApp", Color(0xFF128C7E)) { if (!ctx.open(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null))) missing() }
+                    Quick(Glyph.CHAT, "WhatsApp", Color(0xFF128C7E), whatsAppIcon()) { if (!ctx.open(wa("com.whatsapp"), wa("com.whatsapp.w4b"), wa(null))) missing() }
                 }
                 p.emails.firstOrNull()?.let { e -> Quick(Glyph.MAIL, "Email", Color(0xFFC5221F)) { mail(e.value) } }
             }
@@ -451,10 +451,11 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
 private class Fact(val glyph: Glyph, val label: String, val value: String, val open: (() -> Unit)? = null)
 
 @Composable
-private fun Quick(glyph: Glyph, text: String, colour: Color, onClick: () -> Unit) {
+private fun Quick(glyph: Glyph, text: String, colour: Color, icon: androidx.compose.ui.graphics.ImageBitmap? = null, onClick: () -> Unit) {
     val s = LocalPalette.current.scheme
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        FilledIconButton(onClick, Modifier.size(58.dp).semantics { contentDescription = text }, colors = IconButtonDefaults.filledIconButtonColors(colour, Color.White)) { Icon(glyph.icon, null) }
+        if (icon != null) Image(icon, text, Modifier.size(58.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick))
+        else FilledIconButton(onClick, Modifier.size(58.dp).semantics { contentDescription = text }, colors = IconButtonDefaults.filledIconButtonColors(colour, Color.White)) { Icon(glyph.icon, null) }
         Text(text, style = MaterialTheme.typography.labelMedium, color = s.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics { })
     }
 }
@@ -462,18 +463,18 @@ private fun Quick(glyph: Glyph, text: String, colour: Color, onClick: () -> Unit
 @Composable
 private fun Visibility(m: AppModel, p: Contact) = Section("What other apps see") {
     val c = LocalPalette.current
-    val options = listOf(Privacy.PRIVATE to "Nothing", Privacy.NAME_AND_NUMBER to "Name, number", Privacy.FULL to "All details")
+    val options = listOf(Privacy.PRIVATE to "Nothing", Privacy.NAME_AND_NUMBER to "Basics", Privacy.FULL to "Everything")
     if (!m.sharing) {
         Text("Nothing at the moment. Sharing is off for your whole book.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         Link("Sharing settings", { m.go(Screen.Settings) }, Modifier.padding(start = 4.dp))
     } else Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { i, (v, label) -> SegmentedButton(p.privacy == v, { m.save(p.copy(privacy = v)) }, SegmentedButtonDefaults.itemShape(i, options.size), icon = {}) { Text(label, maxLines = 1) } }
+            options.forEachIndexed { i, (v, label) -> SegmentedButton(p.privacy == v, { m.save(p.copy(privacy = v)) }, SegmentedButtonDefaults.itemShape(i, options.size), icon = {}) { Snug(label) } }
         }
         Text(when (p.privacy) {
             Privacy.PRIVATE -> "Calls will show as a number, and WhatsApp won't know the name."
-            Privacy.NAME_AND_NUMBER -> "Caller ID and WhatsApp work. Everything else stays here."
-            Privacy.FULL -> "Numbers, emails, addresses and work. Notes and links stay here."
+            Privacy.NAME_AND_NUMBER -> "Name and numbers only, so caller ID and WhatsApp work. The rest stays here."
+            Privacy.FULL -> "Name, numbers, emails, addresses and work. Notes and links stay here."
         }, style = Type.small, color = c.soft, modifier = Modifier.padding(top = 10.dp))
     }
 }

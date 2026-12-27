@@ -127,6 +127,7 @@ class PhoneSync(private val context: Context) {
         fun row(type: String) = ContentProviderOperation.newInsert(Data.CONTENT_URI.asOwner()).withValue(Data.MIMETYPE, type)
         val out = ArrayList<ContentProviderOperation.Builder>()
         out += row(StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, p.name)
+            .withValue(Data.IS_PRIMARY, 1).withValue(Data.IS_SUPER_PRIMARY, 1) // where several apps know someone, this is the name to show. Android has a mark for exactly that
         p.phones.forEach {
             val type = when (it.label) {
                 "mobile" -> Phone.TYPE_MOBILE; "home" -> Phone.TYPE_HOME; "work" -> Phone.TYPE_WORK; "main" -> Phone.TYPE_MAIN

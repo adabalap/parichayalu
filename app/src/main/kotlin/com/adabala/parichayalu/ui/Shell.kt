@@ -99,6 +99,7 @@ fun AppUi(m: AppModel) {
                 Screen.Medha -> MedhaScreen(m)
                 Screen.Readers -> ReadersScreen(m)
                 Screen.Sync -> SyncScreen(m)
+                is Screen.Outgoing -> OutgoingScreen(m, s)
                 Screen.AddCall -> AddCallScreen(m)
                 is Screen.Review -> ReviewScreen(m, s.plan)
                 Screen.Fonts -> FontsScreen(m)
@@ -278,7 +279,7 @@ private fun SettingsScreen(m: AppModel) {
             Section("Intelligence") { Go("Medha", m.medhaState.text, Glyph.SPARK, { m.go(Screen.Medha) }) }
             Section("Home screen") {
                 val looks = listOf(3 to "Big tiles", 4 to "Small tiles", 0 to "Flower")
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { looks.forEachIndexed { i, (n, name) -> SegmentedButton(m.across == n, { m.layOut(n) }, SegmentedButtonDefaults.itemShape(i, looks.size), icon = {}) { Text(name, maxLines = 1) } } }
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { looks.forEachIndexed { i, (n, name) -> SegmentedButton(m.across == n, { m.layOut(n) }, SegmentedButtonDefaults.itemShape(i, looks.size), icon = {}) { Snug(name) } } }
                 Text(if (m.across == 0) "The flower holds $PETALS people." else "Hold a tile and drag it to move it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             Section("Countries") {
@@ -306,7 +307,7 @@ private fun SettingsScreen(m: AppModel) {
                 Go("Problem log", "Read or send it if something goes wrong", Glyph.LIST, { m.go(Screen.Log) })
             }
             Section("Letters") { Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu) }
-            Text("Parichayalu can only connect to this phone itself, for Medha. Every other address is refused, so it can't send your people anywhere. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))
+            Text("Parichayalu can only connect to this phone itself, for Medha. Every other address is refused. If you choose to update an account in Sync, such as Google, that account's own app sends the change on. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))
         }
     }
     if (replying) {
@@ -314,7 +315,7 @@ private fun SettingsScreen(m: AppModel) {
         AlertDialog({ replying = false }, title = { Text("Decline messages") }, confirmButton = { TextButton({ m.keepReplies(lines); replying = false }) { Text("Save") } }, dismissButton = { TextButton({ replying = false }) { Text("Cancel") } },
             text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { lines.forEachIndexed { i, t -> Field("Message ${i + 1}", t, { lines[i] = it }, caps = KeyboardCapitalization.Sentences) } } })
     }
-    if (explain) Ask("Share names with other apps?", "Parichayalu will add names and numbers to the phone's own contacts, except for anyone set to Nothing. Any app with contacts access can read them, not only the dialer and WhatsApp. People still saved in Google or Samsung Contacts will appear there too.", "Share", { explain = false
+    if (explain) Ask("Share names with other apps?", "Parichayalu will add names and numbers to the phone's own contacts, except for anyone set to Nothing. Where Google or another app also knows someone, the name from this book is shown. Any app with contacts access can read them, not only the dialer and WhatsApp. People still saved in Google or Samsung Contacts will appear there too.", "Share", { explain = false
         if (m.allowed(Manifest.permission.WRITE_CONTACTS) && m.allowed(Manifest.permission.READ_CONTACTS)) m.shareNames(true) else allow.launch(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)) }) { explain = false }
 }
 
@@ -508,5 +509,5 @@ private fun Colours(m: AppModel) {
         }
     }
     val modes = listOf(Mode.PHONE to "Automatic", Mode.LIGHT to "Light", Mode.DARK to "Dark")
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) { modes.forEachIndexed { i, (v, name) -> SegmentedButton(m.mode == v, { m.light(v) }, SegmentedButtonDefaults.itemShape(i, modes.size), icon = {}) { Text(name) } } }
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) { modes.forEachIndexed { i, (v, name) -> SegmentedButton(m.mode == v, { m.light(v) }, SegmentedButtonDefaults.itemShape(i, modes.size), icon = {}) { Snug(name) } } }
 }

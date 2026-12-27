@@ -26,6 +26,7 @@ object Ways {
         Way.MEET to listOf(Door("com.google.android.apps.tachyon", "com.google.android.apps.tachyon.phone")),
     )
 
+    fun apps(w: Way): List<String> = DOORS[w].orEmpty().map { it.app }
     fun installed(c: Context, w: Way) = w == Way.PHONE || DOORS.getValue(w).any { has(c, it.app) }
     private fun has(c: Context, app: String) = runCatching { c.packageManager.getPackageInfo(app, 0) }.isSuccess
 

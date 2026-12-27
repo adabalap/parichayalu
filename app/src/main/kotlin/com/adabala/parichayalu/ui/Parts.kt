@@ -47,6 +47,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -225,6 +226,24 @@ fun Mark(glyph: Glyph, colour: Color, size: Dp = 40.dp) {
     val ink = if (contrast(low, Color.White) >= 2.6f) Color.White else Color(0xFF3A2A00)
     Box(Modifier.size(size).clip(androidx.compose.foundation.shape.RoundedCornerShape(size * 0.34f)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(top, low))).clearAndSetSemantics { }, contentAlignment = Alignment.Center) { Icon(glyph.icon, null, Modifier.size(size * 0.55f), tint = ink) }
 }
+
+/** Words in a narrow button. They get smaller to fit, so nothing is cut off with a wide font or large text. */
+@Composable
+fun Snug(text: String) = androidx.compose.foundation.text.BasicText(text, style = LocalTextStyle.current.copy(color = LocalContentColor.current), maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = LocalTextStyle.current.fontSize.takeIf { it.isSp } ?: 14.sp, stepSize = 0.5.sp))
+
+private val AppIcons = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
+/** The app's own icon, as this phone has it, or null when it isn't here. */
+@Composable
+fun rememberAppIcon(vararg packages: String?): androidx.compose.ui.graphics.ImageBitmap? {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return remember(*packages) { packages.filterNotNull().firstNotNullOfOrNull { p -> AppIcons.getOrPut(p) { runCatching {
+        val d = ctx.packageManager.getApplicationIcon(p); val b = android.graphics.Bitmap.createBitmap(168, 168, android.graphics.Bitmap.Config.ARGB_8888); d.setBounds(0, 0, 168, 168); d.draw(android.graphics.Canvas(b)); b.asImageBitmap() }.getOrNull() } } }
+}
+/** An app's own icon where there is one, and otherwise ours. */
+@Composable
+fun AppMark(icon: androidx.compose.ui.graphics.ImageBitmap?, glyph: Glyph, colour: Color, size: Dp = 40.dp) = if (icon != null) Image(icon, null, Modifier.size(size)) else Mark(glyph, colour, size)
+@Composable
+fun whatsAppIcon() = rememberAppIcon("com.whatsapp", "com.whatsapp.w4b")
 
 /** Soft light from the top corners, in the theme's own colours. It sits behind everything and fades before the content begins. */
 @Composable

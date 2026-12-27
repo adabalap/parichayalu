@@ -38,12 +38,12 @@ class Readers(private val context: Context) {
         return count.entries.groupBy({ (type, _) -> name(type, owners[type]) }, { it.value }).map { (n, c) -> Keeper(n, c.sum(), n == OURS) }.sortedByDescending { it.people }
     }
 
-    private fun name(type: String, owner: String?): String = when {
+    fun name(type: String, owner: String?): String = when {
         owner == context.packageName -> OURS
         type == "com.google" -> "Google"
         "sim" in type.lowercase() -> "SIM card"
-        type.isEmpty() || type.startsWith("vnd.sec.contact") || type.endsWith(".local") || type.endsWith(".phone") -> "This phone"
+        type.isEmpty() || type.startsWith("vnd.sec.contact") || type.endsWith(".local") || type.endsWith(".phone") -> HERE
         else -> owner?.let { o -> runCatching { packages.getApplicationLabel(packages.getApplicationInfo(o, 0)).toString() }.getOrNull() } ?: type
     }
-    private companion object { const val OURS = "Shared by Parichayalu" }
+    companion object { const val HERE = "This phone"; private const val OURS = "Shared by Parichayalu" }
 }

@@ -16,6 +16,8 @@ interface ContactStore {
     /** Every change from [id] on, newest first, however many there are. */
     fun since(id: Long): List<Change>
     fun change(id: Long): Change?
+    /** The first change each person appears in. Whoever came before the history began has none. */
+    fun born(): Map<String, Long>
     fun lastChangeId(): Long
 }
 
@@ -25,6 +27,7 @@ class MemoryStore : ContactStore {
     override fun all() = contacts.values.toList()
     override fun get(id: String) = contacts[id]
     override fun past() = log.takeLast(100).reversed().map { h -> val who = (h.after.values + h.before.values.filter { it.id !in h.after }).map { it.label }; Past(h.id, h.at, h.action, who.take(2), who.size) }
+    override fun born() = HashMap<String, Long>().also { m -> log.forEach { h -> (h.before.keys + h.after.keys).forEach { m.putIfAbsent(it, h.id) } } }
     override fun lastChangeId() = log.maxOfOrNull { it.id } ?: 0
     override fun since(id: Long) = log.filter { it.id >= id }.sortedByDescending { it.id }
     override fun change(id: Long) = log.firstOrNull { it.id == id }

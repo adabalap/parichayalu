@@ -8,7 +8,21 @@ data class Duplicate(val ids: List<String>, val match: Match, val reason: String
 /** What a merge would do. [conflicts] lists details that differed and where the second value was kept. */
 data class MergePreview(val result: Contact, val mergedIds: List<String>, val conflicts: List<String>)
 
+/** Whether another name for someone says anything new. "Acme: Varma Arjun" doesn't, for a Varma Arjun in the group Acme. "Ajju" does, and so does the name in other letters. */
+object Nicks {
+    private fun words(s: String) = s.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }
+    fun worth(c: Contact, nick: String): Boolean {
+        val known = words((listOf(c.displayName, c.name.full, c.company, c.jobTitle, c.area) + c.groups + c.pastCompanies).joinToString(" ")).toSet()
+        return words(nick).any { it !in known }
+    }
+}
+
 class Merger(private val phones: Phones = Phones()) {
+    /**
+     * Whose name and place stay when [people] become one: whoever has been in the book longest, as theirs is the name that has been looked after.
+     * A copy that came in later must not bring an old name back. [born] is each person's first change; without one they came before the history began.
+     */
+    fun lead(people: List<Contact>, born: Map<String, Long>): Contact = people.minWith(compareBy({ unnamed(it) }, { born[it.id] ?: 0 }, { p -> -(p.label.length + p.phones.size * 5 + p.emails.size * 5 + if (p.photo != null) 20 else 0) }))
 
     private fun words(c: Contact): Set<String> = c.label.lowercase().split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }.toSet()
 
@@ -107,7 +121,8 @@ class Merger(private val phones: Phones = Phones()) {
             )
         }
         val ids = others.map { it.id }.toSet() + main.id
-        m = m.copy(relations = m.relations.filterNot { it.targetId in ids }) // no relation to oneself
+        val typed = (listOf(main) + others).flatMap { it.nicknames }.toSet(); val whole = m // names left over from joining go if they say nothing new
+        m = m.copy(nicknames = m.nicknames.filter { it in typed || Nicks.worth(whole, it) }, relations = m.relations.filterNot { it.targetId in ids }) // no relation to oneself
         return MergePreview(m.tidy(), others.map { it.id }, conflicts)
     }
 
@@ -135,7 +150,8 @@ class Merger(private val phones: Phones = Phones()) {
         val named = people.firstOrNull { it.id == p.name } ?: people.firstOrNull { it.name.full.isNotEmpty() || it.displayName.isNotEmpty() } ?: people.first()
         val nicknames = people.flatMap { it.nicknames } + if (p.otherNames) people.map { it.name.full.ifEmpty { it.displayName } } else emptyList()
         val born = one("Birthday") { c -> c.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty() }
-        return all.copy(name = named.name, displayName = named.displayName, nicknames = nicknames.filter { it.isNotEmpty() && !it.equals(named.label, true) && !it.equals(named.name.full, true) }.distinctBy { it.lowercase() },
+        val typed = people.flatMap { it.nicknames }.toSet(); val whole = all.copy(name = named.name, displayName = named.displayName)
+        return all.copy(name = named.name, displayName = named.displayName, nicknames = nicknames.filter { it.isNotEmpty() && (it in typed || Nicks.worth(whole, it)) && !it.equals(named.label, true) && !it.equals(named.name.full, true) }.distinctBy { it.lowercase() },
             photo = people.firstOrNull { it.id == p.photo }?.photo ?: all.photo, company = one("Company") { it.company }, jobTitle = one("Work") { it.jobTitle },
             dates = (if (born.isEmpty()) emptyList() else listOf(Entry(born, "birthday"))) + people.flatMap { it.dates }.filter { it.label != "birthday" }.distinct(),
             phones = all.phones.filter { !off("Numbers", it.value) }, emails = all.emails.filter { !off("Emails", it.value) }, addresses = all.addresses.filter { !off("Addresses", line(it)) },

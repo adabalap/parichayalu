@@ -67,13 +67,13 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
     topBar = top,
     bottomBar = {
         val c = LocalPalette.current; val up = rememberCoroutineScope()
-        @Composable fun RowScope.Tab(on: Boolean, glyph: Glyph, name: String, colour: Color, count: Int = 0, go: () -> Unit) { val t = c.wash(colour)
-            NavigationBarItem(on, go, { BadgedBox({ if (count > 0) Badge { Text("$count") } }) { Icon(glyph.icon, null) } }, label = { Text(name) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = t.on, selectedTextColor = t.on, indicatorColor = t.fill)) }
+        @Composable fun RowScope.Tab(on: Boolean, glyph: Glyph, name: String, colour: Color, count: Int = 0, quiet: Boolean = false, go: () -> Unit) { val t = c.wash(colour)
+            NavigationBarItem(on, go, { BadgedBox({ if (count > 0) { if (quiet) Badge(containerColor = c.scheme.tertiary) else Badge { Text("$count") } } }) { Icon(glyph.icon, null) } }, label = { Text(name) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = t.on, selectedTextColor = t.on, indicatorColor = t.fill)) }
         NavigationBar(containerColor = c.scheme.surfaceContainerLow) {
             Tab(here == Screen.Home, Glyph.HOME, "Home", c.primary) { if (here == Screen.Home) up.launch { m.homeList.animateScrollToItem(0) } else m.home() }
             Tab(here is Screen.People, Glyph.CROWD, "People", Rainbow[5].fill) { m.tab(Screen.People()) }
             if (m.phoneApp) Tab(here == Screen.Calls, Glyph.CALL, "Calls", Rainbow[3].fill, m.missedNew) { m.tab(Screen.Calls) }
-            Tab(here == Screen.Organise, Glyph.LIST, "Organise", Rainbow[1].fill, m.doubles + m.untidy.size) { m.tab(Screen.Organise) }
+            Tab(here == Screen.Organise, Glyph.LIST, "Organise", Rainbow[1].fill, m.doubles + m.untidy.size, quiet = true) { m.tab(Screen.Organise) }
         }
     },
     floatingActionButton = { if (here == Screen.Calls) FloatingActionButton({ m.go(Screen.Keypad()) }) { Icon(Glyph.KEYS.icon, "Keypad") } else if (here is Screen.People) FloatingActionButton({ m.go(Screen.Edit(Contact(), isNew = true)) }) { Icon(Glyph.ADD.icon, "Add someone") } },

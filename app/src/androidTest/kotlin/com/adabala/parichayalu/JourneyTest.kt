@@ -341,6 +341,20 @@ class JourneyTest {
         ui { m.shareNames(false) }; until("sharing off puts his own back") { ring("9848000002") == "content://settings/system/ringtone" }; his(null); ui { m.setTone(Whose.Person(r.id), null); m.shareNames(true) }; until("sharing again") { callerId("+919848000006") == "Anu" && ring("+919848000077") != null && m.busy == null }
         ui { m.setTone(Whose.Group("Useful"), null) }; until("silence again") { ring("+919848000077") == null && ring("+914023450000") == null }; ui { m.notice = null }
 
+        // the book leads. Another app has him under an old name, on cards of its own
+        addToPhone("Acme: Arjun", "+919848077001"); addToPhone("Acme: Arjun (2)", "98480 77001"); assertTrue(callerId("+919848077001")!!.startsWith("Acme"))
+        ui { m.save(Contact(id = "arj", name = Name(given = "Arjun", family = "Varma"), phones = listOf(Entry("9848077001", "mobile"), Entry("9848077002", "mobile"))), "saved") }
+        until("our name is the one the phone shows") { callerId("+919848077001") == "Arjun Varma" && m.busy == null }
+        fun cards() = app.contentResolver.query(ContactsContract.RawContacts.CONTENT_URI, arrayOf("display_name", "contact_id"), "deleted = 0 AND (display_name LIKE '%Arjun%')", null, null)!!.use { val l = ArrayList<Pair<String, Long>>(); while (it.moveToNext()) l += it.getString(0) to it.getLong(1); l }
+        assertEquals("one person on the phone, and the other cards untouched", 1, cards().map { it.second }.distinct().size); assertEquals(2, cards().count { it.first.startsWith("Acme") })
+        ui { m.go(Screen.Sync); m.syncNow() }; until("synced") { m.busy == null && m.accounts.isNotEmpty() }; ui { m.notice = null }; val here = m.accounts.single { it.title == "This phone" }; assertTrue(here.takesChanges)
+        rule.onNodeWithText("This phone").performScrollTo(); shot("140-accounts"); tap("This phone"); sees("Keep it up to date with your book"); shot("141-account"); tap("Keep it up to date with your book"); sees("Was Acme: Arjun"); shot("142-outgoing")
+        val list = (m.stack.last() as Screen.Outgoing).edits; val two = list.filter { it.who.id == "arj" }; assertEquals(2, two.size); ui { m.back(); m.sendNow(here, two, list - two.toSet()) }
+        until("both cards follow the book") { cards().size == 3 && cards().all { it.first == "Arjun Varma" } && m.busy == null && m.changedIn[here.key] == 2 }
+        assertEquals("and the number they lacked", "Arjun Varma", callerId("+919848077002")); ui { m.putBack(here) }; until("as they were") { cards().count { it.first.startsWith("Acme") } == 2 && m.busy == null && m.changedIn.isEmpty() && here.key !in m.sendTo }
+        ui { m.takeFrom(here, false) }; assertTrue(m.arrivals.isEmpty()); ui { m.loadPhone() }; until("nobody from an account that isn't wanted") { m.phonePeople?.isEmpty() == true && m.busy == null }; ui { m.takeFrom(here, true) }; until("ticked again") { m.busy == null && here.key !in m.notFrom }
+        app.contentResolver.delete(ContactsContract.RawContacts.CONTENT_URI, "display_name LIKE 'Acme%'", null); ui { m.home(); m.delete(listOf("arj"), "gone"); m.notice = null }; until("he left") { callerId("+919848077001") == null }
+
         ui { m.go(Screen.Person("anu")) }; tap("Nothing"); until("Anu hidden") { callerId("+919848000006") == null }; rule.onNodeWithText("Nothing").performScrollTo(); shot("12-visibility")
         assertEquals("a name the app shared must not be offered for copying", 6, com.adabala.parichayalu.data.PhoneContacts(app).list().size)
         ui { m.shareNames(false) }; until("withdrawn") { callerId("+919848000077") == null }

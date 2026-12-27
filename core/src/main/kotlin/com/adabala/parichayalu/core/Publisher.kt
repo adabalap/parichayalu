@@ -6,10 +6,13 @@ import java.security.MessageDigest
 data class Published(val id: String, val name: String, val phones: List<Entry>, val emails: List<Entry> = emptyList(),
     val company: String = "", val jobTitle: String = "", val addresses: List<Address> = emptyList()) {
     /** Stored beside the Android record, so unchanged contacts are not rewritten. */
-    val fingerprint: String by lazy {
-        MessageDigest.getInstance("SHA-256").digest(toString().toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+    val fingerprint: String by lazy { // a new FORM rewrites everyone once
+        MessageDigest.getInstance("SHA-256").digest((FORM + toString()).toByteArray()).take(12).joinToString("") { "%02x".format(it) }
     }
 }
+
+/** Changes when the rows are written differently, such as marking the name as the main one. */
+private const val FORM = "2"
 
 data class PublishPlan(val insert: List<Published>, val update: List<Published>, val delete: List<String>)
 

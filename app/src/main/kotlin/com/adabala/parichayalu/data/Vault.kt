@@ -114,6 +114,8 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         }
     }
 
+    override fun born(): Map<String, Long> = db.rawQuery("SELECT contact_id, MIN(change_id) FROM change_item GROUP BY contact_id", null).use { val out = HashMap<String, Long>(); while (it.moveToNext()) out[it.getString(0)] = it.getLong(1); out }
+
     override fun lastChangeId(): Long = db.rawQuery("SELECT COALESCE(MAX(id), 0) FROM change", null).use { it.moveToFirst(); it.getLong(0) }
 
     /** Deleted people and old versions live on in the history until it is cleared. */

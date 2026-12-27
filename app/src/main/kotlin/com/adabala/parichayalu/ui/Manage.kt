@@ -129,7 +129,7 @@ fun ManySheet(m: AppModel, list: List<Contact>, close: () -> Unit, done: () -> U
     when {
         emptying -> ClearSheet(m, list, { emptying = false }, done)
         calling -> Sheet("Call $n by", { calling = false }) { Choose("Automatic", false, "By where their number is from") { apply("Calls are automatic again") { it.withCallBy(null) } }; Way.entries.filter { m.hasApp(it) }.forEach { w -> Choose(w.title, false) { apply("Calls go by ${w.title}") { it.withCallBy(w) } } } }
-        seeing -> Sheet("What other apps see", { seeing = false }) { listOf(Privacy.PRIVATE to "Nothing", Privacy.NAME_AND_NUMBER to "Name and number", Privacy.FULL to "All details").forEach { (p, t) -> Choose(t, list.all { it.privacy == p }) { apply("Changed for $n") { it.copy(privacy = p) } } } }
+        seeing -> Sheet("What other apps see", { seeing = false }) { listOf(Privacy.PRIVATE to "Nothing", Privacy.NAME_AND_NUMBER to "Basics: name and numbers", Privacy.FULL to "Everything but notes").forEach { (p, t) -> Choose(t, list.all { it.privacy == p }) { apply("Changed for $n") { it.copy(privacy = p) } } } }
         leaving -> Sheet("Take out of", { leaving = false }) { list.flatMap { it.groups }.distinct().sorted().forEach { g -> ListItem({ Text(g) }, Modifier.clickable(role = Role.Button) { apply("Taken out of $g") { it.copy(groups = it.groups - g) } }, leadingContent = { Mark(Glyph.TAG, c.hue(g)) }, colors = Clear) } }
         ask != null -> SetDialog(m, ask!!, list, { ask = null }) { edits, text -> done(); m.go(Screen.Preview(text, edits)) }
         else -> Sheet("Change $n", close) {
@@ -261,7 +261,7 @@ fun SameScreen(m: AppModel) {
             if (m.doubles == 0) item { Text("No doubles left.", style = Type.body, modifier = Modifier.padding(16.dp)) }
         }
     }
-    if (sure) Ask("Join ${certain.size} doubles?", "Every number, email and note is kept. The fuller name leads, and the other becomes a nickname. One undo takes them all apart again.", "Join", { sure = false; m.mergeCertain() }) { sure = false }
+    if (sure) Ask("Join ${certain.size} doubles?", "Every number, email and note is kept. The name already in your book stays, and a truly different one is kept as \"Also known as\". One undo takes them all apart again.", "Join", { sure = false; m.mergeCertain() }) { sure = false }
 }
 
 /** Two or more entries side by side, and what to keep from each. */
@@ -286,7 +286,7 @@ fun CompareScreen(m: AppModel, d: Duplicate) {
             if (!mine) Pill("They're different people", { m.notSame(d); m.back() }, Modifier.padding(start = 16.dp, top = 12.dp), solid = false)
             Section("Name") {
                 all.names.forEach { p -> Choose(p.label, name == p.id) { name = p.id } }
-                if (all.names.size > 1) Tick("Keep the other as a nickname", others) { others = it }
+                if (all.names.size > 1) Tick("Keep the other under Also known as", others) { others = it }
             }
             if (all.photos.size > 1) Section("Photo") { Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { all.photos.forEachIndexed { i, p -> val on = photo == p.id
                 Box(Modifier.clip(CircleShape).background(if (on) c.primary else Color.Transparent).selectable(on, role = Role.RadioButton) { photo = p.id }.semantics { contentDescription = "Photo ${i + 1}" }.padding(4.dp)) { Face(p, 72.dp, m.teluguLetters) } } } }
@@ -336,7 +336,7 @@ fun Calling(m: AppModel, p: Contact) {
     var open by remember { mutableStateOf(false) }
     val away = m.abroad(p); val now = m.wayFor(p)
     ListItem({ Text("Calls go by") }, Modifier.clickable(role = Role.Button) { open = true }, supportingContent = { Text(if (p.callBy != null) "You chose this for them" else if (away != null && now == Way.PHONE && m.whenAbroad != Way.PHONE) "${m.whenAbroad.title.substringBefore(' ')} isn't on this phone" else if (away != null) "Because their number is from ${if (away.iso.isEmpty()) "another country" else away.name}" else "The usual way") },
-        leadingContent = { Mark(glyphOf(now), colourOf(now)) }, trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Text(now.title, style = Type.label, color = c.primary); Icon(Glyph.DOWN.icon, null, tint = c.primary) } }, colors = Clear)
+        leadingContent = { AppMark(wayIcon(now), glyphOf(now), colourOf(now)) }, trailingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Text(now.title, style = Type.label, color = c.primary); Icon(Glyph.DOWN.icon, null, tint = c.primary) } }, colors = Clear)
     if (open) Sheet("Call ${p.name.given.ifEmpty { p.label }} by", { open = false }) {
         Choose("Automatic", p.callBy == null, "By where their number is from") { m.save(p.withCallBy(null)); open = false }
         Way.entries.filter { m.hasApp(it) }.forEach { w -> ListItem({ Text(w.title) }, Modifier.selectable(p.callBy == w, role = Role.RadioButton) { m.save(p.withCallBy(w)); open = false }, leadingContent = { RadioButton(p.callBy == w, null) }, trailingContent = { Link("Call now", { open = false; m.call(ctx, p, w) }) }, colors = Clear) }
@@ -344,6 +344,8 @@ fun Calling(m: AppModel, p: Contact) {
     }
 }
 
+@Composable
+fun wayIcon(w: Way) = if (w == Way.PHONE) null else rememberAppIcon(*com.adabala.parichayalu.calls.Ways.apps(w).toTypedArray())
 fun glyphOf(w: Way) = when (w) { Way.PHONE -> Glyph.CALL; Way.WHATSAPP_VIDEO, Way.MEET -> Glyph.VIDEO; else -> Glyph.CALL }
 fun colourOf(w: Way) = when (w) { Way.PHONE -> Color(0xFF1E8E3E); Way.WHATSAPP, Way.WHATSAPP_VIDEO -> Color(0xFF128C7E); Way.TELEGRAM -> Color(0xFF1C84C6); Way.SIGNAL -> Color(0xFF3A5BD9); Way.MEET -> Color(0xFF00796B) }
 

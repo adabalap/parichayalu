@@ -123,6 +123,8 @@ sealed interface Screen {
     data object Medha : Screen
     data object Readers : Screen
     data object Sync : Screen
+    /** What would change in one account, before the first time. */
+    data class Outgoing(val account: com.adabala.parichayalu.data.PhoneAccount, val edits: List<com.adabala.parichayalu.core.CardEdit>) : Screen
     data object AddCall : Screen
     data class Review(val plan: com.adabala.parichayalu.core.SheetPlan) : Screen
     data object Fonts : Screen
@@ -168,6 +170,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val phone = PhoneContacts(app)
     private val sync = PhoneSync(app)
+    private val accountBook = com.adabala.parichayalu.data.PhoneAccounts(app)
     private var vault: Vault? = null
     private var book: ContactBook? = null
     private var phones = Phones()
@@ -516,6 +519,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Default) { com.adabala.parichayalu.data.Reminder.plan(context, list) }
             val today = LocalDate.now()
             val soon = withContext(Dispatchers.Default) { Calendar.upcoming(list, today) to Calendar.lapsed(list, today) }
+            born = withContext(io) { vault!!.born() }
             val pairs = withContext(Dispatchers.Default) { Merger(phones).findDuplicates(list).filter { d -> d.ids.size > 2 || d.ids.sorted().joinToString("|") !in notSame } }
             val crowded = withContext(Dispatchers.Default) { Shared.find(list, phones, settledShared) }
             // a number shared by different people is one question, not a pair for each two of them
@@ -639,7 +643,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun share() {
         if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) { shareNames(false); return }
         sharedCount = withContext(outside + kotlinx.coroutines.NonCancellable) { sync.publish(book!!.all()) { c -> tones.of(c)?.first?.uri.orEmpty() } }
+        withContext(outside) { runCatching { lead() }.onFailure { Trail.fault("linking names", it) } }
     }
+    /** Makes the phone show our name for everyone we share, whichever other apps also know them. */
+    private fun lead() {
+        val ours = accountBook.ours(); if (ours.isEmpty()) return
+        val mark = ours.values.sumOf { it.raw * 31 + it.name.hashCode() } to everyone.size; if (mark == led) return // nothing of ours has changed
+        val cards = accountBook.cards(); val pairs = com.adabala.parichayalu.core.Accounts.apart(ours, com.adabala.parichayalu.core.Accounts.owners(everyone, cards, phones), cards)
+        accountBook.link(pairs); val (shown, not) = accountBook.insist(); led = mark
+        if (pairs.isNotEmpty() || not > 0) Trail.note("Names: linked ${pairs.size} cards, $shown show ours, $not don't")
+    }
+    @Volatile private var led: Pair<Long, Int>? = null
 
     fun allowed(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
@@ -689,12 +703,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Joins the doubles that share a number or email and a name. */
     val certain get() = duplicates.filter { it.match == com.adabala.parichayalu.core.Match.LIKELY && it.ids.size <= 4 }
     fun mergeCertain() = work("Joining") {
-        val sets = certain.map { d -> val main = fullest(d.ids); listOf(main) + (d.ids - main) }
+        val sets = certain.map { d -> val main = lead(d.ids); listOf(main) + (d.ids - main) }
         val id = withContext(io) { book!!.mergeAll(sets) }
         sets.forEach { s -> moved(s[0], s) }
         refresh(); undoable("${sets.size} doubles joined", id)
     }
-    private fun fullest(ids: List<String>) = ids.maxBy { id -> person(id)?.let { it.label.length + it.phones.size * 5 + it.emails.size * 5 + (if (it.photo != null) 20 else 0) } ?: 0 }
+    private var born: Map<String, Long> = emptyMap()
+    private fun lead(ids: List<String>) = ids.mapNotNull(::person).ifEmpty { null }?.let { Merger(phones).lead(it, born).id } ?: ids.first()
     /** Ringtones and places on Home follow the one who stays. */
     private fun moved(main: String, ids: List<String>) {
         keepTones(tones.joined(main, ids - main))
@@ -704,12 +719,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         seats?.takeIf { s -> s.any { it in ids } }?.let { s -> keepSeats(s.map { if (it in ids) main else it }) }
     }
     /** The one whose details lead, first. */
-    fun toMerge(d: Duplicate): List<Contact> = fullest(d.ids).let { main -> (listOf(main) + (d.ids - main)).mapNotNull(::person) }
+    fun toMerge(d: Duplicate): List<Contact> = lead(d.ids).let { main -> (listOf(main) + (d.ids - main)).mapNotNull(::person) }
     fun choices(list: List<Contact>) = Merger(phones).choices(list)
 
     fun merge(d: Duplicate, picks: Merger.Picks) = work(null) {
-        // the fuller record leads, so its name and details stay on top
-        val main = fullest(d.ids)
+        // whoever was here first leads, so a name that was cleaned up stays
+        val main = lead(d.ids)
         val id = withContext(io) { book!!.merge(main, d.ids - main, picks) }
         moved(main, d.ids)
         refresh(); undoable("Now one ${person(main)?.label}", id)
@@ -860,6 +875,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var synced by mutableStateOf<Synced?>(null); private set
     var syncedAt by mutableStateOf(prefs.getLong("syncedAt", 0).takeIf { it > 0 }); private set
     var bringIn by mutableStateOf(prefs.getBoolean("bringIn", false)); private set
+    // ---------- the accounts on this phone ----------
+    var accounts by mutableStateOf<List<com.adabala.parichayalu.data.PhoneAccount>>(emptyList()); private set
+    /** Accounts people aren't taken from, and accounts this book keeps up to date. */
+    var notFrom by mutableStateOf(prefs.getStringSet("notFrom", null).orEmpty().toSet()); private set
+    var sendTo by mutableStateOf(prefs.getStringSet("sendTo", null).orEmpty().toSet()); private set
+    /** Changes too many to make without being asked. */
+    var waiting by mutableStateOf<Map<String, List<com.adabala.parichayalu.core.CardEdit>>>(emptyMap()); private set
+    /** How many cards were changed in each account and can be put back. */
+    var changedIn by mutableStateOf<Map<String, Int>>(emptyMap()); private set
+    private var leaveAlone: Set<String>
+        get() = prefs.getStringSet("leaveAlone", null).orEmpty()
+        set(v) { prefs.edit().putStringSet("leaveAlone", v).apply() }
+    fun loadAccounts() = work(null) { if (allowed(Manifest.permission.READ_CONTACTS)) { val (l, c) = withContext(Dispatchers.IO) { accountBook.list() to accountBook.changed() }; accounts = l; changedIn = c } }
+    fun takeFrom(a: com.adabala.parichayalu.data.PhoneAccount, on: Boolean) {
+        notFrom = if (on) notFrom - a.key else notFrom + a.key; prefs.edit().putStringSet("notFrom", notFrom).apply(); phone.skip = notFrom; synced = null; whatsAppOnly = emptyList(); arrivals = emptyList(); phonePeople = null
+        // people already there when an account is ticked again aren't new
+        if (on) work(null) { val l = withContext(Dispatchers.IO) { phone.list() }; seen = seen + l.map { it.bookId } }
+    }
+    private suspend fun outgoing(a: com.adabala.parichayalu.data.PhoneAccount) = withContext(Dispatchers.IO) { com.adabala.parichayalu.core.Accounts.plan(everyone, accountBook.cards().filter { it.account == a.key }, LocalDate.now().toString(), phones).filter { it.card.raw.toString() !in leaveAlone } }
+    /** Nothing is changed in an account until its first list of changes has been looked at. */
+    fun lookAt(a: com.adabala.parichayalu.data.PhoneAccount) = work("Comparing names") { val l = outgoing(a); if (l.isEmpty()) { keepUp(a); notice = Notice("${a.title} already matches your book") } else go(Screen.Outgoing(a, l)) }
+    private fun keepUp(a: com.adabala.parichayalu.data.PhoneAccount) { sendTo = sendTo + a.key; prefs.edit().putStringSet("sendTo", sendTo).apply() }
+    fun stopSending(a: com.adabala.parichayalu.data.PhoneAccount) { sendTo = sendTo - a.key; waiting = waiting - a.key; prefs.edit().putStringSet("sendTo", sendTo).apply() }
+    fun sendNow(a: com.adabala.parichayalu.data.PhoneAccount, yes: List<com.adabala.parichayalu.core.CardEdit>, no: List<com.adabala.parichayalu.core.CardEdit>) = work("Updating ${a.title}") {
+        if (!allowed(Manifest.permission.WRITE_CONTACTS)) { notice = Notice("Parichayalu needs contacts access for this"); return@work }
+        leaveAlone = leaveAlone + no.map { it.card.raw.toString() }; keepUp(a); waiting = waiting - a.key
+        val n = withContext(outside + kotlinx.coroutines.NonCancellable) { accountBook.send(yes) }; Trail.note("Sent to ${a.type}: $n cards"); loadAccounts()
+        notice = Notice(if (n == 1) "1 card updated in ${a.title}" else "$n cards updated in ${a.title}", "Undo") { putBack(a) }
+    }
+    fun putBack(a: com.adabala.parichayalu.data.PhoneAccount) = work("Putting ${a.title} back") { stopSending(a); val n = withContext(outside + kotlinx.coroutines.NonCancellable) { accountBook.putBack(a.key) }; loadAccounts(); notice = Notice("$n cards in ${a.title} are as they were") }
+
     fun bringInAlways(on: Boolean) { bringIn = on; prefs.edit().putBoolean("bringIn", on).apply(); if (on) checkPhone() }
     private suspend fun bringQuietly() {
         val list = arrivals; seen = seen + list.map { it.bookId }; arrivals = emptyList()
@@ -876,13 +922,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val absentees = withContext(Dispatchers.Default) { list.indices.filter { i -> val p = list[i]; val o = others[i]; p.bookId !in ids && p.bookId !in new && (o.phones.isNotEmpty() || o.emails.isNotEmpty()) && o.phones.none { phones.normalize(it) in numbers } && o.emails.none { it.trim().lowercase() in mails } } }
         askWhatsApp(); val wa = onWhatsApp.orEmpty()
         whatsAppOnly = absentees.filter { i -> others[i].phones.any { phones.normalize(it) in wa } }.map { list[it] }; val absent = absentees.size - whatsAppOnly.size
-        if (sharing) share()
+        if (sharing) { led = null; share() }
+        // the accounts that follow this book. A long list is shown first, in case something went wrong here
+        accounts = withContext(Dispatchers.IO) { accountBook.list() }; var sent = 0; val later = HashMap<String, List<com.adabala.parichayalu.core.CardEdit>>()
+        if (allowed(Manifest.permission.WRITE_CONTACTS)) for (a in accounts.filter { it.key in sendTo && it.takesChanges }) { val l = outgoing(a); if (l.size > 100) later[a.key] = l else if (l.isNotEmpty()) sent += withContext(outside + kotlinx.coroutines.NonCancellable) { accountBook.send(l) } }
+        waiting = later; changedIn = withContext(Dispatchers.IO) { accountBook.changed() }; if (sent > 0) Trail.note("Sent to chosen accounts: $sent cards")
         // WhatsApp looks at contacts when it likes; this asks it to look now. It is free to ignore it.
         withContext(Dispatchers.IO) { for ((n, t) in listOf("WhatsApp" to "com.whatsapp", "WhatsApp Business" to "com.whatsapp.w4b")) runCatching { android.content.ContentResolver.requestSync(android.accounts.Account(n, t), ContactsContract.AUTHORITY, android.os.Bundle().apply { putBoolean(android.content.ContentResolver.SYNC_EXTRAS_MANUAL, true); putBoolean(android.content.ContentResolver.SYNC_EXTRAS_EXPEDITED, true) }) } }
         synced = Synced(more, absent, arrivals.size); syncedAt = System.currentTimeMillis(); prefs.edit().putLong("syncedAt", syncedAt!!).apply()
         Trail.note("WhatsApp: ${wa.size} numbers, ${people.count(::usesWhatsApp)} here, ${whatsAppOnly.size} not here")
         Trail.note("Synced: ${more.size} with more elsewhere, $absent not here, ${arrivals.size} new")
-        notice = Notice(if (synced!!.nothing && whatsAppOnly.isEmpty()) "Everything is in step" else "Synced")
+        notice = Notice(if (sent > 0) "Synced. $sent cards updated in your other accounts" else if (synced!!.nothing && whatsAppOnly.isEmpty() && later.isEmpty()) "Everything is in step" else "Synced")
     }
 
     fun settle(list: List<PhonePerson>, bringIn: Boolean) {
@@ -1057,7 +1107,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (c != null) go(Screen.Person(c.id)) else notice = Notice("This person is not in your book", "Add people") { go(Screen.Bring) }
     }
 
-    init { open() } // last, so everything above is ready
+    init { phone.skip = notFrom; open() } // last, so everything above is ready
 }
 
 /** Short answers for a call you can't take. */
