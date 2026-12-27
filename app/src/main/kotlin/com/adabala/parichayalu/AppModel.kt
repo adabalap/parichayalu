@@ -547,7 +547,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val calling = withContext(Dispatchers.Default) { (list + gone).asReversed().flatMap { p -> p.phones.map { phones.normalize(it.value) to p } }.filter { it.first.isNotEmpty() }.toMap() }
             search = index; numbers = calling; listen(); newcomers(everyone)
             reader = withContext(Dispatchers.Default) { com.adabala.parichayalu.core.OneLine(list) }; think()
-            withContext(Dispatchers.Default) { com.adabala.parichayalu.data.Reminder.plan(context, list) }
+            listenForBell(); withContext(Dispatchers.Default) { com.adabala.parichayalu.data.Reminder.plan(context, list) }
             val today = LocalDate.now()
             val soon = withContext(Dispatchers.Default) { Calendar.upcoming(list, today) to Calendar.lapsed(list, today) }
             born = withContext(io) { vault!!.born() }
@@ -1089,7 +1089,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var bellOff by mutableStateOf(!com.adabala.parichayalu.data.Alarm.canShow(app)); private set
     var bellAside by mutableStateOf(prefs.getBoolean("bellAside", false)); private set
     fun leaveBellOff() { bellAside = true; prefs.edit().putBoolean("bellAside", true).apply() }
-    private fun listenForBell() {
+    /** Also asked when the window comes back from a permission question, which doesn't count as leaving the app. */
+    fun listenForBell() {
         val off = !com.adabala.parichayalu.data.Alarm.canShow(context); if (off == bellOff) return
         bellOff = off; if (!off) { bellAside = false; prefs.edit().remove("bellAside").apply(); if (ready) settle() } // whatever was waiting rings now
     }
