@@ -6,6 +6,9 @@ data class Change(val id: Long, val at: Long, val action: String, val before: Ma
 /** A line in the history: enough to show it, without reading everyone it touched. [names] holds the first few of [count]. */
 data class Past(val id: Long, val at: Long, val action: String, val names: List<String>, val count: Int)
 
+/** Someone deleted, as they were, and when. */
+data class Gone(val who: Contact, val at: Long)
+
 /** Where contacts and history live. The app implements this with its encrypted database; [apply] must be one transaction. */
 interface ContactStore {
     fun all(): List<Contact>
@@ -18,6 +21,12 @@ interface ContactStore {
     fun change(id: Long): Change?
     /** The first change each person appears in. Whoever came before the history began has none. */
     fun born(): Map<String, Long>
+    /** Everyone deleted since [since] and not here now, latest first. Someone joined into another person isn't gone. */
+    fun gone(since: Long): List<Gone>
+    /** Takes people who aren't in the book out of the history too. There is no way back from this. */
+    fun forget(ids: List<String>)
+    /** Lets go of changes older than [before], but never of anything after a marked point, or going back to it would stop working. */
+    fun prune(before: Long): Int
     fun lastChangeId(): Long
 }
 
@@ -27,7 +36,16 @@ class MemoryStore : ContactStore {
     override fun all() = contacts.values.toList()
     override fun get(id: String) = contacts[id]
     override fun past() = log.takeLast(100).reversed().map { h -> val who = (h.after.values + h.before.values.filter { it.id !in h.after }).map { it.label }; Past(h.id, h.at, h.action, who.take(2), who.size) }
-    override fun born() = HashMap<String, Long>().also { m -> log.forEach { h -> (h.before.keys + h.after.keys).forEach { m.putIfAbsent(it, h.id) } } }
+    override fun born() = HashMap<String, Long>().also { m -> log.forEach { h -> (h.after.keys - h.before.keys).forEach { m.putIfAbsent(it, h.id) } } }
+    override fun gone(since: Long): List<Gone> {
+        val last = LinkedHashMap<String, Change>(); log.forEach { h -> (h.before.keys + h.after.keys).forEach { last[it] = h } }
+        return last.filter { (id, h) -> id !in contacts && id !in h.after && h.at >= since && h.action != "Merged" }.mapNotNull { (id, h) -> h.before[id]?.let { Gone(it, h.at) } }.sortedByDescending { it.at }
+    }
+    override fun forget(ids: List<String>) {
+        val out = ids.filter { it !in contacts }.toSet(); val left = log.map { it.copy(before = it.before - out, after = it.after - out) }.filter { it.before.isNotEmpty() || it.after.isNotEmpty() || it.action.startsWith(ContactBook.MARK) }
+        log.clear(); log += left
+    }
+    override fun prune(before: Long): Int { val from = minOf(before, log.filter { it.action.startsWith(ContactBook.MARK) }.minOfOrNull { it.at } ?: before); val n = log.size; log.removeAll { it.at < from }; return n - log.size }
     override fun lastChangeId() = log.maxOfOrNull { it.id } ?: 0
     override fun since(id: Long) = log.filter { it.id >= id }.sortedByDescending { it.id }
     override fun change(id: Long) = log.firstOrNull { it.id == id }
@@ -65,6 +83,13 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
     fun saveAll(contacts: List<Contact>, action: String = "Edited") = commit(action, contacts)
 
     fun delete(ids: List<String>) = commit("Deleted", emptyList(), ids)
+
+    /** What the trash holds. */
+    fun gone(): List<Gone> = store.gone(now() - YEAR)
+    /** Brings people back from the trash as they were. */
+    fun restore(ids: List<String>): Long? { val want = ids.toSet(); return commit("Restored", store.gone(0).map { it.who }.filter { it.id in want && store.get(it.id) == null }) }
+    fun forget(ids: List<String>) = store.forget(ids)
+    fun prune(): Int = store.prune(now() - YEAR)
 
     /** Everything an edited spreadsheet changed, as one step. */
     fun fromSheet(save: List<Contact>, delete: List<String>) = commit("Edited in Excel", save, delete)
@@ -145,6 +170,8 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
 
     companion object {
         const val MARK = "Point: "
+        /** How long deleted people and old changes are kept. */
+        const val YEAR = 365L * 24 * 3_600_000
         private val INVERSE = mapOf("parent" to "child", "father" to "child", "mother" to "child", "child" to "parent",
             "manager" to "team member", "team member" to "manager", "assistant" to "manager", "referred by" to "referred")
     }

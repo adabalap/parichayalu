@@ -75,7 +75,7 @@ class AutoBackup(private val context: Context) {
     fun changed(changeId: Long) {
         if (!on || changeId == prefs.getLong("change", -1)) return
         val jobs = context.getSystemService(JobScheduler::class.java)
-        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java)).setMinimumLatency(WAIT).setOverrideDeadline(DEADLINE).setPersisted(true).build())
+        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java)).setMinimumLatency(WAIT).setOverrideDeadline(DEADLINE).setBackoffCriteria(AGAIN, JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true).build())
     }
 
     /** True if a backup was made and read back. Slow; never call it on the main thread. */
@@ -88,7 +88,7 @@ class AutoBackup(private val context: Context) {
             if (people.isEmpty()) return false // an empty book must never push out good backups
             val shelf = if (folder.scheme == "file") PlainShelf(File(folder.path!!)) else ChosenShelf(context, folder)
             shelf.put(PREFIX + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss")) + ".prchbk",
-                Backup.create(people, Backup.Key(Vault.unseal(Base64.decode(prefs.getString("key", null), Base64.DEFAULT)))))
+                Backup.create(people, Backup.Key(Vault.unseal(Base64.decode(prefs.getString("key", null), Base64.DEFAULT))), Setup.write(context)))
             // if the book has suddenly shrunk, keep every older copy until the person has noticed
             val most = prefs.getInt("most", 0)
             val shrunk = people.size * 2 < most
@@ -108,13 +108,15 @@ class AutoBackup(private val context: Context) {
         const val PREFIX = "Parichayalu-auto-"
         private const val JOB = 1
         private const val WAIT = 15 * 60_000L
+        /** After a failure: half an hour, then an hour, two, four, and every five from then on. */
+        private const val AGAIN = 30 * 60_000L
         private const val DEADLINE = 6 * 3_600_000L
     }
 }
 
 class BackupJob : JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
-        Thread { AutoBackup(applicationContext).run(); jobFinished(p, false) }.start()
+        Thread { val b = AutoBackup(applicationContext); jobFinished(p, !b.run() && b.failing) }.start() // a folder that was away for a while is tried again
         return true
     }
     override fun onStopJob(p: JobParameters) = true

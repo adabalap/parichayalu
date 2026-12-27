@@ -124,3 +124,21 @@ Off unless the person makes this their phone app. Then Android binds `CallServic
 - The database on disk is unreadable without its key.
 - People marked "Nothing" are never published, and turning sharing off removes everything the app added and nothing else.
 - A shared contact card never includes notes, links, groups or dates.
+
+## Trash and how long history lasts
+
+The trash is not a separate store. `ContactStore.gone` reads it from the history: whoever's last change took them out of the book, unless they were joined into someone else. Restoring is an ordinary change, so it can be undone. `forget` removes a person from every change, for good.
+`prune` runs once a day and lets go of changes older than a year, but never of anything after a marked point, because going back to a point needs every change since. The newest change is always kept, so its number is never used twice.
+
+## Settings in a backup
+
+`data/Setup.kt` names every setting that travels. A new setting that should survive a new phone must be added to its list. Things tied to one phone (the lock, sharing, accounts, keys) stay out. In the file they are one `SETUP:` line before the first contact, which older versions and the web page skip.
+An empty book takes the settings at once. A book in use asks first.
+
+## Calls through other apps
+
+Android reports success even when the other app ignores a request to call. `AppModel.handOver` therefore waits up to three seconds for this app's window to lose focus. If it doesn't, the chat opens instead, and the log says so.
+
+## Saying no to details from other apps
+
+`refused` holds "person|number" for whatever was deleted here or unticked under Sync. `Elsewhere.additions` leaves those out.

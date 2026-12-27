@@ -48,7 +48,7 @@ Pushing to `main` does both, runs the app on an emulator, and puts an unsigned b
 
 ## Good to know
 
-- Backups hold people, not the undo history. The format is described in `core/.../Backup.kt`.
+- Backups hold people and how the app is set up, not the undo history or the trash. The format is described in `core/.../Backup.kt`.
 - The history keeps deleted people until you clear it.
 - Phone matching assumes India for numbers without a country code.
 - vCards nested inside vCards (`AGENT`, rare) are not supported.

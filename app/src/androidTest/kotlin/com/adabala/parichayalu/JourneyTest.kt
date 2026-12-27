@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.adabala.parichayalu.core.*
 import com.adabala.parichayalu.data.Vault
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -127,7 +128,7 @@ class JourneyTest {
         assertEquals("లక్ష్మి", m.find("laxmi").first().label)
         rule.onNode(hasSetTextAction()).performTextReplacement("plumber kompally"); sees("Yadagiri"); shot("08-search")
         rule.onNode(hasSetTextAction()).performTextReplacement(""); rule.onNodeWithText("Yadagiri").performTouchInput { longClick() }; tap("Dr. Prasad"); sees("2 selected"); shot("08b-select")
-        rule.onNodeWithContentDescription("Add to a group").performClick(); rule.onNodeWithText("New group").performTextInput("Useful"); tap("Add"); until("a group of two") { m.groups == listOf("Useful") && m.people.count { "Useful" in it.groups } == 2 }
+        rule.onNodeWithContentDescription("Add to a group").performClick(); rule.onNodeWithText("Find a group, or name a new one").performTextInput("Useful"); tap("Make \u201cUseful\u201d"); shot("150-groups"); tap("Done"); until("a group of two") { m.groups == listOf("Useful") && m.people.count { "Useful" in it.groups } == 2 }
         ui { m.notice = null }; tap("Everyone"); sees("New group"); shot("08d-groups"); tap("Useful"); sees("2 people"); shot("08c-group"); tap("Useful"); tap("Everyone")
 
         // 5b. The side menu, a group from start to finish, and the flower
@@ -370,15 +371,18 @@ class JourneyTest {
         ui { m.shareNames(false) }; until("withdrawn") { callerId("+919848000077") == null }
         assertEquals("the phone's own contacts are untouched", "Ravi Teja", callerId("9848000002"))
 
-        // 8. Backup, wrong passphrase, restore, export
+        // 8. Backup, wrong passphrase, restore, export. The settings travel with the people
+        ui { m.setSpeed('7', "+919848000001"); m.layOut(4) }; val home = m.close.map { it.id }
         val file = Uri.fromFile(File(app.cacheDir, "b.prchbk")); ui { m.backUp(file, "correct horse battery") }; until("backup") { m.lastBackup != null }
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; shot("13-restore"); ui { m.restore("wrong passphrase") }; until("refusal") { m.notice?.text?.startsWith("Wrong passphrase") == true }
-        val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }
+        val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }; ui { m.setSpeed('7', null); m.layOut(3) }
         ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size && m.busy == null }; assertEquals(all.toSet(), m.people.toSet())
+        assertEquals("+919848000001", m.speed['7']); assertEquals(4, m.across); assertEquals(home, m.close.map { it.id }); ui { m.layOut(0) }
         val csv = File(app.cacheDir, "g.csv"); ui { m.export(Uri.fromFile(csv), Export.GOOGLE) }; until("export") { csv.exists() && csv.length() > 100 && m.busy == null }
         ui { m.tab(Screen.Organise) }; shot("15-organise"); tap("History and undo"); sees("Deleted"); shot("14-history")
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery"); m.home(); m.go(Screen.People()) } // moving on while it works
         until("second restore") { m.busy == null && m.sealed == null }; assertEquals(Screen.People(), m.stack.last()); assertEquals(all.size, m.people.size)
+        sees("Bring back your settings too?"); shot("153-settings-back"); tap("Bring back"); until("tiles again") { m.across == 4 && m.offered == null }; ui { m.layOut(0); m.setSpeed('7', null); m.notice = null }
 
         // 8b. Copying hundreds of awkward entries loses nobody
         val had = m.people.size; crowd(400)
@@ -446,6 +450,25 @@ class JourneyTest {
                 assertTrue("hue $h dark $dark pair $i ${com.adabala.parichayalu.ui.contrast(a, b)}", com.adabala.parichayalu.ui.contrast(a, b) >= 4.5f) }
         }
         com.adabala.parichayalu.ui.Rainbow.forEach { assertTrue(com.adabala.parichayalu.ui.contrast(it.on, it.fill) >= 3f) }
+
+        // 10b. The trash: back again, or gone for good
+        ui { m.home(); m.save(Contact(id = "bin1", name = Name(given = "Zoya", family = "Test"), phones = listOf(Entry("9848055501", "mobile")), notes = listOf("Tailor"), groups = listOf("Useful"))); m.save(Contact(id = "bin2", name = Name(given = "Zubin", family = "Test"), phones = listOf(Entry("9848055502", "mobile")))) }
+        until("both") { m.person("bin1") != null && m.person("bin2") != null }; val zoya = m.person("bin1"); ui { m.delete(listOf("bin1", "bin2"), "2 deleted") }; until("deleted") { m.notice?.text == "2 deleted" }
+        ui { m.notice = null; m.go(Screen.Trash) }; sees("Zoya Test"); shot("151-trash"); tap("Zoya Test"); sees("1 selected"); shot("151b-trash-picked"); tap("Restore"); until("Zoya is back") { m.person("bin1") == zoya && m.trash?.none { it.who.id == "bin1" } == true && m.trash!!.any { it.who.id == "bin2" } }
+        tap("Zubin Test"); sees("1 selected"); rule.onNodeWithContentDescription("Delete for good").performClick(); sees("for good?"); shot("151c-trash-sure"); tap("Delete for good"); until("Zubin is gone") { m.trash!!.none { it.who.id == "bin2" } }; assertTrue(Vault.shared(app).since(0).none { "bin2" in it.before || "bin2" in it.after }); assertTrue("others stay", Vault.shared(app).gone(0).isNotEmpty())
+        // changes older than the limit go, with their photos, and the newest number is never given out twice
+        val top = Vault.shared(app).lastChangeId(); ui { m.notice = null }
+
+        // 10c. Many groups: Edit shows only their own, and the rest are one tap away
+        ui { listOf("Badminton", "Book club", "Carpool", "Choir", "Clients", "Doctors", "Gym", "Landlords", "School parents", "Suppliers", "Temple", "Trekking").forEach { m.makeGroup(it) }; m.home(); m.go(Screen.Edit(m.person("bin1")!!, false)) }
+        rule.onNodeWithText("Add to a group").performScrollTo(); assertTrue(rule.onAllNodesWithText("Trekking").fetchSemanticsNodes().isEmpty()); shot("152-edit-groups"); tap("Add to a group"); sees("Badminton"); shot("152b-pick"); rule.onNodeWithText("Find a group, or name a new one").performTextInput("tre"); tap("Trekking"); shot("152c-pick-found"); tap("Done"); sees("Trekking"); shot("152d-edit-groups"); tap("Save"); until("two groups") { m.person("bin1")!!.groups.toSet() == setOf("Useful", "Trekking") }
+
+        // 10d. A swipe waits before it calls, and an app that ignores a call is noticed
+        ui { m.notice = null; m.tab(Screen.People(group = "Trekking")) }; sees("Zoya Test"); rule.onNodeWithText("Zoya Test").performTouchInput { swipe(centerLeft, centerLeft.copy(x = centerLeft.x + 700f), 300) }; sees("Calling Zoya Test"); shot("154-swipe"); tap("Cancel"); Thread.sleep(2500); assertNull(m.notice); assertTrue(rule.onAllNodesWithText("Calling Zoya Test").fetchSemanticsNodes().isEmpty())
+        until("the window in front") { m.inFront }; var talked = 0; kotlinx.coroutines.MainScope().launch { m.handOver(Way.WHATSAPP, zoya!!, { true }, { talked++; false }, { }) }; until("said so") { m.notice?.text == "WhatsApp didn't start the call to Zoya Test" }; assertEquals(1, talked); shot("155-no-call")
+        assertTrue("WhatsApp call: took the call but did nothing" in com.adabala.parichayalu.data.Trail.read()); ui { m.notice = null; m.delete(listOf("bin1"), "gone") }; until("gone") { m.notice?.text == "gone" }
+        ui { m.notice = null; listOf("Badminton", "Book club", "Carpool", "Choir", "Clients", "Doctors", "Gym", "Landlords", "School parents", "Suppliers", "Temple", "Trekking").forEach { m.dropGroup(it) }; m.notice = null; m.home() }
+        Vault.shared(app).let { v -> val kept = v.all().toSet(); assertTrue(top > 0 && v.lastChangeId() > top); val n = v.prune(System.currentTimeMillis() + 1000); assertEquals("a marked point keeps what came after it, or else only the newest is left", kept, v.all().toSet()); assertTrue("$n", n > 0); assertTrue(v.past().isNotEmpty()) }
 
         // 11. A shared card reaches the other app without the notes
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }

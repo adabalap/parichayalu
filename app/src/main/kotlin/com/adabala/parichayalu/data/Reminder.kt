@@ -51,7 +51,8 @@ object Reminder {
     /** Shows today's note once, then sets the next. Slow; never call it on the main thread. */
     fun ring(c: Context) = try {
         val people = Vault.shared(c).all().filter { !it.archived }; val today = LocalDate.now(); val list = lines(people, today)
-        if (list.isNotEmpty() && prefs(c).getString("said", null) != today.toString()) {
+        if (!c.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) { if (list.isNotEmpty()) Trail.note("Morning note: notifications are off") }
+        else if (list.isNotEmpty() && prefs(c).getString("said", null) != today.toString()) {
             val n = c.getSystemService(NotificationManager::class.java)
             n.createNotificationChannel(NotificationChannel(CHANNEL, "Morning reminders", NotificationManager.IMPORTANCE_DEFAULT))
             val open = Intent(c, MainActivity::class.java).apply { if (list.size == 1) setAction(HomeScreen.OPEN).putExtra("id", list[0].first.id) else setAction(Intent.ACTION_MAIN) }

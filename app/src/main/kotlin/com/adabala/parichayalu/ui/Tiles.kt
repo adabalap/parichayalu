@@ -33,9 +33,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -117,13 +119,16 @@ private fun Tile(p: Contact, telugu: Boolean, across: Int, modifier: Modifier) {
     }
 }
 
-/** Swipe right to call, left to write, as on most phones. */
+/** Swipe right to call, left to write, as on most phones. A call waits two seconds, so a slip of the thumb can be taken back. */
 @Composable
-fun Swipe(onCall: (() -> Unit)?, onWrite: (() -> Unit)?, content: @Composable () -> Unit) {
+fun Swipe(who: String, onCall: (() -> Unit)?, onWrite: (() -> Unit)?, content: @Composable () -> Unit) {
     if (onCall == null && onWrite == null) { content(); return }
     val c = LocalPalette.current
     var x by remember { mutableFloatStateOf(0f) } // moved directly, so where the finger let go is always known
     val far = with(LocalDensity.current) { 96.dp.toPx() }
+    var calling by remember { mutableStateOf(false) }
+    val call by rememberUpdatedState(onCall)
+    if (calling) LaunchedEffect(Unit) { kotlinx.coroutines.delay(2000); calling = false; call?.invoke() }
     Box(Modifier.semantics { customActions = listOfNotNull(onCall?.let { CustomAccessibilityAction("Call") { it(); true } }, onWrite?.let { CustomAccessibilityAction("Message") { it(); true } }) }) {
         val v = x
         if (v != 0f) Row(Modifier.matchParentSize().background(if (v > 0) Color(0xFF1E8E3E) else Color(0xFF1A73E8)).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (v > 0) Arrangement.Start else Arrangement.End) {
@@ -131,8 +136,13 @@ fun Swipe(onCall: (() -> Unit)?, onWrite: (() -> Unit)?, content: @Composable ()
         }
         Box(Modifier.offset { IntOffset(x.roundToInt(), 0) }.background(if (v == 0f) Color.Transparent else c.ground).draggable(rememberDraggableState { d -> x = (x + d).coerceIn(if (onWrite == null) 0f else -far * 1.3f, if (onCall == null) 0f else far * 1.3f) }, Orientation.Horizontal, onDragStopped = {
             val end = x
-            if (end >= far) onCall?.invoke() else if (end <= -far) onWrite?.invoke()
+            if (end >= far && onCall != null) calling = true else if (end <= -far) onWrite?.invoke()
             androidx.compose.animation.core.animate(end, 0f, animationSpec = spring(0.9f, 700f)) { now, _ -> x = now }
         })) { content() }
+        if (calling) Row(Modifier.matchParentSize().background(Color(0xFF1E8E3E)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { }.padding(start = 24.dp, end = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.CALL.icon, null, tint = Color.White)
+            Text("Calling $who", style = Type.strong, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 16.dp))
+            androidx.compose.material3.TextButton({ calling = false }) { Text("Cancel", color = Color.White, style = Type.strong) }
+        }
     }
 }

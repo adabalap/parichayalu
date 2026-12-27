@@ -33,6 +33,9 @@ class PhoneContacts(private val context: Context) {
     private fun skips(type: String?, name: String?) = type == PhoneSync.TYPE || skip.isNotEmpty() && PhoneAccounts.key(type.orEmpty(), name.orEmpty()) in skip
     private val resolver get() = context.contentResolver
 
+    /** Changes whenever anyone on the phone is added, changed or removed. Much quicker than reading them all. */
+    fun mark(): String = resolver.query(Contacts.CONTENT_URI, arrayOf(Contacts.CONTACT_LAST_UPDATED_TIMESTAMP), null, null, null)?.use { var max = 0L; while (it.moveToNext()) max = maxOf(max, it.getLong(0)); "${it.count} $max" }.orEmpty()
+
     fun list(): List<PhonePerson> {
         val ours = HashSet<Long>() // ours, or from an account that isn't wanted
         val others = HashSet<Long>()

@@ -160,7 +160,7 @@ fun PeopleScreen(m: AppModel) {
             items(part.people, key = { part.title + "\n" + it.id }) { p ->
                 val on = p.id in picked
                 val first = p.main?.takeIf { picked.isEmpty() }
-                Swipe(first?.let { { m.call(ctx, p) } }, first?.let { n -> { ctx.write(n); Unit } }) {
+                Swipe(p.label, first?.let { { m.call(ctx, p) } }, first?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = { toggle(p.id) }) { if (picked.isEmpty()) m.go(Screen.Person(p.id)) else toggle(p.id) }.semantics { if (picked.isNotEmpty()) selected = on },
                     supportingContent = (when (b.order) { Order.COMPANY -> p.company.ifBlank { "No company" }; Order.AREA -> p.area.ifBlank { "No area" }; Order.LAST, Order.LONGEST -> m.talks.last(p)?.let { "Last call " + whenCalled(it) } ?: "Not in your call list"; Order.MOST -> m.talks.count(p).let { if (it == 1) "1 call" else "$it calls" }; else -> null }.takeIf { query.isBlank() } ?: about(p))?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
@@ -187,14 +187,14 @@ fun PeopleScreen(m: AppModel) {
         if (letters) LetterRail(starts.keys.toList(), Modifier.align(Alignment.TopEnd).padding(bottom = 88.dp)) { l -> scope.launch { state.scrollToItem(starts.getValue(l)) } }
         }
     }
-    if (grouping) GroupDialog(m, { grouping = false }) { g -> m.saveAll(chosen.map { it.copy(groups = it.groups + g) }, "Added to $g"); b.picked = emptySet() }
+    if (grouping) GroupSheet(m, emptyList(), { grouping = false }) { l -> m.saveAll(chosen.map { it.copy(groups = (it.groups + l).distinct()) }, addedTo(l)); b.picked = emptySet() }
     group?.let { g ->
         if (renaming) NameDialog("Rename $g", "Rename", g, { renaming = false }) { name -> if (!isArchive(name)) b.group = name; m.renameGroup(g, name) }
         if (dividing) DivideDialog(m, g) { dividing = false; b.path = emptyList() }
         if (ringing) ToneSheet(m, Whose.Group(g), g) { ringing = false }
         if (dropping) Ask("Remove $g?", "Only the group goes. Everyone in it stays in your book.", "Remove", { dropping = false; show(null); m.dropGroup(g) }) { dropping = false }
     }
-    if (deleting) Ask("Delete ${if (chosen.size == 1) chosen[0].label else "${chosen.size} people"}?", "You can bring them back from History.", "Delete", { deleting = false; m.delete(chosen.map { it.id }, "${chosen.size} deleted"); b.picked = emptySet() }) { deleting = false }
+    if (deleting) Ask("Delete ${if (chosen.size == 1) chosen[0].label else "${chosen.size} people"}?", "You can bring them back from Trash.", "Delete", { deleting = false; m.delete(chosen.map { it.id }, "${chosen.size} deleted"); b.picked = emptySet() }) { deleting = false }
     if (choosing) GroupSheet(m, group, { choosing = false }, ::show)
     if (emptying) ClearSheet(m, inside, { emptying = false }) { emptying = false }
     if (filtering) FilterSheet(m, b) { filtering = false }
@@ -312,16 +312,38 @@ fun MembersScreen(m: AppModel, group: String) {
     }
 }
 
+/**
+ * Choosing groups from a list that may be long: search it, tick as many as fit, or type a name that isn't there yet.
+ * [on] are ticked to begin with and come first, then the groups with the most people.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupDialog(m: AppModel, close: () -> Unit, onPick: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = close, title = { Text("Add to a group") }, dismissButton = { TextButton(close) { Text("Cancel") } }, confirmButton = { TextButton({ onPick(m.groups.firstOrNull { it.equals(name.trim(), true) } ?: name.trim()); close() }, enabled = name.isNotBlank()) { Text("Add") } }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Field("New group", name, { name = it }, caps = KeyboardCapitalization.Words)
-            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { (m.groups + Ideas.filter { i -> m.groups.none { it.equals(i, true) } }).forEach { g -> SuggestionChip({ onPick(g); close() }, { Text(g) }) } }
+fun GroupSheet(m: AppModel, on: List<String>, close: () -> Unit, onDone: (List<String>) -> Unit) {
+    val c = LocalPalette.current
+    var text by remember { mutableStateOf("") }
+    var ticked by remember { mutableStateOf(on.toSet()) }
+    var made by remember { mutableStateOf(emptyList<String>()) }
+    val counts = remember { m.people.flatMap { it.groups }.groupingBy { it }.eachCount() }
+    val ideas = remember { if (m.groups.size > 5) emptyList() else Ideas.filter { i -> m.groups.none { it.equals(i, true) } } }
+    val all = remember(made) { made + ((m.groups + on).distinct().sortedWith(compareBy({ it !in on }, { -(counts[it] ?: 0) }, { it.lowercase() })) + ideas).filter { it !in made } }
+    val word = text.trim(); val shown = if (word.isEmpty()) all else Telugu.fold(word).let { w -> all.filter { w in Telugu.fold(it) || it.contains(word, true) } }
+    fun make() { made = listOf(word) + made; ticked = ticked + word; text = "" }
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.scheme.surfaceContainerLow) {
+        Row(Modifier.padding(start = 24.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Groups", style = Type.head, color = c.ink, modifier = Modifier.weight(1f))
+            Button({ val typed = word.takeIf { it.isNotEmpty() && shown.isEmpty() }; onDone(all.filter { it in ticked } + listOfNotNull(typed)); close() }, enabled = ticked != on.toSet() || word.isNotEmpty() && shown.isEmpty()) { Text("Done") }
         }
-    })
+        Field("Find a group, or name a new one", text, { text = it }, Modifier.padding(horizontal = 16.dp), caps = KeyboardCapitalization.Words)
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+            if (word.isNotEmpty() && all.none { it.equals(word, true) }) item(key = "\nnew") { ListItem({ Text("Make \u201c$word\u201d") }, Modifier.clickable(role = Role.Button, onClick = ::make), leadingContent = { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = Clear) }
+            items(shown, key = { it }) { g -> val yes = g in ticked; val n = counts[g] ?: 0
+                ListItem({ Text(g, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.toggleable(yes, role = Role.Checkbox) { ticked = if (it) ticked + g else ticked - g },
+                    supportingContent = { Text(if (n == 0) "New" else if (n == 1) "1 person" else "$n people") }, leadingContent = { Mark(Glyph.TAG, c.hue(g), 34.dp) }, trailingContent = { Checkbox(yes, null) }, colors = Clear) }
+        }
+    }
 }
+/** "Added to Work", or to however many. */
+fun addedTo(l: List<String>) = if (l.size == 1) "Added to ${l[0]}" else "Added to ${l.size} groups"
 
 fun Context.write(number: String) = open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
 
@@ -443,8 +465,8 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
     if (noting) NoteDialog(m, p, words) { noting = false }
     if (writing) MessageDialog(m, p) { writing = false }
     if (linking) LinkDialog(m, p) { linking = false }
-    if (grouping) GroupDialog(m, { grouping = false }) { g -> m.save(p.copy(groups = p.groups + g), "Added to $g") }
-    if (deleting) Ask("Delete ${p.label}?", "They leave your book" + (if (m.sharing) ", caller ID and WhatsApp" else "") + ". You can bring them back from History.", "Delete", { deleting = false; m.back(); m.delete(listOf(p.id), "${p.label} deleted") }) { deleting = false }
+    if (grouping) p.groups.filterNot(::isArchive).let { had -> GroupSheet(m, had, { grouping = false }) { l -> m.save(p.copy(groups = p.groups.filter(::isArchive) + l), (l - had.toSet()).let { new -> if (new.isEmpty() || (had - l.toSet()).isNotEmpty()) "Groups changed" else addedTo(new) }) } }
+    if (deleting) Ask("Delete ${p.label}?", "They leave your book" + (if (m.sharing) ", caller ID and WhatsApp" else "") + ". You can bring them back from Trash.", "Delete", { deleting = false; m.back(); m.delete(listOf(p.id), "${p.label} deleted") }) { deleting = false }
 }
 
 /** One line of someone's details, and what tapping it does. */

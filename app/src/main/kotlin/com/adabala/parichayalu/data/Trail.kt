@@ -21,6 +21,12 @@ object Trail {
         note("Started $v on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (${Build.VERSION.SDK_INT})")
     }
 
+    /** The last thing a crash does is leave a line here, so it can be found later. Android still closes the app as usual. */
+    fun catchCrashes() {
+        val usual = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e -> runCatching { note("CRASH: " + fault(e) + (generateSequence(e.cause) { it.cause }.take(5).lastOrNull()?.let { "; at the root, " + fault(it) } ?: "")) }; usual?.uncaughtException(t, e) }
+    }
+
     @Synchronized fun note(what: String) {
         android.util.Log.i("Parichayalu", what)
         val f = file ?: return

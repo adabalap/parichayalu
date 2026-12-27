@@ -118,7 +118,7 @@ fun CallsScreen(m: AppModel) {
                 val name = who?.label ?: m.nameOf(b.number)
                 val bad = b.latest.kind == CallKind.MISSED
                 val number = b.number.ifEmpty { null }
-                Swipe(number?.let { n -> { Line.call(ctx, n); Unit } }, number?.let { n -> { ctx.write(n); Unit } }) {
+                Swipe(name, number?.let { n -> { Line.call(ctx, n); Unit } }, number?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(name + if (b.entries.size > 1) " (${b.entries.size})" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (bad || spam) c.scheme.error else c.ink) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Remove", onLongClick = { removing = b }) { if (who != null) m.go(Screen.Person(who.id)) else if (spam || b.number.isEmpty()) removing = b else m.go(Screen.Edit(m.stranger(b.number), isNew = true)) },
                     supportingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Arrow(b.latest.kind); Text(listOfNotNull(whenCalled(b.latest.at), if (who?.archived == true) "archived" else null, b.latest.seconds.takeIf { it > 0 }?.let(::clock), if (said != null && !spam && said.name.isNotEmpty()) "tap to save" else null).joinToString(", "), Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) } },

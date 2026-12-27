@@ -194,9 +194,8 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
             }
             Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (m.groups + groups).filterNot(::isArchive).distinct().sorted().forEach { g -> val on = g in groups
-                    FilterChip(on, { if (on) groups -= g else groups += g }, { Text(g) }, leadingIcon = if (on) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
-                AssistChip({ grouping = true }, { Text(if (m.groups.isEmpty()) "Add to a group" else "New group") }, leadingIcon = { Icon(Glyph.ADD.icon, null, Modifier.size(18.dp)) })
+                groups.filterNot(::isArchive).distinct().forEach { g -> InputChip(true, { groups -= g }, { Text(g, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Remove from $g", Modifier.size(18.dp)) }) }
+                AssistChip({ grouping = true }, { Text("Add to a group") }, leadingIcon = { Icon(Glyph.ADD.icon, null, Modifier.size(18.dp)) })
             }
             if (!more && addresses.isEmpty()) Link("Address, past companies, other dates", { more = true; if (addresses.isEmpty()) addresses += Address(label = "home") }, glyph = Glyph.ADD)
             else {
@@ -248,7 +247,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
         photo?.let { p -> Way(Glyph.EDIT, "Edit this photo") { again = p }; Way(Glyph.DELETE, "Remove it") { photo = null } }
     }
     cropping?.let { uri -> CropDialog({ load(it, uri) }, true, { cropping = null; m.notice = Notice("That picture could not be opened") }, { cropping = null }) { photo = it; cropping = null } }
-    if (grouping) GroupDialog(m, { grouping = false }) { g -> if (g !in groups) groups += g }
+    if (grouping) GroupSheet(m, groups.filterNot(::isArchive).distinct(), { grouping = false }) { l -> val aside = groups.filter(::isArchive); groups.clear(); groups += aside + l }
     if (leaving) Ask("Leave without saving?", "Your changes to ${now.label.ifEmpty { "this person" }} will be lost.", "Leave", { leaving = false; m.keepDraft(null); m.back() }) { leaving = false }
 }
 

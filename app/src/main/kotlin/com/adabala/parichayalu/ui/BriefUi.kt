@@ -80,6 +80,8 @@ fun BriefPanel(m: AppModel) {
         m.lapsed.take(2).forEach { p -> add(Item("${p.label} was temporary", "Still need them?", p, null, Glyph.HISTORY, Amber, "Decide", { m.go(Screen.Person(p.id)) })) }
         m.draft?.let { d -> add(0, Item("You didn't finish " + if (d.isNew) "adding ${d.now.label}" else "editing ${d.now.label}", "Nothing you typed was lost", d.now, null, Glyph.EDIT, Violet, "Continue", { m.resume(d) }, aside = { m.keepDraft(null) })) }
         // the book itself
+        if (m.bellOff && !m.bellAside) { val his = m.people.any { it.followUps.isNotEmpty() }; if (his || m.mornings && m.upcoming.isNotEmpty())
+            add(if (his) 0 else size, Item("Reminders can't show", "Notifications are off for this app", null, null, Glyph.DATE, Red, "Turn on", { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, ctx.packageName).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }, aside = m::leaveBellOff)) }
         if (m.autoFailing) add(0, Item("Your last automatic backup didn't work", null, null, null, Glyph.HISTORY, Red, "Fix", { m.tab(Screen.Organise) }))
         if (m.arrivals.isNotEmpty()) add(Item(if (m.arrivals.size == 1) "Someone new on your phone" else "${m.arrivals.size} new people on your phone", null, null, null, Glyph.PERSON, Blue, "Look", { m.go(Screen.Arrivals) }))
         if (m.shared.isNotEmpty()) add(Item(if (m.shared.size == 1) "One number is on several people" else "${m.shared.size} numbers are on several people", null, null, null, Glyph.CALL, Amber, "Sort out", { m.go(Screen.Same) }))

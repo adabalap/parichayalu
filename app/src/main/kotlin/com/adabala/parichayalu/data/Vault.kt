@@ -6,7 +6,9 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.adabala.parichayalu.core.Change
 import com.adabala.parichayalu.core.Contact
+import com.adabala.parichayalu.core.ContactBook
 import com.adabala.parichayalu.core.ContactStore
+import com.adabala.parichayalu.core.Gone
 import com.adabala.parichayalu.core.Past
 import com.adabala.parichayalu.core.Photo
 import com.adabala.parichayalu.core.VCard
@@ -35,6 +37,7 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         db.execSQL("CREATE TABLE IF NOT EXISTS change_item (change_id INTEGER NOT NULL, contact_id TEXT NOT NULL, before TEXT, after TEXT, PRIMARY KEY (change_id, contact_id))")
         // A photo in the history is kept once, however many changes the person was part of. Without this, one change to everyone doubled the book
         db.execSQL("CREATE TABLE IF NOT EXISTS old_photo (hash TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS change_item_contact ON change_item (contact_id, change_id)") // finding who was deleted, and when
         db.version = 1
         val cards = ArrayList<String>()
         db.rawQuery("SELECT card FROM contact", null).use { while (it.moveToNext()) cards += it.getString(0) }
@@ -91,7 +94,7 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
             val id = arrayOf(h.id.toString()); val names = ArrayList<String>()
             db.rawQuery("SELECT COALESCE(after, before) FROM change_item WHERE change_id = ? ORDER BY after IS NULL LIMIT 2", id).use { while (it.moveToNext()) read(it.getString(0))?.let { c -> names += c.label } }
             h.copy(names = names, count = db.rawQuery("SELECT COUNT(*) FROM change_item WHERE change_id = ?", id).use { it.moveToFirst(); it.getInt(0) })
-        }
+        }.filter { it.count > 0 || it.action.startsWith(ContactBook.MARK) }
     }
 
     override fun since(id: Long): List<Change> {
@@ -114,9 +117,43 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         }
     }
 
-    override fun born(): Map<String, Long> = db.rawQuery("SELECT contact_id, MIN(change_id) FROM change_item GROUP BY contact_id", null).use { val out = HashMap<String, Long>(); while (it.moveToNext()) out[it.getString(0)] = it.getLong(1); out }
+    override fun born(): Map<String, Long> = db.rawQuery("SELECT contact_id, MIN(change_id) FROM change_item WHERE before IS NULL GROUP BY contact_id", null).use { val out = HashMap<String, Long>(); while (it.moveToNext()) out[it.getString(0)] = it.getLong(1); out }
 
     override fun lastChangeId(): Long = db.rawQuery("SELECT COALESCE(MAX(id), 0) FROM change", null).use { it.moveToFirst(); it.getLong(0) }
+
+    @Synchronized override fun gone(since: Long): List<Gone> {
+        val out = ArrayList<Gone>()
+        db.rawQuery("SELECT i.before, c.at FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.after IS NULL AND i.before IS NOT NULL AND c.at >= ? AND c.action <> 'Merged' AND i.change_id = (SELECT MAX(change_id) FROM change_item WHERE contact_id = i.contact_id) ORDER BY c.at DESC", arrayOf(since.toString()))
+            .use { while (it.moveToNext()) readPast(it.getString(0))?.takeIf { c -> c.id !in contacts }?.let { c -> out += Gone(c, it.getLong(1)) } }
+        return out
+    }
+
+    @Synchronized override fun forget(ids: List<String>) = inOneGo {
+        ids.filter { it !in contacts }.forEach { db.execSQL("DELETE FROM change_item WHERE contact_id = ?", arrayOf<Any>(it)) }
+        db.execSQL("DELETE FROM change WHERE id NOT IN (SELECT change_id FROM change_item) AND action NOT LIKE '${ContactBook.MARK}%' AND id < (SELECT MAX(id) FROM change)") // the newest number is kept, or it would be given out twice
+        dropPhotos()
+    }
+
+    @Synchronized override fun prune(before: Long): Int {
+        fun one(sql: String, vararg a: String) = db.rawQuery(sql, a).use { it.moveToFirst(); it.getLong(0) }
+        val from = minOf(before, one("SELECT COALESCE(MIN(at), ${Long.MAX_VALUE}) FROM change WHERE action LIKE '${ContactBook.MARK}%'"))
+        val n = one("SELECT COUNT(*) FROM change WHERE at < ? AND id < (SELECT MAX(id) FROM change)", from.toString()).toInt(); if (n == 0) return 0
+        inOneGo {
+            db.execSQL("DELETE FROM change_item WHERE change_id IN (SELECT id FROM change WHERE at < ? AND id < (SELECT MAX(id) FROM change))", arrayOf<Any>(from)); db.execSQL("DELETE FROM change WHERE at < ? AND id < (SELECT MAX(id) FROM change)", arrayOf<Any>(from))
+            dropPhotos()
+        }
+        return n
+    }
+
+    private fun inOneGo(block: () -> Unit) { db.beginTransaction(); try { block(); db.setTransactionSuccessful() } finally { db.endTransaction() } }
+
+    /** Photos no version points at any more. A card folds long lines, so they are joined up before looking. */
+    private fun dropPhotos() {
+        val all = HashSet<String>(); db.rawQuery("SELECT hash FROM old_photo", null).use { while (it.moveToNext()) all += it.getString(0) }; if (all.isEmpty()) return
+        val mark = Regex(Regex.escape(PAST) + "([0-9a-f]{64})"); val used = HashSet<String>()
+        db.rawQuery("SELECT before, after FROM change_item", null).use { while (it.moveToNext()) for (i in 0..1) if (!it.isNull(i)) mark.find(it.getString(i).replace("\r\n ", "").replace("\r\n\t", ""))?.let { m -> used += m.groupValues[1] } }
+        (all - used).forEach { db.execSQL("DELETE FROM old_photo WHERE hash = ?", arrayOf<Any>(it)) }
+    }
 
     /** Deleted people and old versions live on in the history until it is cleared. */
     fun clearHistory() {

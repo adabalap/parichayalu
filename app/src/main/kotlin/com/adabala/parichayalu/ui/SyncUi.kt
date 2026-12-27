@@ -43,7 +43,7 @@ fun SyncScreen(m: AppModel) {
             } }
             if (s != null && !s.nothing) Section("Found in other apps") {
                 if (m.arrivals.isNotEmpty()) Go(if (m.arrivals.size == 1) "1 new person" else "${m.arrivals.size} new people", "Saved by another app since you last looked", Glyph.PERSON, { m.go(Screen.Arrivals) })
-                if (s.more.isNotEmpty()) Go("More for ${if (s.more.size == 1) "1 person" else "${s.more.size} people"}", "Numbers or emails that another app has and you don't", Glyph.ADD, { m.go(Screen.Preview("Details from other apps", s.more)) })
+                if (s.more.isNotEmpty()) Go("More for ${if (s.more.size == 1) "1 person" else "${s.more.size} people"}", "Numbers or emails that another app has and you don't", Glyph.ADD, { m.go(Screen.Preview("Details from other apps", s.more, offers = true)) })
                 if (s.absent > 0) Go(if (s.absent == 1) "1 person isn't in your book" else "${s.absent} people aren't in your book", "Choose who to copy, if anyone", Glyph.CROWD, { m.go(Screen.Pick) })
             }
             if (m.hasWhatsApp || !m.onWhatsApp.isNullOrEmpty()) Section("WhatsApp") {

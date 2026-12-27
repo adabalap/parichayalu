@@ -116,7 +116,7 @@ fun HomeScreen(m: AppModel) {
             item(key = "all") { Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("All contacts", style = Type.head, color = c.ink); Text("${m.people.size}", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 10.dp).weight(1f)); Link("Sort and filter", { m.tab(Screen.People(group = EVERYONE)) }) } }
             items(m.people, key = { it.id }, contentType = { "person" }) { p ->
                 val n = p.main
-                Swipe(n?.let { { m.call(ctx, p) } }, n?.let { x -> { ctx.write(x); Unit } }) {
+                Swipe(p.label, n?.let { { m.call(ctx, p) } }, n?.let { x -> { ctx.write(x); Unit } }) {
                     ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.go(Screen.Person(p.id)) }, supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } }, leadingContent = { Face(p, 44.dp, m.teluguLetters) }, colors = Clear)
                 }
             }

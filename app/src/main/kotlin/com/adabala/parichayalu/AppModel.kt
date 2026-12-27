@@ -108,6 +108,7 @@ sealed interface Screen {
     data object Same : Screen
     data class Compare(val pair: Duplicate) : Screen
     data object History : Screen
+    data object Trash : Screen
     data object Settings : Screen
     data object Organise : Screen
     data object Log : Screen
@@ -116,7 +117,8 @@ sealed interface Screen {
     data class Qr(val id: String) : Screen
     data object Arrange : Screen
     /** Changes to many people, each one shown before it happens. */
-    data class Preview(val title: String, val edits: List<com.adabala.parichayalu.core.Edit>) : Screen
+    /** [offers] come from other apps, so whatever is unticked isn't offered again. */
+    data class Preview(val title: String, val edits: List<com.adabala.parichayalu.core.Edit>, val offers: Boolean = false) : Screen
     data object Tidy : Screen
     data object Rules : Screen
     data class Rule(val rule: com.adabala.parichayalu.core.Rule) : Screen
@@ -267,7 +269,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         jobTitle = d.work, company = d.company, addresses = if (d.area.isEmpty()) emptyList() else listOf(com.adabala.parichayalu.core.Address(extended = d.area)), groups = d.groups, notes = listOf(d.note).filter { it.isNotEmpty() }) }
 
     // ---------- rules ----------
-    var rules by mutableStateOf(prefs.getString("rules", "")!!.split('\u001e').mapNotNull { r -> r.lines().takeIf { it.size > 2 }?.let { l -> Rule.read(l.drop(2).joinToString("\n"), l[0], l[1] == "auto") } }); private set
+    var rules by mutableStateOf(readRules()); private set
+    private fun readRules() = prefs.getString("rules", "")!!.split('\u001e').mapNotNull { r -> r.lines().takeIf { it.size > 2 }?.let { l -> Rule.read(l.drop(2).joinToString("\n"), l[0], l[1] == "auto") } }
     private fun keepRules(l: List<Rule>) { rules = l; prefs.edit().putString("rules", l.joinToString("\u001e") { it.id + "\n" + (if (it.auto) "auto" else "") + "\n" + it.write() }).apply() }
     fun keepRule(r: Rule) {
         // "from now on" starts now: everyone already here has met the rule
@@ -423,11 +426,20 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun fits(c: Contact, traits: Set<Trait>) = traits.all { c.has(it, phones, talks) }
 
     /** Makes a change to many people at once. One undo takes it all back. */
-    fun change(edits: List<Edit>, done: String) { if (edits.isNotEmpty()) saveAll(edits.map { it.after }, done) }
+    fun change(edits: List<Edit>, done: String) { edits.forEach { removed(it.before, it.after) }; if (edits.isNotEmpty()) saveAll(edits.map { it.after }, done) }
     fun coded(list: List<Contact>): List<Edit> = list.mapNotNull { c -> com.adabala.parichayalu.core.edit(c, c.copy(phones = c.phones.map { e -> com.adabala.parichayalu.core.withCode(e.value, phones)?.let { e.copy(value = it) } ?: e })) }
 
     /** Saves an edit, then offers the same change for everyone else it fits. */
+    /** Numbers and emails the person has taken out here, or said no to. Other apps' copies of them are never offered again. */
+    private var refused: Set<String>
+        get() = prefs.getStringSet("refused", null).orEmpty()
+        set(v) { prefs.edit().putStringSet("refused", v).apply() }
+    private fun removed(before: Contact, now: Contact) { val no = Elsewhere.refused(before, now, phones); if (no.isNotEmpty()) refused = refused + no }
+    /** Turns down what [edits] would have added. */
+    fun refuse(edits: List<Edit>) { edits.forEach { removed(it.after, it.before) }; synced = synced?.let { s -> val ids = edits.map { it.before.id }.toSet(); s.copy(more = s.more.filter { it.before.id !in ids }) } }
+
     fun saveEdit(before: Contact, now: Contact, then: () -> Unit) {
+        removed(before, now)
         val others = people
         save(now) { then() }
         viewModelScope.launch {
@@ -454,10 +466,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         work(null) {
             val full = phones.normalize(number)
             val i = withContext(Dispatchers.IO) { runCatching { Ways.direct(context, way, full) }.onFailure { Trail.fault("looking for ${way.title}", it) }.getOrNull() }
-            if (i != null && Ways.start(from, i)) return@work
-            if (full.startsWith("+") && Ways.chat(context, way, full).any { Ways.start(from, it) }) notice = Notice(if (sharing) "${way.title.substringBefore(' ')} doesn't have ${c.label} yet, so their chat opened. Tap the call button there." else "To start the call at once, let ${way.title.substringBefore(' ')} see this person.", if (sharing) null else "Settings") { go(Screen.Settings) }
+            fun chat() = full.startsWith("+") && Ways.chat(context, way, full).any { Ways.start(from, it) }
+            if (i != null) { handOver(way, c, { Ways.start(from, i) }, ::chat) { Line.call(from, number) }; return@work }
+            Trail.note("${way.title}: no entry for this number on the phone")
+            if (chat()) notice = Notice(if (sharing) "${way.title.substringBefore(' ')} doesn't have ${c.label} yet, so their chat opened. Tap the call button there." else "To start the call at once, let ${way.title.substringBefore(' ')} see this person.", if (sharing) null else "Settings") { go(Screen.Settings) }
             else notice = Notice("${way.title} can't call this number")
         }
+    }
+
+    /** True while this app's own window is the one being used. */
+    var inFront = false
+    /**
+     * Starts a call in another app and makes sure something came of it. Android reports success even when the other app quietly ignores
+     * the request, for example when its entry for the person is out of date. Then their chat opens, or an ordinary call is offered.
+     */
+    suspend fun handOver(way: Way, c: Contact, start: () -> Boolean, chat: () -> Boolean, phone: () -> Unit) {
+        val app = way.title.substringBefore(' '); val opening = Notice("Opening ${way.title}")
+        notice = opening
+        val began = start(); if (began) for (n in 1..30) { if (!inFront) break; kotlinx.coroutines.delay(100) }
+        if (notice === opening) notice = null
+        if (began && !inFront) { Trail.note("${way.title}: opened"); return }
+        val talk = chat(); Trail.note("${way.title}: " + (if (began) "took the call but did nothing" else "refused the call") + if (talk) ", so the chat opened" else "")
+        if (talk) android.widget.Toast.makeText(context, "$app didn't start the call. Tap the call button in the chat.", android.widget.Toast.LENGTH_LONG).show()
+        else notice = Notice("$app didn't start the call to ${c.label}", "Phone call", phone)
     }
 
     // ---------- running work ----------
@@ -527,6 +558,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             untidy = withContext(Dispatchers.Default) { Tidy.find(list, phones) }.filter { it.key.substringBeforeLast(' ', it.key) !in fine }
             if (settled) kotlinx.coroutines.delay(600)
             settled = true; settledOn = today
+            if (prefs.getString("pruned", null) != today.toString()) { val n = withContext(io) { b.prune() }; prefs.edit().putString("pruned", today.toString()).apply(); if (n > 0) Trail.note("History: $n changes older than a year let go") }
             try { auto.changed(withContext(io) { vault!!.lastChangeId() }); if (sharing) share() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Trail.fault("sharing names", e) }
         }
@@ -534,7 +566,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- the flower on Home ----------
     /** Who sits on which petal, clockwise from the top. Null until the person arranges it: then it's their starred people. */
-    private var seats: List<String>? = prefs.getString("seats", null)?.split('\n')?.filter { it.isNotEmpty() }
+    private var seats: List<String>? = readSeats()
+    private fun readSeats() = prefs.getString("seats", null)?.split('\n')?.filter { it.isNotEmpty() }
     var arranged by mutableStateOf(seats != null); private set
     /** The opening bloom plays once, not on every visit. */
     var bloomed = false
@@ -595,7 +628,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** How each group divides itself, where the person chose. Otherwise it follows from the group's name. */
-    private var splits by mutableStateOf(prefs.getString("splits", "")!!.lines().filter { '\t' in it }.associate { l -> l.substringAfter('\t') to l.substringBefore('\t').split(',').mapNotNull { n -> By.entries.firstOrNull { it.name == n } } })
+    private var splits by mutableStateOf(readSplits())
+    private fun readSplits() = prefs.getString("splits", "")!!.lines().filter { '\t' in it }.associate { l -> l.substringAfter('\t') to l.substringBefore('\t').split(',').mapNotNull { n -> By.entries.firstOrNull { it.name == n } } }
     private fun keepSplits(s: Map<String, List<By>>) { splits = s; prefs.edit().putString("splits", s.entries.joinToString("\n") { (g, by) -> by.joinToString(",") + "\t" + g }).apply() }
     fun splitOf(group: String): List<By> = (splits[group] ?: Splits.usual(group)).filter { it != By.NONE }
     fun split(group: String, by: List<By>) = keepSplits(splits + (group to by.ifEmpty { listOf(By.NONE) }))
@@ -756,7 +790,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun undo(change: Long) = work(null) {
         val r = withContext(io) { book!!.undo(change) }
-        refresh(); HomeScreen.remember(context) { person(it) != null }; if (history != null) loadHistory()
+        refresh(); HomeScreen.remember(context) { person(it) != null }; if (history != null) loadHistory(); if (trash != null) loadTrash()
         notice = Notice(if (r is UndoResult.Done) "Undone" else "Someone in this change was edited later. Undo the later change first.")
     }
 
@@ -768,6 +802,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val id = withContext(io) { book!!.goBack(change) }
         refresh(); HomeScreen.remember(context) { person(it) != null }; loadHistory(); undoable(if (id == null) "Your book is already as it was then" else "Your book is as it was then", id)
     }
+
+    // ---------- the trash ----------
+    /** Deleted people who can still come back, latest first. Null until read. */
+    var trash by mutableStateOf<List<com.adabala.parichayalu.core.Gone>?>(null); private set
+    fun loadTrash() = viewModelScope.launch { trash = withContext(io) { book!!.gone() } }
+    fun untrash(list: List<Contact>) = work(null) {
+        val id = withContext(io) { book!!.restore(list.map { it.id }) }
+        refresh(); loadTrash(); undoable(if (list.size == 1) "${list[0].label} is back" else "${list.size} people are back", id)
+    }
+    /** For good. Nothing can bring them back except a backup. */
+    fun destroy(list: List<Contact>) = work(null) { withContext(io) { book!!.forget(list.map { it.id }) }; loadTrash(); if (history != null) loadHistory(); notice = Notice(if (list.size == 1) "${list[0].label} is gone for good" else "${list.size} people are gone for good") }
 
     fun loadHistory() = viewModelScope.launch { history = withContext(io) { book!!.history() } }
     fun clearHistory() = work("Clearing history") { withContext(io) { vault!!.clearHistory() }; loadHistory(); notice = Notice("History cleared") }
@@ -818,7 +863,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         undoableLater("Your Excel changes are in", store { book!!.fromSheet(now, gone) })
     }
 
-    private suspend fun addAll(r: ImportResult, from: Screen) {
+    private suspend fun addAll(r: ImportResult, from: Screen, more: String = "") {
         if (r.contacts.isEmpty()) { notice = Notice(r.problems.firstOrNull()?.reason ?: "There is nobody in this file"); return }
         val before = everyone.size
         val id = withContext(io) { book!!.import(r.contacts) }
@@ -826,15 +871,37 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val added = everyone.size - before
         homeFrom(from)
         if (r.problems.isNotEmpty()) go(Screen.Problems(r.problems))
-        undoable(if (added == 0) "Everyone in this file is already in your book" else "Added $added people", id)
+        undoable(if (added == 0) "Everyone in this file is already in your book" else "Added $added people$more", id)
     }
 
     fun restore(passphrase: String) = work("Unlocking the backup") {
         val file = sealed ?: return@work
         val from = stack.last()
-        val contacts = withContext(Dispatchers.Default) { Backup.open(file, passphrase.toCharArray()) }
+        val b = withContext(Dispatchers.Default) { Backup.openAll(file, passphrase.toCharArray()) }
         sealed = null
-        addAll(ImportResult(contacts, emptyList()), from)
+        val fresh = everyone.isEmpty() && b.setup.isNotEmpty()
+        val lost = if (fresh) arrange(b.setup, b.contacts.map { it.id }) else 0
+        addAll(ImportResult(b.contacts, emptyList()), from, if (!fresh) "" else " and your settings" + missing(lost))
+        // a book already in use keeps its own settings unless asked
+        if (!fresh && b.setup.isNotEmpty() && b.setup != com.adabala.parichayalu.data.Setup.write(context)) offered = b.setup
+    }
+    private fun missing(tones: Int) = if (tones == 0) "" else if (tones == 1) ". 1 ringtone isn't on this phone" else ". $tones ringtones aren't on this phone"
+
+    /** Settings from a backup, waiting for a yes. */
+    var offered by mutableStateOf<String?>(null)
+    fun takeOffered() { val s = offered ?: return; offered = null; work(null) { val lost = arrange(s, everyone.map { it.id }); gather(); regroup(); settle(); notice = Notice("Your settings are back" + missing(lost)) } }
+
+    /** Puts a backup's settings in place and reads them again. [ids] have met the rules already, so none runs on them now. */
+    private suspend fun arrange(setup: String, ids: List<String>): Int {
+        val lost = withContext(Dispatchers.IO) { try { com.adabala.parichayalu.data.Setup.read(context, setup) } catch (e: Exception) { Trail.fault("reading a backup's settings", e); 0 } }
+        prefs.edit().putStringSet("met", ids.toSet()).apply()
+        home = com.adabala.parichayalu.home(context); Countries.home = home; phones = Phones(); withContext(io) { vault?.let { book = ContactBook(it) } }
+        seats = readSeats(); arranged = seats != null; rules = readRules(); splits = readSplits(); speed = readSpeed(); replies = replies(context); tones = Tones.read(prefs.getString("tones", "")!!); me = prefs.getString("me", null)
+        look = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.MEDHA; hue = prefs.getFloat("hue", 200f); mode = Mode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: Mode.PHONE
+        across = prefs.getInt("across", 3); teluguLetters = prefs.getBoolean("telugu", true); whenAbroad = Way.entries.firstOrNull { it.name == prefs.getString("abroad", null) } ?: Way.WHATSAPP
+        mornings = prefs.getBoolean("mornings", true); briefOn = prefs.getBoolean("brief", true); bringIn = prefs.getBoolean("bringIn", false)
+        notSame.clear(); notSame += prefs.getStringSet("notSame", null).orEmpty(); sharedNames = SharedNames.all(context); com.adabala.parichayalu.ui.Letters.start(context)
+        return lost
     }
 
     // ---------- people other apps saved on the phone ----------
@@ -844,10 +911,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         get() = prefs.getStringSet("seen", null).orEmpty()
         set(v) { prefs.edit().putStringSet("seen", v).apply() }
 
-    fun checkPhone() = work(null) {
+    /** The phone's contacts and this book as they were at the last look. */
+    private var looked: Pair<String, List<Contact>>? = null
+    /** [soft] does nothing when neither has changed since the last look. */
+    fun checkPhone(soft: Boolean = false) = work(null) {
         while (!ready) kotlinx.coroutines.delay(50)
-        askWhatsApp()
         if (locked || !allowed(Manifest.permission.READ_CONTACTS)) return@work
+        val mark = withContext(Dispatchers.IO) { phone.mark() }; looked.let { l -> if (soft && l != null && l.first == mark && l.second === everyone) return@work }
+        askWhatsApp(); looked = mark to everyone
         val now = withContext(Dispatchers.IO) { phone.list() }
         if (!prefs.contains("seen")) { seen = now.map { it.bookId }.toSet(); return@work } // the first look only sets the starting point
         val here = everyone.map { it.id }.toSet()
@@ -917,7 +988,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (!allowed(Manifest.permission.READ_CONTACTS)) return@work
         checkPhone().join()
         val list = withContext(Dispatchers.IO) { phone.list() }; val others = withContext(Dispatchers.IO) { phone.outline(list) }; val mine = everyone
-        val more = withContext(Dispatchers.Default) { Elsewhere.additions(mine, others, phones).filter { !it.before.archived } }
+        val more = withContext(Dispatchers.Default) { Elsewhere.additions(mine, others, phones, refused).filter { !it.before.archived } }
         val ids = mine.map { it.id }.toSet(); val numbers = mine.flatMap { p -> p.phones.map { phones.normalize(it.value) } }.toSet(); val mails = mine.flatMap { p -> p.emails.map { it.value.trim().lowercase() } }.toSet(); val new = arrivals.map { it.bookId }.toSet()
         val absentees = withContext(Dispatchers.Default) { list.indices.filter { i -> val p = list[i]; val o = others[i]; p.bookId !in ids && p.bookId !in new && (o.phones.isNotEmpty() || o.emails.isNotEmpty()) && o.phones.none { phones.normalize(it) in numbers } && o.emails.none { it.trim().lowercase() in mails } } }
         askWhatsApp(); val wa = onWhatsApp.orEmpty()
@@ -960,7 +1031,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun stopAutoBackUp() { auto.turnOff(); readAuto() }
 
     fun backUp(to: Uri, passphrase: String) = work("Making the backup") {
-        val file = withContext(Dispatchers.Default) { Backup.create(everyone, passphrase.toCharArray()) }
+        val file = withContext(Dispatchers.Default) { Backup.create(everyone, passphrase.toCharArray(), com.adabala.parichayalu.data.Setup.write(context)) }
         writeChecked(to, file)
         lastBackup = LocalDate.now().toString()
         prefs.edit().putString("backup", lastBackup).apply()
@@ -1011,7 +1082,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun returned() {
         if (lockOn && leftAt > 0 && android.os.SystemClock.elapsedRealtime() - leftAt > 60_000) shut = true
         if (settledOn != null && settledOn != LocalDate.now()) settle() // a new day: birthdays and reminders have moved
-        readAuto(); checkPhone(); checkPhoneApp(); glance(); finish(); if (medha.hasKey) checkMedha()
+        readAuto(); checkPhone(soft = true); checkPhoneApp(); listenForBell(); glance(); finish(); if (medha.hasKey) checkMedha()
+    }
+
+    /** True when Android would swallow reminders because notifications are off. */
+    var bellOff by mutableStateOf(!com.adabala.parichayalu.data.Alarm.canShow(app)); private set
+    var bellAside by mutableStateOf(prefs.getBoolean("bellAside", false)); private set
+    fun leaveBellOff() { bellAside = true; prefs.edit().putBoolean("bellAside", true).apply() }
+    private fun listenForBell() {
+        val off = !com.adabala.parichayalu.data.Alarm.canShow(context); if (off == bellOff) return
+        bellOff = off; if (!off) { bellAside = false; prefs.edit().remove("bellAside").apply(); if (ready) settle() } // whatever was waiting rings now
     }
 
     // ---------- how Home looks ----------
@@ -1021,7 +1101,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- calls ----------
     /** Speed dial: hold 2 to 9 on the keypad. */
-    var speed by mutableStateOf(prefs.getString("speed", "")!!.lines().filter { it.length > 2 }.associate { it[0] to it.drop(2) }); private set
+    var speed by mutableStateOf(readSpeed()); private set
+    private fun readSpeed() = prefs.getString("speed", "")!!.lines().filter { it.length > 2 }.associate { it[0] to it.drop(2) }
     fun setSpeed(key: Char, number: String?) { speed = if (number == null) speed - key else speed + (key to number); prefs.edit().putString("speed", speed.entries.joinToString("\n") { "${it.key}=${it.value}" }).apply() }
 
     var replies by mutableStateOf(replies(app)); private set

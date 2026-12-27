@@ -13,7 +13,7 @@ class ParichayaluApp : Application() {
     override fun onCreate() {
         super.onCreate()
         System.loadLibrary("sqlcipher")
-        com.adabala.parichayalu.data.Trail.start(this)
+        com.adabala.parichayalu.data.Trail.start(this); com.adabala.parichayalu.data.Trail.catchCrashes()
         com.adabala.parichayalu.ui.Letters.start(this)
         com.adabala.parichayalu.core.Countries.home = home(this)
     }

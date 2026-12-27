@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); com.adabala.parichayalu.ui.Letters.look(this); model.returned() }
+    override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); model.inFront = has }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) model.left() }
 
     override fun onNewIntent(intent: Intent) {

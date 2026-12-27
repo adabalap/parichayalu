@@ -75,8 +75,14 @@ object Elsewhere {
         }
     }
 
-    /** Only ever adds. A number that is already on anyone here is left alone, so what was sorted out stays sorted out. */
-    fun additions(people: List<Contact>, others: List<Other>, phones: Phones = Phones()): List<Edit> {
+    /** Numbers and emails that are on [with] and not on [without], in the form [additions] is told to leave out. */
+    fun refused(with: Contact, without: Contact, phones: Phones = Phones()): Set<String> {
+        fun all(c: Contact) = (c.phones.map { phones.normalize(it.value) } + c.emails.map { it.value.trim().lowercase() }).filter { it.isNotEmpty() }.toSet()
+        return (all(with) - all(without)).map { "${with.id}|$it" }.toSet()
+    }
+
+    /** Only ever adds. [no] holds what the person has already said no to, or deleted here themselves. A number that is already on anyone here is left alone, so what was sorted out stays sorted out. */
+    fun additions(people: List<Contact>, others: List<Other>, phones: Phones = Phones(), no: Set<String> = emptySet()): List<Edit> {
         val numbers = HashMap<String, MutableSet<String>>(); val mails = HashMap<String, MutableSet<String>>(); val names = HashMap<String, MutableList<Contact>>()
         fun words(s: String) = Telugu.fold(s).split(Regex("[^\\p{L}\\p{M}\\p{N}]+")).filter { it.isNotEmpty() }
         people.forEach { c -> c.phones.forEach { numbers.getOrPut(phones.normalize(it.value)) { HashSet() } += c.id }; c.emails.forEach { mails.getOrPut(it.value.trim().lowercase()) { HashSet() } += c.id }; names.getOrPut(words(c.label).sorted().joinToString(" ")) { ArrayList() } += c }
@@ -87,7 +93,7 @@ object Elsewhere {
             val key = w.sorted().joinToString(" ")
             val id = shares.singleOrNull() ?: if (shares.isEmpty() && w.size > 1 && twice[key] == 1) names[key]?.singleOrNull()?.id else null
             val c = now[id ?: continue] ?: byId.getValue(id)
-            val p = o.phones.filter { phones.normalize(it).let { n -> n.length >= 7 && n !in numbers } }.distinctBy(phones::normalize); val e = o.emails.map { it.trim() }.filter { '@' in it && it.lowercase() !in mails }.distinctBy { it.lowercase() }
+            val p = o.phones.filter { phones.normalize(it).let { n -> n.length >= 7 && n !in numbers && "$id|$n" !in no } }.distinctBy(phones::normalize); val e = o.emails.map { it.trim() }.filter { '@' in it && it.lowercase() !in mails && "$id|${it.lowercase()}" !in no }.distinctBy { it.lowercase() }
             if (p.isEmpty() && e.isEmpty()) continue
             p.forEach { numbers.getOrPut(phones.normalize(it)) { HashSet() } += id }; e.forEach { mails.getOrPut(it.lowercase()) { HashSet() } += id }
             now[id] = c.copy(phones = c.phones + p.map { Entry(it, "") }, emails = c.emails + e.map { Entry(it, "") })

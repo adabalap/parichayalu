@@ -1,0 +1,3 @@
+# Compiled when the app is installed, so the first opening and the first scroll don't wait for it.
+HSPLcom/adabala/parichayalu/**;->**(**)**
+Lcom/adabala/parichayalu/**;

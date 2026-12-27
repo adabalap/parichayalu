@@ -31,6 +31,9 @@ object Alarm {
     private fun prefs(c: Context) = c.getSharedPreferences("alarms", Context.MODE_PRIVATE)
     fun key(p: Contact, f: FollowUp) = "${p.id}|${f.on}|${f.at}|${f.what.hashCode()}"
 
+    /** False when Android would swallow a reminder: notifications are off for the app, or for this kind. */
+    fun canShow(c: Context): Boolean = c.getSystemService(NotificationManager::class.java).run { areNotificationsEnabled() && getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE }
+
     private data class One(val who: Contact, val what: FollowUp, val key: String, val due: Long)
     private fun all(c: Context, people: List<Contact>): List<One> {
         val later = prefs(c); val zone = ZoneId.systemDefault()
@@ -40,7 +43,8 @@ object Alarm {
     /** Sets the next one. Anything that came due while the phone was off, in the last day, rings straight away. */
     @Synchronized fun plan(c: Context, people: List<Contact>) {
         val rung = prefs(c).getStringSet("rung", null).orEmpty(); val now = System.currentTimeMillis()
-        val next = all(c, people).filter { it.key !in rung && it.due > now - 24 * 3_600_000L }.minOfOrNull { it.due }
+        val from = if (canShow(c)) now - 24 * 3_600_000L else now // what is due waits until it can be seen
+        val next = all(c, people).filter { it.key !in rung && it.due > from }.minOfOrNull { it.due }
         val alarms = c.getSystemService(AlarmManager::class.java); val ring = PendingIntent.getBroadcast(c, 0, Intent(c, AlarmReceiver::class.java).setAction(RING), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         if (next == null) { alarms.cancel(ring); return }
         val at = maxOf(next, now + 500)
@@ -51,7 +55,8 @@ object Alarm {
     @Synchronized fun ring(c: Context) {
         val people = Vault.shared(c).all(); val now = System.currentTimeMillis(); val rung = prefs(c).getStringSet("rung", null).orEmpty()
         val due = all(c, people).filter { it.key !in rung && it.due <= now + 1000 && it.due > now - 24 * 3_600_000L }
-        if (due.isNotEmpty()) {
+        if (due.isNotEmpty() && !canShow(c)) Trail.note("Reminders due: ${due.size}, but notifications are off")
+        else if (due.isNotEmpty()) {
             val n = c.getSystemService(NotificationManager::class.java); n.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders with a time", NotificationManager.IMPORTANCE_HIGH))
             due.forEach { n.notify(it.key, 6, note(c, it)) }
             prefs(c).edit().putStringSet("rung", (rung intersect all(c, people).map { it.key }.toSet()) + due.map { it.key }).apply()

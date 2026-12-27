@@ -93,6 +93,7 @@ fun AppUi(m: AppModel) {
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 Screen.Arrange -> ArrangeScreen(m)
                 is Screen.Preview -> PreviewScreen(m, s)
+                Screen.Trash -> TrashScreen(m)
                 Screen.Tidy -> TidyScreen(m)
                 Screen.Rules -> RulesScreen(m)
                 is Screen.Rule -> RuleScreen(m, s.rule)
@@ -120,6 +121,7 @@ fun AppUi(m: AppModel) {
                 dismissAction = { IconTap(Glyph.CLOSE, "Dismiss", { m.notice = null }) }) { Text(n.text) }
         }
         m.sealed?.let { PassphraseDialog("Open your backup", "Type the passphrase you chose when you made it.", confirm = false, action = "Restore", { m.restore(it) }) { m.sealed = null } }
+        if (m.offered != null) Ask("Bring back your settings too?", "This backup also remembers who is on Home, your rules, ringtones, speed dial, replies and colours. They replace the ones you have now.", "Bring back", m::takeOffered) { m.offered = null }
     }
     }
     }
@@ -154,6 +156,7 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             Item(Glyph.TURN, "Sync") { m.go(Screen.Sync) }
             Item(Glyph.FILTER, "Rules") { m.go(Screen.Rules) }
             Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
+            Item(Glyph.DELETE, "Trash", here == Screen.Trash) { m.go(Screen.Trash) }
             Item(Glyph.CHECK, "My contacts and phone app") { m.go(Screen.Default) }
             Item(Glyph.CHAT, "Medha") { m.go(Screen.Medha) }
             Item(Glyph.PAINT, "Colours and font") { m.go(Screen.Fonts) }
@@ -235,14 +238,15 @@ private fun OrganiseScreen(m: AppModel) {
                 Go("Rules", "Move, replace, empty or fill in for everyone who fits", Glyph.FILTER, { m.go(Screen.Rules) })
                 Go("Doubles and shared numbers", if (m.doubles == 0) "None found" else "Join doubles, and sort out numbers that several people have", Glyph.CROWD, { m.go(Screen.Same) }, m.doubles)
                 Go("History and undo", "Undo one change, or go back to any point", Glyph.HISTORY, { m.go(Screen.History) })
+                Go("Trash", "People you deleted, for a year", Glyph.DELETE, { m.go(Screen.Trash) })
             }
             Section("Other apps") { Go("Sync", m.syncedAt?.let { "Last synced ${whenCalled(it)}" } ?: "Swap people with WhatsApp, Google, Outlook and others", Glyph.TURN, { m.go(Screen.Sync) }) }
             Section("Backup") {
                 Text(m.lastBackup?.let { "Last backup: ${niceDate(it)}" } ?: "No backup yet. If you lose this phone or uninstall the app, the book is gone.", style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                Text("Backups are encrypted with a passphrase only you know. Nobody can reset it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
+                Text("People, groups, rules and settings go into it. Only your passphrase opens it, and nobody can reset it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = c.line)
                 Toggle("Back up by itself", when {
-                    m.autoFailing -> "The last one didn't work. Turn this off and on again to choose another folder."
+                    m.autoFailing -> "The last one didn't work. It tries again every few hours. If the folder is gone, turn this off and on again to choose another folder."
                     m.autoOn -> "Soon after you make changes. " + (m.autoLast?.let { "Last one: ${niceDate(it.toString())}. " } ?: "") + "The newest 7 are kept."
                     else -> "Saves an encrypted copy to a folder you choose, soon after you make changes."
                 }, m.autoOn) { on -> if (on) autoAsking = true else m.stopAutoBackUp() }

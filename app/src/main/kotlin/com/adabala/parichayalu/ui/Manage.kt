@@ -112,7 +112,7 @@ fun WishCard(m: AppModel, w: Wish, select: () -> Unit) {
             }
         }
     }
-    if (sure) Ask("Delete $who?", "You can bring them back from History.", "Delete", { sure = false; m.delete(w.people.map { it.id }, "$who deleted") }) { sure = false }
+    if (sure) Ask("Delete $who?", "You can bring them back from Trash.", "Delete", { sure = false; m.delete(w.people.map { it.id }, "$who deleted") }) { sure = false }
 }
 
 /** Everything that can be done to the people who are selected. */
@@ -175,9 +175,9 @@ fun PreviewScreen(m: AppModel, s: Screen.Preview) {
     val c = LocalPalette.current
     var off by remember { mutableStateOf(emptySet<String>()) }
     val on = s.edits.filter { it.before.id !in off }
-    Scaffold(topBar = { TopBar("Check the changes", m::back, close = true) { Button({ m.back(); m.change(on, if (on.size == 1) "1 person changed" else "${on.size} people changed") }, Modifier.padding(end = 8.dp), enabled = on.isNotEmpty()) { Text("Change ${on.size}") } } }) { pad ->
+    Scaffold(topBar = { TopBar("Check the changes", m::back, close = true) { Button({ m.back(); if (s.offers) m.refuse(s.edits); if (on.isNotEmpty()) m.change(on, if (on.size == 1) "1 person changed" else "${on.size} people changed") }, Modifier.padding(end = 8.dp), enabled = on.isNotEmpty() || s.offers) { Text(if (on.isEmpty() && s.offers) "Don't offer again" else "Change ${on.size}") } } }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-            item { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(s.title, style = Type.strong, color = c.ink); Text("Untick anyone this is wrong for. One undo takes it all back.", style = Type.small, color = c.soft) }
+            item { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(s.title, style = Type.strong, color = c.ink); Text("Untick anyone this is wrong for.${if (s.offers) " They won't be offered again." else ""} One undo takes it all back.", style = Type.small, color = c.soft) }
                 Link(if (off.isEmpty()) "Untick all" else "Tick all", { off = if (off.isEmpty()) s.edits.map { it.before.id }.toSet() else emptySet() }) } }
             items(s.edits, key = { it.before.id }) { e -> val yes = e.before.id !in off
                 ListItem({ Text(e.before.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.toggleable(yes, role = Role.Checkbox) { off = if (it) off - e.before.id else off + e.before.id },
@@ -327,6 +327,33 @@ fun HistoryScreen(m: AppModel) {
     }
     if (marking) MarkDialog(m) { marking = false }
     if (sure) Ask("Clear history?", "People you deleted and older versions are removed for good. Your book doesn't change.", "Clear", { sure = false; m.clearHistory() }) { sure = false }
+}
+
+/** People who were deleted, until a year has passed or they are deleted for good. */
+@Composable
+fun TrashScreen(m: AppModel) {
+    val c = LocalPalette.current
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    var sure by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { m.loadTrash() }
+    val list = m.trash.orEmpty(); val chosen = list.filter { it.who.id in picked }
+    androidx.activity.compose.BackHandler(picked.isNotEmpty()) { picked = emptySet() }
+    Scaffold(topBar = {
+        if (chosen.isEmpty()) TopBar("Trash", m::back) { if (list.isNotEmpty()) Link("Empty", { sure = true }) }
+        else TopBar("${chosen.size} selected", { picked = emptySet() }, close = true) { IconTap(Glyph.DELETE, "Delete for good", { sure = true }); Button({ m.untrash(chosen.map { it.who }); picked = emptySet() }, Modifier.padding(end = 8.dp)) { Text("Restore") } }
+    }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            if (list.isNotEmpty()) item { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text("People you delete stay here for a year, as they were.", style = Type.small, color = c.soft, modifier = Modifier.weight(1f)); if (list.size > 1) Link(if (chosen.size == list.size) "Untick all" else "Select all", { picked = if (chosen.size == list.size) emptySet() else list.map { it.who.id }.toSet() }) } }
+            items(list, key = { it.who.id }) { g -> val on = g.who.id in picked
+                ListItem({ Text(g.who.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.toggleable(on, role = Role.Checkbox) { picked = if (it) picked + g.who.id else picked - g.who.id },
+                    supportingContent = { Text("Deleted " + Instant.ofEpochMilli(g.at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM, h:mm a")) + (g.who.main?.let { "\n$it" } ?: "")) },
+                    leadingContent = { if (on) Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK.icon, null, tint = c.scheme.onPrimary) } else Face(g.who, 44.dp, m.teluguLetters) },
+                    trailingContent = { if (picked.isEmpty()) Link("Restore", { m.untrash(listOf(g.who)) }) }, colors = Clear) }
+            if (m.trash?.isEmpty() == true) item { Text("The trash is empty. People you delete will wait here for a year, in case you want them back.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+        }
+    }
+    if (sure) { val go = chosen.ifEmpty { list }.map { it.who }
+        Ask(if (chosen.isEmpty()) "Empty the trash?" else if (go.size == 1) "Delete ${go[0].label} for good?" else "Delete ${go.size} people for good?", (if (go.size == 1) "They leave" else "All ${go.size} leave") + " the history too. After this, only a backup can bring them back.", "Delete for good", { sure = false; picked = emptySet(); m.destroy(go) }) { sure = false } }
 }
 
 /** How calls to one person go, and what time it is where they are. */
