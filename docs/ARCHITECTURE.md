@@ -141,7 +141,7 @@ Android reports success even when the other app ignores a request to call. `AppM
 
 ## The About page and the demo
 
-`ui/About.kt` holds the text, so a new feature should be added there too. The demo is `res/raw/demo.mp4`: made from the emulator's own screens, without sound, and with made-up people only. The journey test opens both.
+`ui/About.kt` holds the text, so a new feature should be added there too. The demo is `res/raw/demo.mp4`: made from the emulator's own screens, with music written for it, and with made-up people only. The journey test opens both.
 
 ## One line about someone, read twice
 
