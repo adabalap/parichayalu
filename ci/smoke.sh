@@ -28,7 +28,7 @@ adb shell cmd package query-activities --brief -a android.intent.action.PICK -t 
 adb shell am start -W -n $PKG/.PickActivity -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2; shot 23-pick
 . ci/calls.sh
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home
-adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
+for _ in 1 2 3; do adb wait-for-device; adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null && break; sleep 5; done; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
 adb exec-out run-as $PKG cat files/trail.txt > smoke/trail.txt
 adb logcat -d > /tmp/logcat.txt
 . ci/trial.sh
