@@ -13,6 +13,8 @@ class Browse(group: String?, var focus: Boolean = false, only: Pair<String, Set<
     var group by mutableStateOf(group)
     /** Inside a group that divides itself: Plumber, then KPHB. */
     var path by mutableStateOf(emptyList<String>())
+    /** Chosen from what the people here have: Work is Plumber. It belongs to one group, so another group starts afresh. */
+    var picks by mutableStateOf(emptySet<com.adabala.parichayalu.core.Pick>())
     var traits by mutableStateOf(emptySet<Trait>())
     var order by mutableStateOf(Order.NAME)
     var picked by mutableStateOf(emptySet<String>())

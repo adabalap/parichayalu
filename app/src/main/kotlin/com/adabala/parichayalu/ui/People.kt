@@ -80,17 +80,18 @@ fun PeopleScreen(m: AppModel) {
     val old = group == ARCHIVED // a place of its own: nothing here is mixed with the rest of the book
     val wish = remember(query, m.people, m.talks, old) { if (old) null else m.wish(query) }
     val told = b.answer?.takeIf { it.first == query }?.second?.people?.takeIf { it.isNotEmpty() }
-    val found = remember(m.everyone, m.talks, query, group, b.only, b.traits, b.order, told) {
+    val base = remember(m.everyone, m.talks, query, group, b.only, b.traits, told) {
         val from = if (old) m.findArchived(query) else told?.mapNotNull(m::person) ?: wish?.people ?: m.find(query).filter { p -> query.isNotBlank() || b.only?.let { p.id in it.second } ?: (group == null || group in p.groups) } // a search looks at everyone
-        from.filter { m.fits(it, b.traits) }.let { l -> if (query.isBlank()) arrange(l, b.order, m.talks) else l }
+        from.filter { m.fits(it, b.traits) }
     }
+    val found = remember(base, b.picks, b.order, m.talks, query) { if (query.isNotBlank()) base else arrange(if (b.picks.isEmpty()) base else Facets(base).fit(b.picks), b.order, m.talks) }
     // where we are inside a group that divides itself: Helpers, then Plumber, then KPHB
     val by = group?.takeIf { query.isBlank() && b.only == null && b.order == Order.NAME }?.let(m::splitOf).orEmpty()
     val (inside, parts) = remember(found, by, path) {
         var l = found; path.forEachIndexed { i, t -> by.getOrNull(i)?.let { x -> l = Splits.parts(l, x).firstOrNull { it.title == t }?.people.orEmpty() } }
         l to (by.getOrNull(path.size)?.let { Splits.parts(l, it) }.orEmpty().takeIf { it.size > 1 }.orEmpty())
     }
-    fun show(g: String?) { b.group = g; b.path = emptyList(); b.only = null }
+    fun show(g: String?) { b.group = g; b.path = emptyList(); b.only = null; b.picks = emptySet() }
     BackHandler(query.isNotEmpty() && picked.isEmpty()) { b.query = "" }
     BackHandler(path.isNotEmpty() && picked.isEmpty()) { b.path = path.dropLast(1) }
     val chosen = m.everyone.filter { it.id in picked }
@@ -118,7 +119,7 @@ fun PeopleScreen(m: AppModel) {
                     if (parts.isNotEmpty()) Drop(by[path.size].title, Modifier.weight(1f, fill = false)) { parting = true }
                 }
                 }
-                val n = b.traits.size + if (b.order == Order.NAME) 0 else 1
+                val n = b.traits.size + b.picks.size + if (b.order == Order.NAME) 0 else 1
                 BadgedBox({ if (n > 0) Badge { Text("$n") } }) { IconTap(Glyph.FILTER, "Sort and filter", { filtering = true }, tint = if (n > 0) c.primary else c.soft) }
             }
         }
@@ -126,7 +127,7 @@ fun PeopleScreen(m: AppModel) {
         val state = b.list
         val letters = query.isBlank() && parts.isEmpty() && inside.size > 25 && b.order == Order.NAME
         // position of each letter's first person; the count line comes first, and sometimes another line or two
-        val above = 1 + (if (old) 1 else 0) + if (b.traits.isNotEmpty()) 1 else 0
+        val above = 1 + (if (old) 1 else 0) + if (b.traits.isNotEmpty() || b.picks.isNotEmpty()) 1 else 0
         val starts = remember(inside, letters, above) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { inside.forEachIndexed { i, p -> putIfAbsent(Telugu.section(p.label), i + above) } } }
         val scope = rememberCoroutineScope()
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -138,7 +139,7 @@ fun PeopleScreen(m: AppModel) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(if (query.isBlank()) (if (inside.size == 1) "1 person" else "${inside.size} people") else "${found.size} found", style = Type.label, color = c.soft, modifier = Modifier.weight(1f))
                     val g = group
-                    if (b.traits.isNotEmpty() || b.only != null) Link("Select all", { b.picked = inside.map { it.id }.toSet() })
+                    if (b.traits.isNotEmpty() || b.picks.isNotEmpty() || b.only != null) Link("Select all", { b.picked = inside.map { it.id }.toSet() })
                     else if (old && query.isBlank()) Link("Select all", { b.picked = inside.map { it.id }.toSet() })
                     else if (g != null && query.isBlank()) {
                         Link("Choose people", { m.go(Screen.Members(g)) })
@@ -150,7 +151,9 @@ fun PeopleScreen(m: AppModel) {
                     }
                 }
             }
-            if (query.isBlank() && b.traits.isNotEmpty()) item(key = "traits") { FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { b.traits.forEach { t -> InputChip(true, { b.traits = b.traits - t }, { Text(t.title) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Remove", Modifier.size(18.dp)) }) } } }
+            if (query.isBlank() && (b.traits.isNotEmpty() || b.picks.isNotEmpty())) item(key = "traits") { FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                b.picks.forEach { k -> InputChip(true, { b.picks = b.picks - k }, { Text(k.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Remove", Modifier.size(18.dp)) }) }
+                b.traits.forEach { t -> InputChip(true, { b.traits = b.traits - t }, { Text(t.title) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Remove", Modifier.size(18.dp)) }) } } }
             // someone can be in two parts, such as two companies, but a face can only grow from one place
             val firsts = HashSet<String>()
             (if (parts.isEmpty()) listOf(Part("\u0000", inside)) else parts).forEach { part ->
@@ -163,7 +166,7 @@ fun PeopleScreen(m: AppModel) {
                 Swipe(p.label, first?.let { { m.call(ctx, p) } }, first?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = { toggle(p.id) }) { if (picked.isEmpty()) m.go(Screen.Person(p.id)) else toggle(p.id) }.semantics { if (picked.isNotEmpty()) selected = on },
-                    supportingContent = (when (b.order) { Order.COMPANY -> p.company.ifBlank { "No company" }; Order.AREA -> p.area.ifBlank { "No area" }; Order.LAST, Order.LONGEST -> m.talks.last(p)?.let { "Last call " + whenCalled(it) } ?: "Not in your call list"; Order.MOST -> m.talks.count(p).let { if (it == 1) "1 call" else "$it calls" }; else -> null }.takeIf { query.isBlank() } ?: about(p))?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    supportingContent = (when (b.order) { Order.COMPANY -> p.company.ifBlank { "No company" }; Order.WORK -> p.jobTitle.ifBlank { "No work" }; Order.AREA -> p.area.ifBlank { "No area" }; Order.LAST, Order.LONGEST -> m.talks.last(p)?.let { "Last call " + whenCalled(it) } ?: "Not in your call list"; Order.MOST -> m.talks.count(p).let { if (it == 1) "1 call" else "$it calls" }; else -> null }.takeIf { query.isBlank() } ?: about(p))?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     leadingContent = { if (on) Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK.icon, null, tint = c.scheme.onPrimary) } else Face(p, 44.dp, m.teluguLetters, if (p.id in lead) Modifier.zoom(p.id) else Modifier) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -176,7 +179,7 @@ fun PeopleScreen(m: AppModel) {
             }
             // they aren't mixed in, but you are told they exist
             if (!old && query.isNotBlank()) item(key = "old") { val n = remember(query, m.archive) { m.findArchived(query).size }; if (n > 0) ListItem({ Text(if (n == 1) "1 more in your archive" else "$n more in your archive") }, Modifier.clickable(role = Role.Button) { b.only = null; b.traits = emptySet(); b.path = emptyList(); b.group = ARCHIVED }, leadingContent = { Mark(Glyph.HISTORY, c.soft, 44.dp) }, colors = Clear) }
-            if (found.isEmpty() && (b.traits.isNotEmpty() || b.only != null)) item { Text("Nobody here fits.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            if (found.isEmpty() && (b.traits.isNotEmpty() || b.picks.isNotEmpty() || b.only != null)) item { Text("Nobody here fits.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && old) item { Text("Nobody here.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && query.isBlank() && group != null) item { Text("Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && wish == null) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
@@ -197,7 +200,7 @@ fun PeopleScreen(m: AppModel) {
     if (deleting) Ask("Delete ${if (chosen.size == 1) chosen[0].label else "${chosen.size} people"}?", "You can bring them back from Trash.", "Delete", { deleting = false; m.delete(chosen.map { it.id }, "${chosen.size} deleted"); b.picked = emptySet() }) { deleting = false }
     if (choosing) GroupSheet(m, group, { choosing = false }, ::show)
     if (emptying) ClearSheet(m, inside, { emptying = false }) { emptying = false }
-    if (filtering) FilterSheet(m, b) { filtering = false }
+    if (filtering) FilterSheet(m, b, base, found.size) { filtering = false }
     if (changing) ManySheet(m, chosen, { changing = false }) { changing = false; b.picked = emptySet() }
     if (parting) by.getOrNull(path.size)?.let { x -> Sheet(x.title, { parting = false }) { parts.forEach { p -> ListItem({ Text(p.title.ifEmpty { x.empty }) }, Modifier.clickable(role = Role.Button) { b.path = path + p.title; parting = false }, leadingContent = { Mark(if (x == By.AREA) Glyph.PLACE else if (x == By.WORK) Glyph.WORK else Glyph.CROWD, if (p.title.isEmpty()) c.soft else c.hue(p.title)) }, trailingContent = { Text("${p.people.size}", style = Type.label, color = c.soft) }, colors = Clear) } } }
 }

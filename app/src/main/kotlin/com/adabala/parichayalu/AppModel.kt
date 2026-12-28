@@ -118,7 +118,7 @@ sealed interface Screen {
     data object Arrange : Screen
     /** Changes to many people, each one shown before it happens. */
     /** [offers] come from other apps, so whatever is unticked isn't offered again. */
-    data class Preview(val title: String, val edits: List<com.adabala.parichayalu.core.Edit>, val offers: Boolean = false) : Screen
+    data class Preview(val title: String, val edits: List<com.adabala.parichayalu.core.Edit>, val offers: Boolean = false, val retire: List<String> = emptyList()) : Screen
     data object Tidy : Screen
     data object Rules : Screen
     data class Rule(val rule: com.adabala.parichayalu.core.Rule) : Screen
@@ -426,7 +426,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun fits(c: Contact, traits: Set<Trait>) = traits.all { c.has(it, phones, talks) }
 
     /** Makes a change to many people at once. One undo takes it all back. */
-    fun change(edits: List<Edit>, done: String) { edits.forEach { removed(it.before, it.after) }; if (edits.isNotEmpty()) saveAll(edits.map { it.after }, done) }
+    fun change(edits: List<Edit>, done: String, retire: List<String> = emptyList()) {
+        edits.forEach { removed(it.before, it.after) }
+        // a group whose people have all moved on isn't kept just because it was made by hand
+        if (retire.isNotEmpty()) { val now = edits.associate { it.after.id to it.after }; val used = everyone.flatMap { (now[it.id] ?: it).groups }.toSet(); made = made - retire.filter { it !in used }.toSet() }
+        if (edits.isNotEmpty()) saveAll(edits.map { it.after }, done)
+    }
     fun coded(list: List<Contact>): List<Edit> = list.mapNotNull { c -> com.adabala.parichayalu.core.edit(c, c.copy(phones = c.phones.map { e -> com.adabala.parichayalu.core.withCode(e.value, phones)?.let { e.copy(value = it) } ?: e })) }
 
     /** Saves an edit, then offers the same change for everyone else it fits. */
@@ -466,29 +471,38 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         work(null) {
             val full = phones.normalize(number)
             val i = withContext(Dispatchers.IO) { runCatching { Ways.direct(context, way, full) }.onFailure { Trail.fault("looking for ${way.title}", it) }.getOrNull() }
-            fun chat() = full.startsWith("+") && Ways.chat(context, way, full).any { Ways.start(from, it) }
-            if (i != null) { handOver(way, c, { Ways.start(from, i) }, ::chat) { Line.call(from, number) }; return@work }
-            Trail.note("${way.title}: no entry for this number on the phone")
-            if (chat()) notice = Notice(if (sharing) "${way.title.substringBefore(' ')} doesn't have ${c.label} yet, so their chat opened. Tap the call button there." else "To start the call at once, let ${way.title.substringBefore(' ')} see this person.", if (sharing) null else "Settings") { go(Screen.Settings) }
-            else notice = Notice("${way.title} can't call this number")
+            fun open(l: List<android.content.Intent>) = l.any { Ways.start(from, it) }
+            // an app that ignored its own entry once will go on doing so, until it is updated
+            val app = i?.`package`?.let { Ways.version(context, it) }; val key = "ignores " + way.name; val ignores = app != null && prefs.getString(key, null) == app
+            if (ignores) Trail.note("${way.title}: this version ignores calls from other apps")
+            if (i == null) Trail.note("${way.title}: no entry for this number on the phone")
+            handOver(way, c, if (i == null || ignores) null else ({ Ways.start(from, i) }), { open(Ways.link(context, way, full)) }, { full.startsWith("+") && open(Ways.chat(context, way, full)) }, { prefs.edit().putString(key, app).apply() }) { Line.call(from, number) }
         }
     }
 
     /** True while this app's own window is the one being used. */
     var inFront = false
+    /** Runs [start] and says whether another app really took over. Some only flash past, so it looks twice. */
+    private suspend fun tookOver(start: () -> Boolean): Boolean {
+        if (!start()) return false
+        for (n in 1..30) { if (!inFront) { kotlinx.coroutines.delay(700); return !inFront }; kotlinx.coroutines.delay(100) }
+        return false
+    }
     /**
      * Starts a call in another app and makes sure something came of it. Android reports success even when the other app quietly ignores
-     * the request, for example when its entry for the person is out of date. Then their chat opens, or an ordinary call is offered.
+     * the request, as WhatsApp 2.26 does. So this goes from best to worst: [direct] rings at once, [link] asks first, [chat] leaves the
+     * tap to the person, and then there is the [phone]. [ignored] is told when the app took [direct] and did nothing.
      */
-    suspend fun handOver(way: Way, c: Contact, start: () -> Boolean, chat: () -> Boolean, phone: () -> Unit) {
-        val app = way.title.substringBefore(' '); val opening = Notice("Opening ${way.title}")
-        notice = opening
-        val began = start(); if (began) for (n in 1..30) { if (!inFront) break; kotlinx.coroutines.delay(100) }
-        if (notice === opening) notice = null
-        if (began && !inFront) { Trail.note("${way.title}: opened"); return }
-        val talk = chat(); Trail.note("${way.title}: " + (if (began) "took the call but did nothing" else "refused the call") + if (talk) ", so the chat opened" else "")
-        if (talk) android.widget.Toast.makeText(context, "$app didn't start the call. Tap the call button in the chat.", android.widget.Toast.LENGTH_LONG).show()
-        else notice = Notice("$app didn't start the call to ${c.label}", "Phone call", phone)
+    suspend fun handOver(way: Way, c: Contact, direct: (() -> Boolean)?, link: () -> Boolean, chat: () -> Boolean, ignored: () -> Unit, phone: () -> Unit) {
+        val app = way.title.substringBefore(' ')
+        if (direct != null) {
+            val opening = Notice("Opening ${way.title}"); notice = opening; val ok = tookOver(direct); if (notice === opening) notice = null
+            if (ok) { Trail.note("${way.title}: opened"); return }
+            Trail.note("${way.title}: did nothing with its own entry"); ignored()
+        }
+        if (tookOver(link)) { Trail.note("${way.title}: opened by its link"); return }
+        if (chat()) { Trail.note("${way.title}: opened the chat"); android.widget.Toast.makeText(context, if (way == Way.WHATSAPP_VIDEO) "Tap the video icon at the top to call" else "Tap the call icon at the top to call", android.widget.Toast.LENGTH_LONG).show(); return }
+        Trail.note("${way.title}: nothing worked"); notice = Notice("$app didn't start the call to ${c.label}", "Phone call", phone)
     }
 
     // ---------- running work ----------

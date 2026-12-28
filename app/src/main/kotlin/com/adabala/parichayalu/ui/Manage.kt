@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
@@ -74,17 +75,65 @@ fun GroupSheet(m: AppModel, now: String?, close: () -> Unit, onPick: (String?) -
     }
 }
 
+/** [here] is who the group holds before anything is picked, so every choice comes from them. [left] is how many fit. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FilterSheet(m: AppModel, b: Browse, close: () -> Unit) = Sheet("Sort and filter", close) {
+fun FilterSheet(m: AppModel, b: Browse, here: List<Contact>, left: Int, close: () -> Unit) {
     val c = LocalPalette.current
-    Text("Sort by", style = Type.strong, color = c.primary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-    val orders = Order.entries.filter { m.phoneApp || it !in setOf(Order.LAST, Order.MOST, Order.LONGEST) }
-    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { orders.forEach { o -> FilterChip(b.order == o, { b.order = o }, { Text(o.title) }) } }
-    Text("Show only", style = Type.strong, color = c.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp))
-    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Trait.entries.filter { m.phoneApp || it != Trait.QUIET }.forEach { t -> FilterChip(t in b.traits, { b.traits = if (t in b.traits) b.traits - t else b.traits + t }, { Text(t.title) }) }
+    var all by remember { mutableStateOf<By?>(null) }
+    var sorting by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(b.traits.isNotEmpty()) }
+    val facets = remember(here) { Facets(here) }
+    fun flip(k: Pick) { b.path = emptyList(); b.picks = if (k in b.picks) b.picks - k else b.picks + k }
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.ground) {
+        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Sort and filter", style = Type.head, color = c.ink, modifier = Modifier.weight(1f))
+            if (b.picks.isNotEmpty() || b.traits.isNotEmpty() || b.order != Order.NAME) Link("Clear", { b.picks = emptySet(); b.traits = emptySet(); b.order = Order.NAME })
+        }
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Sort by", style = Type.strong, color = c.primary, modifier = Modifier.weight(1f))
+                Box { Drop(b.order.title) { sorting = true }
+                    DropdownMenu(sorting, { sorting = false }) { Order.entries.filter { m.phoneApp || it !in setOf(Order.LAST, Order.MOST, Order.LONGEST) }.forEach { o -> DropdownMenuItem({ Text(o.title) }, { sorting = false; b.order = o }, trailingIcon = if (o == b.order) ({ Icon(Glyph.CHECK.icon, "Chosen") }) else null) } } }
+            }
+            Facets.KINDS.filter { by -> facets.worth(by) || b.picks.any { it.by == by } }.forEach { by ->
+                val list = facets.choices(by, b.picks); val shown = list.filterIndexed { i, x -> i < FEW || x.pick in b.picks }
+                Text(by.title, style = Type.strong, color = c.primary, modifier = Modifier.padding(top = 12.dp, bottom = 2.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    shown.forEach { x -> val on = x.pick in b.picks; FilterChip(on, { flip(x.pick) }, { Text("${x.pick.title}  ${x.count}", maxLines = 1, overflow = TextOverflow.Ellipsis) }, leadingIcon = if (on) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
+                    if (list.size > shown.size) AssistChip({ all = by }, { Text("${list.size - shown.size} more") }, Modifier.semantics { contentDescription = "${list.size - shown.size} more under ${by.title}" })
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { more = !more }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Missing details and more", style = Type.strong, color = c.primary, modifier = Modifier.weight(1f)); Icon(Glyph.DOWN.icon, if (more) "Close" else "Open", Modifier.rotate(if (more) 180f else 0f), tint = c.soft)
+            }
+            if (more) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val counts = remember(here, b.picks) { facets.fit(b.picks).let { l -> Trait.entries.associateWith { t -> l.count { m.fits(it, setOf(t)) } } } }
+                Trait.entries.filter { t -> t in b.traits || counts.getValue(t) > 0 && (m.phoneApp || t != Trait.QUIET) }.forEach { t -> val on = t in b.traits; FilterChip(on, { b.traits = if (on) b.traits - t else b.traits + t }, { Text("${t.title}  ${counts[t]}") }, leadingIcon = if (on) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) }
+            }
+        }
+        Pill(when (left) { 0 -> "Nobody fits"; 1 -> "Show 1 person"; else -> "Show $left people" }, close, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp))
     }
-    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Clear", { b.traits = emptySet(); b.order = Order.NAME }, Modifier.weight(1f), solid = false); Pill("Done", close, Modifier.weight(1f)) }
+    all?.let { by -> PickSheet(by, facets.choices(by, b.picks), b.picks, ::flip) { all = null } }
+}
+private const val FEW = 5
+
+/** Every choice of one kind, with a search, since there can be hundreds of companies. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickSheet(by: By, list: List<Facets.Choice>, on: Set<Pick>, flip: (Pick) -> Unit, close: () -> Unit) {
+    val c = LocalPalette.current
+    var text by remember { mutableStateOf("") }
+    val shown = remember(list, text) { val w = Telugu.fold(text.trim()); if (w.isEmpty()) list else list.filter { w in Telugu.fold(it.pick.title) || it.pick.title.contains(text.trim(), true) } }
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.ground) {
+        Row(Modifier.padding(start = 24.dp, end = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text(by.title, style = Type.head, color = c.ink, modifier = Modifier.weight(1f)); Button(close) { Text("Done") } }
+        Field("Find", text, { text = it }, Modifier.padding(horizontal = 16.dp))
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+            items(shown, key = { it.pick.title }) { x -> val yes = x.pick in on
+                ListItem({ Text(x.pick.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.toggleable(yes, role = Role.Checkbox) { flip(x.pick) }, supportingContent = { Text(if (x.count == 1) "1 person" else "${x.count} people") }, trailingContent = { Checkbox(yes, null) }, colors = Clear) }
+            if (shown.isEmpty()) item { Text("Nothing by that name here.", style = Type.body, color = c.soft, modifier = Modifier.padding(24.dp)) }
+        }
+    }
 }
 
 /** What was understood from a plain request, and one button that does it. */
@@ -175,7 +224,7 @@ fun PreviewScreen(m: AppModel, s: Screen.Preview) {
     val c = LocalPalette.current
     var off by remember { mutableStateOf(emptySet<String>()) }
     val on = s.edits.filter { it.before.id !in off }
-    Scaffold(topBar = { TopBar("Check the changes", m::back, close = true) { Button({ m.back(); if (s.offers) m.refuse(s.edits); if (on.isNotEmpty()) m.change(on, if (on.size == 1) "1 person changed" else "${on.size} people changed") }, Modifier.padding(end = 8.dp), enabled = on.isNotEmpty() || s.offers) { Text(if (on.isEmpty() && s.offers) "Don't offer again" else "Change ${on.size}") } } }) { pad ->
+    Scaffold(topBar = { TopBar("Check the changes", m::back, close = true) { Button({ m.back(); if (s.offers) m.refuse(s.edits); if (on.isNotEmpty()) m.change(on, if (on.size == 1) "1 person changed" else "${on.size} people changed", s.retire) }, Modifier.padding(end = 8.dp), enabled = on.isNotEmpty() || s.offers) { Text(if (on.isEmpty() && s.offers) "Don't offer again" else "Change ${on.size}") } } }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item { Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(s.title, style = Type.strong, color = c.ink); Text("Untick anyone this is wrong for.${if (s.offers) " They won't be offered again." else ""} One undo takes it all back.", style = Type.small, color = c.soft) }
                 Link(if (off.isEmpty()) "Untick all" else "Tick all", { off = if (off.isEmpty()) s.edits.map { it.before.id }.toSet() else emptySet() }) } }
@@ -202,7 +251,7 @@ fun TidyScreen(m: AppModel) {
             items(m.untidy, key = { it.key }) { f ->
                 val i = m.untidy.indexOf(f) + 1
                 Task(when { f.word != null -> Glyph.TAG; f.key == "codes" || f.key == "short" || f.key == "noname" -> Glyph.CALL; f.key == "noway" -> Glyph.PERSON; else -> Glyph.EDIT }, Rainbow[i % Rainbow.size].fill, f.title + if (f.word == null) ": ${maxOf(f.edits.size, f.people.size)}" else "", f.detail) {
-                    when { f.word != null -> Pill("Choose", { word = f }); f.edits.isNotEmpty() -> Pill("Look and fix", { m.go(Screen.Preview(f.title, f.edits)) }); else -> Pill("Show them", { m.look(f.title, f.people.map { it.id }.toSet()) }) }
+                    when { f.word != null -> Pill("Choose", { word = f }); f.edits.isNotEmpty() -> Pill("Look and fix", { m.go(Screen.Preview(f.title, f.edits, retire = f.retire)) }); else -> Pill("Show them", { m.look(f.title, f.people.map { it.id }.toSet()) }) }
                     Link("Leave as is", { m.fine(f) })
                 }
             }

@@ -56,5 +56,15 @@ object Ways {
         return DOORS.getValue(w).filter { has(c, it.app) }.map { Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(it.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
     }
 
+    /**
+     * WhatsApp's own link for a voice call. It asks "call this person?" and one tap starts it. There is none for video.
+     * [international] looks like +9198…
+     */
+    fun link(c: Context, w: Way, international: String): List<Intent> = if (w != Way.WHATSAPP || !international.startsWith("+")) emptyList()
+        else DOORS.getValue(w).filter { has(c, it.app) }.map { Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/call/" + international.drop(1))).setPackage(it.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+
+    /** One particular version of an app. It changes with every update. */
+    fun version(c: Context, app: String): String = app + "@" + runCatching { c.packageManager.getPackageInfo(app, 0).lastUpdateTime }.getOrDefault(0)
+
     fun start(c: Context, i: Intent): Boolean = try { c.startActivity(i); true } catch (e: Exception) { Trail.fault("starting a call in ${i.`package`}", e); false }
 }

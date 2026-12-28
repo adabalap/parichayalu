@@ -137,7 +137,11 @@ An empty book takes the settings at once. A book in use asks first.
 
 ## Calls through other apps
 
-Android reports success even when the other app ignores a request to call. `AppModel.handOver` therefore waits up to three seconds for this app's window to lose focus. If it doesn't, the chat opens instead, and the log says so.
+Android reports success even when the other app ignores a request to call. `AppModel.handOver` therefore waits up to three seconds for this app's window to lose focus. If it doesn't, WhatsApp's call link opens (it asks before ringing), then the chat, and the log says which. The version that ignored the request is remembered, so the wait happens once per update of that app.
+
+## Filters come from the people
+
+`core/Facets.kt` reads the choices under Sort and filter from whoever is in the open group: their work, area, company and family name, with counts. Nothing is stored for it. `Trades` in the same file finds small groups named after a trade, and Tidy up offers to join them into one.
 
 ## Saying no to details from other apps
 

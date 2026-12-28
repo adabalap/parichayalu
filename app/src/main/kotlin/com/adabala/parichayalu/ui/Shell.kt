@@ -262,6 +262,7 @@ private fun OrganiseScreen(m: AppModel) {
                 Go("Bring people in", "From this phone, Google, Outlook or Samsung", Glyph.ADD, { m.go(Screen.Bring) })
                 Text("Save everyone to a file", style = Type.body, color = c.ink, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
                 Text("These files aren't encrypted, and they include private people and notes. Delete them when you're done.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
+                Text("Names, numbers, addresses, work, groups and notes carry over to other apps. Reminders, past companies, ringtones and who you call by WhatsApp only mean something here.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(Export.VCARD to "vCard", Export.GOOGLE to "Google", Export.OUTLOOK to "Outlook").forEach { (k, name) -> AssistChip({ exports.getValue(k).launch(k.file) }, { Text(name) }) } }
             }
         }

@@ -136,7 +136,7 @@ private val LEGAL = Regex("[,\\s]+(pvt|private|ltd|limited|inc|llc|llp|plc|corp|
 private fun tokens(c: Contact) = c.displayName.ifBlank { c.name.full }.split(Regex("[\\s\\-_/|,()\\[\\]:]+")).map(::squash).filter { it.isNotEmpty() }
 
 /** Something untidy in the book. Either [edits] put it right, or [word] needs a place, or [people] need a look. */
-data class Finding(val key: String, val title: String, val detail: String, val edits: List<Edit> = emptyList(), val word: String? = null, val people: List<Contact> = emptyList())
+data class Finding(val key: String, val title: String, val detail: String, val edits: List<Edit> = emptyList(), val word: String? = null, val people: List<Contact> = emptyList(), /** Groups to let go of once they are empty. */ val retire: List<String> = emptyList())
 
 object Tidy {
     /** Common family names and name endings, which are where they belong. Anything else that ends several names is asked about once. */
@@ -191,6 +191,11 @@ object Tidy {
         fix("teams", "Left out of a group their colleagues are in") { c -> teams[Telugu.fold(c.company)]?.takeIf { c.company.isNotBlank() && it !in c.groups }?.let { c.copy(groups = c.groups + it) } }
         fix("echo", "The same thing said twice") { c -> val nick = c.nicknames.filter { Nicks.worth(c, it) }; val past = c.pastCompanies.filter { Telugu.fold(it) != Telugu.fold(c.company) }; val notes = c.notes.filter { n -> listOf(c.label, c.company, c.jobTitle).none { it.isNotBlank() && it.equals(n.trim(), true) } }
             if (nick.size < c.nicknames.size && c.name.full.isNotBlank() || past.size < c.pastCompanies.size || notes.size < c.notes.size) c.copy(nicknames = if (c.name.full.isNotBlank()) nick else c.nicknames, notes = notes).withPast(past) else null }
+        // many small groups named after a trade are easier to use as one, with the trade in each person's work
+        val trade = Trades.groups(people.flatMap { it.groups }.distinct()); val home = Trades.home(people)
+        if (trade.size > 1 || trade.isNotEmpty() && people.any { home in it.groups }) people.mapNotNull { c -> Trades.move(c, trade, home)?.let { edit(c, it) } }.takeIf { it.isNotEmpty() }?.let { e ->
+            val used = trade.keys.filter { g -> e.any { g in it.before.groups } }
+            add(Finding("trades", "People in groups named after a trade", used.joinToString(", ") + ". They can share one group, $home, with the trade as their work.", e, retire = used)) }
         fun look(key: String, title: String, test: (Contact) -> Boolean) { val l = people.filter(test); if (l.isNotEmpty()) add(Finding(key, title, some(l), people = l)) }
         look("noway", "No number and no email") { it.phones.isEmpty() && it.emails.isEmpty() }
         look("noname", "Numbers with no name") { it.name.full.isBlank() && it.displayName.isBlank() && it.nicknames.isEmpty() && it.company.isBlank() }
@@ -224,13 +229,13 @@ fun Contact.has(t: Trait, phones: Phones, talks: Talks): Boolean = when (t) {
     Trait.WHATSAPP -> callBy == Way.WHATSAPP || callBy == Way.WHATSAPP_VIDEO; Trait.QUIET -> !talks.any(this); Trait.PRIVATE -> privacy == Privacy.PRIVATE; Trait.TEMPORARY -> expiresOn.isNotEmpty()
 }
 
-enum class Order(val title: String) { NAME("Name"), FAMILY("Family name"), COMPANY("Company"), AREA("Area"), LAST("Spoken to lately"), MOST("Spoken to most"), LONGEST("Not spoken to for longest") }
+enum class Order(val title: String) { NAME("Name"), FAMILY("Family name"), WORK("Work"), COMPANY("Company"), AREA("Area"), LAST("Spoken to lately"), MOST("Spoken to most"), LONGEST("Not spoken to for longest") }
 
 /** [people] arrive A to Z and stay so among equals. Blank details go last. */
 fun arrange(people: List<Contact>, by: Order, talks: Talks): List<Contact> {
     fun text(f: (Contact) -> String) = people.map { it to Telugu.sortKey(f(it)) }.sortedWith(compareBy({ it.second.isEmpty() }, { it.second })).map { it.first }
     return when (by) {
-        Order.NAME -> people; Order.FAMILY -> text { it.name.family }; Order.COMPANY -> text { it.company }; Order.AREA -> text { it.area }
+        Order.NAME -> people; Order.FAMILY -> text { it.name.family }; Order.WORK -> text { it.jobTitle }; Order.COMPANY -> text { it.company }; Order.AREA -> text { it.area }
         Order.LAST -> people.sortedByDescending { talks.last(it) ?: 0 }; Order.MOST -> people.sortedByDescending { talks.count(it) }; Order.LONGEST -> people.sortedBy { talks.last(it) ?: 0 }
     }
 }
