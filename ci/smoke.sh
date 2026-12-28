@@ -14,6 +14,8 @@ adb install "$(find apks -name 'app-debug.apk' | head -1)" || exit 1
 adb install -t "$(find apks -name '*androidTest.apk' | head -1)" || exit 1
 adb logcat -c
 adb shell am instrument -w $PKG.test/androidx.test.runner.AndroidJUnitRunner | tee smoke/journey.txt
+# taken off at once, so they survive whatever happens next
+for _ in 1 2 3; do adb wait-for-device; adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null && break; sleep 5; done; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
 shot() { sleep "${2:-5}"; adb exec-out screencap -p > "smoke/$1.png"; }
 adb shell am start -W -n $PKG/.MainActivity; shot 20-relaunch
 adb shell am start -W -a android.intent.action.INSERT -t vnd.android.cursor.dir/contact --es phone 9848011111 --es name Caller -p $PKG; shot 21-create-contact
@@ -28,7 +30,6 @@ adb shell cmd package query-activities --brief -a android.intent.action.PICK -t 
 adb shell am start -W -n $PKG/.PickActivity -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2; shot 23-pick
 . ci/calls.sh
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home
-for _ in 1 2 3; do adb wait-for-device; adb pull /sdcard/Android/data/$PKG/files/shots smoke/ > /dev/null && break; sleep 5; done; mv smoke/shots/* smoke/ 2>/dev/null; rmdir smoke/shots 2>/dev/null
 adb exec-out run-as $PKG cat files/trail.txt > smoke/trail.txt
 adb logcat -d > /tmp/logcat.txt
 . ci/trial.sh
