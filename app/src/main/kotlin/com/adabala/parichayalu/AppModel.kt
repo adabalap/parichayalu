@@ -109,6 +109,8 @@ sealed interface Screen {
     data class Compare(val pair: Duplicate) : Screen
     data object History : Screen
     data object Trash : Screen
+    data object About : Screen
+    data object Demo : Screen
     data object Settings : Screen
     data object Organise : Screen
     data object Log : Screen
@@ -736,6 +738,16 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
         }
         from.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/x-vcard").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+    }
+
+    /** Sends the demo to someone. It holds only made-up people. */
+    fun sendDemo(from: Context) = work(null) {
+        val uri = withContext(Dispatchers.IO) {
+            val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+            val file = java.io.File(dir, "Parichayalu demo.mp4"); context.resources.openRawResource(R.raw.demo).use { i -> file.outputStream().use { i.copyTo(it) } }
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        }
+        from.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
     }
 
     fun delete(ids: List<String>, text: String) {

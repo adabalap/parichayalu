@@ -94,6 +94,8 @@ fun AppUi(m: AppModel) {
                 Screen.Arrange -> ArrangeScreen(m)
                 is Screen.Preview -> PreviewScreen(m, s)
                 Screen.Trash -> TrashScreen(m)
+                Screen.About -> AboutScreen(m)
+                Screen.Demo -> DemoScreen(m)
                 Screen.Tidy -> TidyScreen(m)
                 Screen.Rules -> RulesScreen(m)
                 is Screen.Rule -> RuleScreen(m, s.rule)
@@ -161,6 +163,7 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
             Item(Glyph.CHAT, "Medha") { m.go(Screen.Medha) }
             Item(Glyph.PAINT, "Colours and font") { m.go(Screen.Fonts) }
             Item(Glyph.GEAR, "Settings") { m.go(Screen.Settings) }
+            Item(Glyph.INFO, "About and tips") { m.go(Screen.About) }
         }
     }
     if (naming) NewGroupDialog(m) { naming = false; close() }
@@ -310,6 +313,7 @@ private fun SettingsScreen(m: AppModel) {
             Section("On this phone") {
                 Go("My contacts and phone app", "Use Parichayalu for contacts, calls or both", Glyph.CHECK, { m.go(Screen.Default) })
                 Go("Problem log", "Read or send it if something goes wrong", Glyph.LIST, { m.go(Screen.Log) })
+                Go("About and tips", "What the app does, how it's built, and a short demo", Glyph.INFO, { m.go(Screen.About) })
             }
             Section("Letters") { Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu) }
             Text("Parichayalu can only connect to this phone itself, for Medha. Every other address is refused. If you choose to update an account in Sync, such as Google, that account's own app sends the change on. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))

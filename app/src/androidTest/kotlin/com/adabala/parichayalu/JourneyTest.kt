@@ -478,6 +478,12 @@ class JourneyTest {
         tap("1 more"); rule.onNode(hasSetTextAction() and hasText("Find")).performTextInput("tail"); sees("Tailor"); shot("161-filter-more"); tap("Done"); tap("Plumber  2"); sees("Show 2 people"); tap("KPHB  1"); sees("Show 1 person"); shot("160-filter-two"); tap("Show 1 person"); sees("Balu Naidu"); assertTrue(rule.onAllNodesWithText("Chandu Naidu").fetchSemanticsNodes().isEmpty()); shot("162-filtered")
         val gone = m.people.filter { it.id.startsWith("tr") }.map { it.id }; ui { m.notice = null; m.delete(gone, "trades gone") }; until("trades gone") { m.notice?.text == "trades gone" }; ui { m.dropGroup("Services"); m.notice = null; m.home() }
 
+        // 10f. About, its three parts, and the demo, which really plays
+        ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.home(); m.go(Screen.About) }; sees("Watch the demo"); shot("170-about"); rule.onNodeWithText("Lets you leave").performScrollTo(); shot("171-about-does")
+        rule.onNodeWithText("Tips").performScrollTo().performClick(); sees("Add someone in one line"); shot("172-tips"); rule.onNodeWithText("Turn the flower").performScrollTo(); shot("173-tips-end")
+        rule.onNodeWithText("How it's built").performScrollTo().performClick(); sees("Engine"); shot("174-built"); rule.onNodeWithText("AI only advises").performScrollTo(); shot("175-built-end")
+        rule.onNodeWithText("Watch the demo, 1 minute").performScrollTo().performClick(); sees("Demo"); Thread.sleep(7000); shot("176-demo"); assertNull("it played", m.notice); ui { m.back() }; until("About again") { m.stack.last() == Screen.About }; ui { m.home() }
+
         // 11. A shared card reaches the other app without the notes
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }
         val ravi = m.people.first { it.label == "Ravi Teja" }; ui { m.shareNames(true) }; until("sharing") { callerId("+919848000077") == "Yadagiri" && m.busy == null }; ui { m.clip(song("tone.mp3"), com.adabala.parichayalu.data.Ringer.Song("ravi-song", 60_000, true), 5_000, Whose.Person(ravi.id)) }; until("a tone for the call test") { ring("9848000002") != null }

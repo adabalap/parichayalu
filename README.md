@@ -8,7 +8,7 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **Say it once.** Type "call mom in 15 mins" or "call Ravi tomorrow at 5" on Home. It finds the person, sets the reminder and rings on time, with Call, Done and In 15 min. This needs no Medha.
 - **Calls that explain themselves.** Green, blue and red arrows for incoming, outgoing and missed. A caller your network marks as spam is shown as "Spam:" with whatever name it carries. A genuine caller's name is kept, ready to save. Missed calls are counted on the app icon.
 - **One question per shared number.** A reception on twenty people is one card, not a pair for every two of them. Make it one contact, give it to one person, or keep it shared with a name for calls.
-- **Sync.** Bring in people and details other apps have, share yours, and see where every contact on the phone is kept. Nothing is written into Google or Outlook.
+- **Sync.** Bring in people and details other apps have, share yours, and see where every contact on the phone is kept. This book leads: names and added numbers can go on to the accounts you pick, such as Google, and nothing is ever deleted there.
 - **Photos.** Take one or choose one. It centres on the face, and you can straighten, flip, fit it whole, and adjust light, colour and warmth. Group calls show everyone's face.
 - **Archive.** Put people away without deleting them. They leave every list and suggestion, keep their name if they call, and return to their old groups when restored.
 - **Rules.** Move words out of names into a group, find and replace, empty or fill in a field, delete by number. See every change first, and keep a rule for people you add later.
@@ -17,8 +17,8 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **A flower of your closest people.** Turn it with a finger, and choose who sits on each petal.
 - **Groups that divide themselves.** Colleagues by company, past ones too. Relatives by family name. Helpers by work, then area. It comes from each person's details, so there is nothing to file.
 - **Tidies a large book.** Finds companies stuck in names, missing country codes, capitals and odd spellings. Fixes many people at once, showing every change first.
-- **Learns from one edit.** Move "Cognizant" out of one name and it offers to do the same for the rest.
-- **Understands plain requests.** "not called in 6 months", "from other countries", "add everyone at Amex to Colleagues". Rules, not guesses, and nothing happens until you tap.
+- **Learns from one edit.** Move "Infotech" out of one name and it offers to do the same for the rest.
+- **Understands plain requests.** "not called in 6 months", "from other countries", "add everyone at Acme to Colleagues". Rules, not guesses, and nothing happens until you tap.
 - **Joins doubles your way.** Choose the name, photo, company, numbers and notes to keep.
 - **Goes back to any point.** Undo one change, or return the whole book to a moment you marked. Going back can be undone too.
 - **Calls people their own way.** WhatsApp for those abroad, or a choice for each person, with the time where they are.
@@ -30,6 +30,9 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **QR cards and home screen shortcuts.** A code holds only ways to reach someone, never your notes.
 - **Looks like yours.** Medha's indigo, your phone's own colours, or any colour you pick, in the phone's own font or one of five others.
 - **You decide what others see.** Share nothing, a name and number, or all details, for each person.
+
+- **Filters made from your people.** Work, area, company and family name, with counts, for the group you are in.
+- **Explains itself.** About and tips, in the side menu, with a one-minute demo that plays inside the app.
 
 ## Layout
 
