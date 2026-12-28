@@ -57,11 +57,15 @@ object Ways {
     }
 
     /**
-     * WhatsApp's own link for a voice call. It asks "call this person?" and one tap starts it. There is none for video.
+     * WhatsApp's own links for a voice call. It asks "call this person?" and one tap starts it. There is none for video.
+     * wa.me/call is the public one, but opened from outside it can stop at a web page with a "Continue" button. That page leads to
+     * "calluser", so that is tried first.
      * [international] looks like +9198…
      */
     fun link(c: Context, w: Way, international: String): List<Intent> = if (w != Way.WHATSAPP || !international.startsWith("+")) emptyList()
-        else DOORS.getValue(w).filter { has(c, it.app) }.map { Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/call/" + international.drop(1))).setPackage(it.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        else DOORS.getValue(w).filter { has(c, it.app) }.flatMap { d -> international.drop(1).let { n -> listOf("whatsapp://calluser/?phone=$n", "https://api.whatsapp.com/calluser/?phone=$n", "https://wa.me/call/$n") }
+            .map { Intent(Intent.ACTION_VIEW, Uri.parse(it)).setPackage(d.app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) } }
+            .filter { it.resolveActivity(c.packageManager) != null }
 
     /** One particular version of an app. It changes with every update. */
     fun version(c: Context, app: String): String = app + "@" + runCatching { c.packageManager.getPackageInfo(app, 0).lastUpdateTime }.getOrDefault(0)

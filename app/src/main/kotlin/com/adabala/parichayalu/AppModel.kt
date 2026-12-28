@@ -476,7 +476,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val app = i?.`package`?.let { Ways.version(context, it) }; val key = "ignores " + way.name; val ignores = app != null && prefs.getString(key, null) == app
             if (ignores) Trail.note("${way.title}: this version ignores calls from other apps")
             if (i == null) Trail.note("${way.title}: no entry for this number on the phone")
-            handOver(way, c, if (i == null || ignores) null else ({ Ways.start(from, i) }), { open(Ways.link(context, way, full)) }, { full.startsWith("+") && open(Ways.chat(context, way, full)) }, { prefs.edit().putString(key, app).apply() }) { Line.call(from, number) }
+            handOver(way, c, if (i == null || ignores) null else ({ Ways.start(from, i) }), { Ways.link(context, way, full).any { l -> Ways.start(from, l).also { if (it) Trail.note("${way.title}: link ${l.data?.scheme}://${l.data?.host}") } } }, { full.startsWith("+") && open(Ways.chat(context, way, full)) }, { prefs.edit().putString(key, app).apply() }) { Line.call(from, number) }
         }
     }
 
