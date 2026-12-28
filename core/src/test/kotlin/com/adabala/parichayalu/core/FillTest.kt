@@ -13,7 +13,7 @@ class FillTest {
         assertEquals("Venkat" to "school friend", book.read("Venkat (school friend) 9848000077").let { it.given to it.note })
         val card = book.read("Meera Nair\nSenior Architect\nTata Consultancy Services\nM: +91 98480 00077\nEmail: meera@tcs.com\nwww.tcs.com"); assertEquals(emptyList<String>(), card.groups); assertEquals("Senior Architect. Tata Consultancy Services", card.note); assertEquals("www.tcs.com", card.web); assertEquals("meera@tcs.com", card.email)
         assertEquals("Ravi", book.read("ravi plumber 9848000077").given); assertEquals(listOf("School"), book.read("Ravi School 9848000077").groups); assertEquals(listOf("School"), book.read("Ravi, 9848000077, School").groups)
-        assertEquals("Dr. Suresh" to "", book.split("Dr. Suresh")); assertEquals("Lakshmi Priya" to "Reddy", book.split("Lakshmi Priya Reddy"))
+        assertEquals("the spelling typed", "Kavitha" to "Rao", OneLine(listOf(Contact(name = Name(given = "A", family = "RAO")))).split("Kavitha Rao")); assertEquals("Dr. Suresh" to "", book.split("Dr. Suresh")); assertEquals("Lakshmi Priya" to "Reddy", book.split("Lakshmi Priya Reddy"))
     }
     @Test fun askedOnlyWhenItMayHelp() {
         for (s in listOf("Ravi 98480 00077", "Ravi Kumar 98480 00077", "Ravi plumber Miyapur 98480 00077", "Priya from Infosys Miyapur", "9848000077", "Imran AC repair near Tolichowki 9848000077")) assertTrue(s, book.read(s).sure)

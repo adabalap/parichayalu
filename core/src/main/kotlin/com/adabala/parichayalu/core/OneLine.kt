@@ -66,7 +66,9 @@ class OneLine(book: List<Contact>) {
     /** A last word is a family name when the book already knows it as one, or when there are just two words. Names typed in small letters get capitals. */
     fun split(name: String): Pair<String, String> {
         val n = name.split(' ').filter { it.isNotEmpty() }.map { w -> if (name == name.lowercase()) w.replaceFirstChar(Char::uppercase) else w }
-        val family = if (n.size >= 2 && (families[n.last()] != null || n.size == 2) && n[0].trimEnd('.').lowercase() !in TITLES) families[n.last()] ?: n.last() else if (n.size >= 3 && families[n.last()] != null) families[n.last()]!! else ""
+        val known = families[n.lastOrNull().orEmpty()]
+        // the spelling typed wins, or "Rao" would become "RAO" because one other person is written that way
+        val family = if (n.size == 2 && n[0].trimEnd('.').lowercase() !in TITLES || n.size >= 2 && known != null) n.last().let { w -> if (w == w.lowercase()) known?.takeIf { it != it.uppercase() } ?: w.replaceFirstChar(Char::uppercase) else w } else ""
         return (if (family.isEmpty()) n else n.dropLast(1)).joinToString(" ") to family
     }
 

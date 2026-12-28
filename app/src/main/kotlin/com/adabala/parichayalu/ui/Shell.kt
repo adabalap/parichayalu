@@ -67,7 +67,7 @@ fun AppUi(m: AppModel) {
     Box(Modifier.fillMaxSize().background(c.ground)) {
         if (m.locked) LockedScreen(m)
         else if (m.ready) androidx.compose.animation.SharedTransitionLayout { val shared = this
-        AnimatedContent(m.stack.last(), contentKey = { s -> when (s) { is Screen.Person -> "p" + s.id; is Screen.Compare -> "c" + s.pair.ids; else -> s::class } },
+        AnimatedContent(m.stack.last(), contentKey = { s -> when (s) { is Screen.Person -> "p" + s.id; is Screen.Edit -> "e" + s.contact.id + s.line; is Screen.Compare -> "c" + s.pair.ids; else -> s::class } },
             transitionSpec = { fun top(x: Screen) = x == Screen.Home || x is Screen.People || x == Screen.Organise || x == Screen.Calls
                 fun zooms(x: Screen, y: Screen) = (x == Screen.Home || x is Screen.People) && y is Screen.Person
                 if (top(initialState) && top(targetState)) fadeIn(tween(150)) togetherWith fadeOut(tween(100))
