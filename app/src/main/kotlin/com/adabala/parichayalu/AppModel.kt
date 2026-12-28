@@ -92,6 +92,7 @@ import com.adabala.parichayalu.ui.Mode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.concurrent.Executors
@@ -102,7 +103,7 @@ sealed interface Screen {
     /** [noting] opens straight on writing a note. */
     data class Person(val id: String, val noting: Boolean = false, val words: String = "") : Screen
     /** [photo] is a picture to crop for them straight away. [base] is how they were, when [contact] is an edit picked up again. */
-    data class Edit(val contact: Contact, val isNew: Boolean, val photo: Uri? = null, val base: Contact = contact) : Screen
+    data class Edit(val contact: Contact, val isNew: Boolean, val photo: Uri? = null, val base: Contact = contact, /** Something already typed about them, to read into the boxes. */ val line: String = "") : Screen
     data object Bring : Screen
     data object Pick : Screen
     data object Same : Screen
@@ -117,7 +118,6 @@ sealed interface Screen {
     data object Default : Screen
     data object Arrivals : Screen
     data class Qr(val id: String) : Screen
-    data object Arrange : Screen
     /** Changes to many people, each one shown before it happens. */
     /** [offers] come from other apps, so whatever is unticked isn't offered again. */
     data class Preview(val title: String, val edits: List<com.adabala.parichayalu.core.Edit>, val offers: Boolean = false, val retire: List<String> = emptyList()) : Screen
@@ -158,8 +158,6 @@ sealed interface Whose {
     data class Group(val name: String) : Whose
 }
 
-/** The flower has room for this many people. */
-const val PETALS = 8
 
 /** Tiles have no real limit. This one only keeps Home quick. */
 const val SEATS = 120
@@ -267,8 +265,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     // ---------- one line about someone ----------
     private var reader = com.adabala.parichayalu.core.OneLine(emptyList())
     /** "Ravi plumber KPHB 98480 00077" as a person. Nothing is saved. */
-    fun read(line: String): Contact = reader.read(line).let { d -> Contact(name = Name(given = d.given, family = d.family), phones = d.phones.map { Entry(it, "mobile") }, emails = listOf(d.email).filter { it.isNotEmpty() }.map { Entry(it) },
-        jobTitle = d.work, company = d.company, addresses = if (d.area.isEmpty()) emptyList() else listOf(com.adabala.parichayalu.core.Address(extended = d.area)), groups = d.groups, notes = listOf(d.note).filter { it.isNotEmpty() }) }
+    fun read(line: String): Contact = person(reader.read(line))
+    private fun person(d: com.adabala.parichayalu.core.OneLine.Draft) = Contact(name = Name(given = d.given, family = d.family), phones = d.phones.map { Entry(it, "mobile") }, emails = listOf(d.email).filter { it.isNotEmpty() }.map { Entry(it) },
+        jobTitle = d.work, company = d.company, addresses = if (d.area.isEmpty()) emptyList() else listOf(com.adabala.parichayalu.core.Address(extended = d.area)), groups = d.groups, notes = listOf(d.note).filter { it.isNotEmpty() },
+        websites = listOf(d.web).filter { it.isNotEmpty() }.map { Entry(it) }, nicknames = listOf(d.nickname).filter { it.isNotEmpty() }, dates = listOf(d.birthday).filter { it.isNotEmpty() }.map { Entry(it, "birthday") })
+
+    /** [who] is what Medha made of a line, [placed] the boxes it filled better than the rules, and [group] one it only suggests. */
+    class Reading(val who: Contact, val placed: List<String>, val group: String?)
+    private val readings = kotlinx.coroutines.sync.Mutex()
+    /** Medha is slow and uses battery, so it's asked only when the rules had to guess. */
+    fun worthAsking(line: String) = medhaReady && line.length in 8..700 && !reader.read(line).sure
+    /** One line at a time. Null when Medha has nothing to add, or can't be reached: the rules' reading then stands. */
+    suspend fun readWell(line: String): Reading? = readings.withLock {
+        val rules = reader; val list = groups; val brain = Brain(medhaFull, medha)
+        try { withContext(Dispatchers.IO) { brain.fill(line, rules.read(line), list, LocalDate.now(), rules::split) }?.let { Reading(person(it.draft), it.placed, it.group) } }
+        catch (e: MedhaException) { e.state?.let { medhaState = it }; null } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Trail.fault("Medha reading a line", e); null }
+    }
 
     // ---------- rules ----------
     var rules by mutableStateOf(readRules()); private set
@@ -517,7 +529,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (label != null) { running += label; showBusy() }
         try { block() } catch (e: BackupException) {
             notice = Notice(e.message!!)
-        } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             Trail.fault(label ?: "saving", e)
             notice = Notice("That didn't work. Nothing was changed.", "Details") { go(Screen.Log) }
         } finally { if (label != null) { running -= label; showBusy() } }
@@ -554,9 +566,12 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The slower work after a change: search, doubles, dates, backup and names for other apps. A newer change starts it over. */
     private fun settle() {
         settling?.cancel()
-        settling = viewModelScope.launch {
+        settling = viewModelScope.launch { try { settleNow() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Trail.fault("getting ready", e) } }
+    }
+    /** One odd contact must not close the app at every opening, so [settle] notes a fault and goes on without what comes after it. */
+    private suspend fun settleNow() {
             if (settled) kotlinx.coroutines.delay(200)
-            val list = people; val b = book ?: return@launch
+            val list = people; val b = book ?: return
             val index = withContext(Dispatchers.Default) { Search(list, search) }
             val gone = archive; oldSearch = withContext(Dispatchers.Default) { Search(gone, oldSearch) }
             // someone in use wins over someone archived with the same number
@@ -577,21 +592,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (prefs.getString("pruned", null) != today.toString()) { val n = withContext(io) { b.prune() }; prefs.edit().putString("pruned", today.toString()).apply(); if (n > 0) Trail.note("History: $n changes older than a year let go") }
             try { auto.changed(withContext(io) { vault!!.lastChangeId() }); if (sharing) share() }
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Trail.fault("sharing names", e) }
-        }
     }
 
-    // ---------- the flower on Home ----------
-    /** Who sits on which petal, clockwise from the top. Null until the person arranges it: then it's their starred people. */
+    // ---------- the tiles on Home ----------
+    /** Who has a tile, in order. Null until the person arranges it: then it's their starred people. */
     private var seats: List<String>? = readSeats()
     private fun readSeats() = prefs.getString("seats", null)?.split('\n')?.filter { it.isNotEmpty() }
     var arranged by mutableStateOf(seats != null); private set
-    /** The opening bloom plays once, not on every visit. */
-    var bloomed = false
 
     private fun gather() { val at = people.associateBy { it.id }; close = seats?.mapNotNull(at::get) ?: people.filter { it.starred }.take(SEATS) }
     private fun keepSeats(ids: List<String>?) { seats = ids?.distinct()?.take(SEATS); arranged = seats != null; prefs.edit().putString("seats", seats?.joinToString("\n")).apply() }
 
-    /** A newly starred person takes a free petal, and someone who loses their star leaves theirs. */
+    /** A newly starred person takes the next tile, and someone who loses their star leaves theirs. */
     private fun reseat(before: List<Contact>, now: List<Contact>) {
         val s = seats ?: return
         if (before.isEmpty()) return
@@ -601,7 +613,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (next.distinct() != s) keepSeats(next)
     }
 
-    /** Puts [ids] on the petals in this order. Null goes back to the starred people, A to Z. */
+    /** Puts [ids] on the tiles in this order. Null goes back to the starred people, A to Z. */
     fun seat(ids: List<String>?) {
         val had = close; keepSeats(ids); gather()
         val off = if (ids == null) emptyList() else had.filter { p -> p.starred && close.none { it.id == p.id } }.map { it.copy(starred = false) }
@@ -924,7 +936,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         home = com.adabala.parichayalu.home(context); Countries.home = home; phones = Phones(); withContext(io) { vault?.let { book = ContactBook(it) } }
         seats = readSeats(); arranged = seats != null; rules = readRules(); splits = readSplits(); speed = readSpeed(); replies = replies(context); tones = Tones.read(prefs.getString("tones", "")!!); me = prefs.getString("me", null)
         look = Look.entries.firstOrNull { it.name == prefs.getString("look", null) } ?: Look.MEDHA; hue = prefs.getFloat("hue", 200f); mode = Mode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: Mode.PHONE
-        across = prefs.getInt("across", 3); teluguLetters = prefs.getBoolean("telugu", true); whenAbroad = Way.entries.firstOrNull { it.name == prefs.getString("abroad", null) } ?: Way.WHATSAPP
+        across = readAcross(); teluguLetters = prefs.getBoolean("telugu", true); whenAbroad = Way.entries.firstOrNull { it.name == prefs.getString("abroad", null) } ?: Way.WHATSAPP
         mornings = prefs.getBoolean("mornings", true); briefOn = prefs.getBoolean("brief", true); bringIn = prefs.getBoolean("bringIn", false)
         notSame.clear(); notSame += prefs.getStringSet("notSame", null).orEmpty(); sharedNames = SharedNames.all(context); com.adabala.parichayalu.ui.Letters.start(context)
         return lost
@@ -1122,8 +1134,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------- how Home looks ----------
-    /** Tiles across: 3 or 4. Zero shows the flower instead. */
-    var across by mutableStateOf(prefs.getInt("across", 3)); private set
+    /** Tiles across: 3 or 4. */
+    var across by mutableStateOf(readAcross()); private set
+    private fun readAcross() = if (prefs.getInt("across", 3) == 4) 4 else 3 // it was 0 for the flower, which is gone
     fun layOut(n: Int) { across = n; prefs.edit().putInt("across", n).apply() }
 
     // ---------- calls ----------

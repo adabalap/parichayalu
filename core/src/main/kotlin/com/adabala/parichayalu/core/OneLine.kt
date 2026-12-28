@@ -5,7 +5,10 @@ import java.time.LocalDate
 
 /** Understands "Ravi plumber KPHB 98480 00077". It learns companies, trades, areas and groups from the book itself. */
 class OneLine(book: List<Contact>) {
-    data class Draft(val given: String = "", val family: String = "", val phones: List<String> = emptyList(), val email: String = "", val work: String = "", val company: String = "", val area: String = "", val groups: List<String> = emptyList(), val note: String = "")
+    data class Draft(val given: String = "", val family: String = "", val phones: List<String> = emptyList(), val email: String = "", val work: String = "", val company: String = "", val area: String = "", val groups: List<String> = emptyList(), val note: String = "",
+        val web: String = "", val birthday: String = "", val nickname: String = "",
+        /** Which of work, company and area are words the book or the list of trades already knows. */ val known: Set<Spot> = emptySet(),
+        /** False when some of it was a guess, so a second reader may do better. */ val sure: Boolean = true)
 
     private class Words(list: List<String>) {
         private val byFold = list.filter { it.isNotBlank() }.groupBy { Telugu.fold(it.trim()) }.mapValues { (_, v) -> v.groupingBy { it.trim() }.eachCount().maxBy { it.value }.key }
@@ -16,11 +19,13 @@ class OneLine(book: List<Contact>) {
     private val helpers = book.flatMap { it.groups }.firstOrNull { By.WORK in Splits.usual(it) }
 
     fun read(line: String): Draft {
-        var text = " $line "; val phones = ArrayList<String>(); var email = ""
+        var text = " $line "; val phones = ArrayList<String>(); var email = ""; var web = ""; val known = HashSet<Spot>(); var guessed = false
         MAIL.find(text)?.let { email = it.value; text = text.replace(it.value, " , ") }
+        WEB.find(text)?.let { web = it.value.trimEnd('.', ',', ')'); text = text.replace(it.value, " , ") }
         // a number is 7 or more digits, with the spaces and dashes people put in them
         PHONE.findAll(text).filter { m -> m.value.count { it.isDigit() } in 7..15 }.toList().forEach { phones += it.value.trim(); text = text.replace(it.value, " , ") }
-        val parts = text.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }
+        // "M:" and "Email:" on a pasted card only say what stood beside them
+        val parts = text.replace(TAG, " , ").split(',', ';', '\n', '(', ')', '|').map { it.trim() }.filter { it.isNotEmpty() }
         var work = ""; var company = ""; var area = ""; var name = ""; val inGroups = LinkedHashSet<String>(); val notes = ArrayList<String>()
 
         parts.forEachIndexed { at, part ->
@@ -31,10 +36,12 @@ class OneLine(book: List<Contact>) {
                 return null
             }
             val first = if (at == 0) 1 else 0 // the line starts with a name, even if the name is also a place
-            if (work.isEmpty()) take(works, 'w', first)?.let { work = it }
-            if (company.isEmpty()) take(companies, 'c', first)?.let { company = it }
-            if (area.isEmpty()) take(areas, 'a', first)?.let { area = it }
-            while (true) inGroups += take(groups, 'g', first) ?: break
+            if (work.isEmpty()) take(works, 'w', first)?.let { work = it; known += Spot.WORK }
+            if (company.isEmpty()) take(companies, 'c', first)?.let { company = it; known += Spot.COMPANY }
+            if (area.isEmpty()) take(areas, 'a', first)?.let { area = it; known += Spot.AREA }
+            // "Services" in "Tata Consultancy Services", or "school" in "school friend", is not the group of that name
+            while (true) { val was = used.copyOf(); val g = take(groups, 'g', first) ?: break; val i = words.indices.first { used[it] == 'g' && was[it] == null }
+                if (at > 0 && (i > 0 && was[i - 1] == null || words.indices.any { it > i && used[it] == null })) { was.copyInto(used); break }; inGroups += g }
             // "from Schneider", "at Amex", "in Miyapur": the word says what follows, even when it's new
             for (i in words.indices) if (i >= first && used[i] == null && words[i].lowercase() in setOf("from", "at", "in", "near")) {
                 val end = (i + 1 until words.size).firstOrNull { used[it] != null } ?: words.size; val rest = (i + 1 until minOf(end, i + 4)).toList()
@@ -48,19 +55,27 @@ class OneLine(book: List<Contact>) {
                 name = free.filter { it < stop }.joinToString(" ") { words[it] }.ifEmpty { free.joinToString(" ") { words[it] } }
                 val after = free.filter { it >= stop && stop < words.size && it > 0 }.joinToString(" ") { words[it] }.takeIf { it != name }.orEmpty()
                 // what follows a trade is nearly always the place: "plumber KPHB"
-                if (after.isNotEmpty()) if (area.isEmpty() && work.isNotEmpty() && after.split(' ').size <= 3) area = after else notes += after
+                if (after.isNotEmpty()) if (area.isEmpty() && work.isNotEmpty() && after.split(' ').size <= 3) { area = after; guessed = true } else notes += after
             } else if (free.size == words.size) notes += part else if (free.isNotEmpty()) notes += free.joinToString(" ") { words[it] }
         }
-        val n = name.split(' ').filter { it.isNotEmpty() }
-        // a last word is a family name when the book already knows it as one, or when there are just two words
-        val family = if (n.size >= 2 && (families[n.last()] != null || n.size == 2)) families[n.last()] ?: n.last() else ""
+        val (given, family) = split(name)
         if (helpers != null && work.isNotEmpty() && Telugu.fold(work) in TRADE_KEYS) inGroups += helpers
-        return Draft((if (family.isEmpty()) n else n.dropLast(1)).joinToString(" "), family, phones, email, work, company, area, inGroups.toList(), notes.joinToString(". "))
+        return Draft(given, family, phones, email, work, company, area, inGroups.toList(), notes.joinToString(". "), web, known = known, sure = !guessed && notes.isEmpty() && name.split(' ').count { it.length > 2 } <= 2)
+    }
+
+    /** A last word is a family name when the book already knows it as one, or when there are just two words. Names typed in small letters get capitals. */
+    fun split(name: String): Pair<String, String> {
+        val n = name.split(' ').filter { it.isNotEmpty() }.map { w -> if (name == name.lowercase()) w.replaceFirstChar(Char::uppercase) else w }
+        val family = if (n.size >= 2 && (families[n.last()] != null || n.size == 2) && n[0].trimEnd('.').lowercase() !in TITLES) families[n.last()] ?: n.last() else if (n.size >= 3 && families[n.last()] != null) families[n.last()]!! else ""
+        return (if (family.isEmpty()) n else n.dropLast(1)).joinToString(" ") to family
     }
 
     companion object {
         private val MAIL = Regex("[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+")
         private val PHONE = Regex("(?<![\\w])[+]?\\(?\\d[\\d ()-]{5,18}\\d(?!\\w)")
+        private val WEB = Regex("(?:https?://|www\\.)[^\\s,;]+", RegexOption.IGNORE_CASE)
+        private val TAG = Regex("(?<![\\p{L}\\p{N}])(?:m|t|p|o|e|w|tel|ph|phone|mob|mobile|cell|direct|office|fax|e-?mail|mail|web|website|whats\\s?app|contact|number)\\s*:", RegexOption.IGNORE_CASE)
+        private val TITLES = setOf("dr", "mr", "mrs", "ms", "prof", "sri", "smt")
         val TRADES = listOf("Plumber", "Electrician", "Carpenter", "Painter", "Mechanic", "Driver", "Cook", "Maid", "Gardener", "Tailor", "Tutor", "Teacher", "Doctor", "Dentist", "Lawyer", "Accountant", "Broker", "Mason", "Welder", "Barber", "Milkman", "Watchman", "Priest", "Photographer", "Physiotherapist", "Nurse", "Vet",
             "AC repair", "Fridge repair", "TV repair", "Phone repair", "Laundry", "Ironing", "Water supply", "Gas supply", "Pest control", "Courier", "Security", "Interior designer", "Builder", "Contractor")
         private val TRADE_KEYS = TRADES.map(Telugu::fold).toSet()

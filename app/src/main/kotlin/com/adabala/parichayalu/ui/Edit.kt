@@ -51,7 +51,7 @@ private val PlaceLabels = listOf("home", "work", "other")
 private val PhoneLabels = listOf("mobile", "home", "work", "main", "other")
 
 @Composable
-fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null, base: Contact = start) {
+fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null, base: Contact = start, said: String = "") {
     val c = LocalPalette.current
     val ctx = LocalContext.current
     val oldBirthday = start.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty()
@@ -103,14 +103,31 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     /** One line fills the boxes below. A box the person has changed by hand is left alone. */
     var line by remember { mutableStateOf("") }
     var put by remember { mutableStateOf(Contact()) }
-    fun fill(text: String) {
-        line = text; val d = m.read(text)
+    /** What Medha made of the line, while it stands. */
+    var better by remember { mutableStateOf<AppModel.Reading?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    var declined by remember { mutableStateOf("") }
+    fun place(d: Contact) {
         fun box(now: String, before: String, new: String) = if (now == before || now.isBlank()) new else now
         given = box(given, put.name.given, d.name.given); family = box(family, put.name.family, d.name.family); company = box(company, put.company, d.company); job = box(job, put.jobTitle, d.jobTitle); notes = box(notes, put.notes.joinToString(), d.notes.joinToString())
         if (phones.map { it.value }.filter { it.isNotBlank() } == put.phones.map { it.value } && start.phones.isEmpty()) { phones.clear(); phones += d.phones.ifEmpty { listOf(Entry("", "mobile")) } }
         if (emails.map { it.value }.filter { it.isNotBlank() } == put.emails.map { it.value } && start.emails.isEmpty()) { emails.clear(); emails += d.emails.ifEmpty { listOf(Entry("")) } }
         if (addresses.toList() == put.addresses) { addresses.clear(); addresses += d.addresses }
-        groups -= put.groups; d.groups.forEach { if (it !in groups) groups += it }; put = d
+        groups -= put.groups; d.groups.forEach { if (it !in groups) groups += it }
+        fun day(p: Contact) = p.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty()
+        birthday = box(birthday, day(put), day(d)); nicknames = box(nicknames, put.nicknames.joinToString(), d.nicknames.joinToString())
+        if (websites.toList() == put.websites) { websites.clear(); websites += d.websites }
+        if (d.nicknames.isNotEmpty() || d.websites.isNotEmpty()) more = true
+        put = d
+    }
+    fun fill(text: String) { line = text; better = null; place(m.read(text)) }
+    LaunchedEffect(Unit) { if (said.isNotEmpty() && line.isEmpty()) fill(said) }
+    // the rules fill the boxes at once; Medha looks when the typing stops, and only at what they had to guess
+    LaunchedEffect(line, m.medhaState) {
+        val mine = line; reading = false
+        if (mine.isBlank() || mine == declined || better != null || !m.worthAsking(mine)) return@LaunchedEffect
+        kotlinx.coroutines.delay(1200); reading = true
+        try { m.readWell(mine)?.let { place(it.who); better = it } } finally { if (line == mine) reading = false }
     }
 
     val asWas = given == (if (nameless) start.displayName else start.name.given) && family == start.name.family && title == start.name.prefix && middle == start.name.middle && suffix == start.name.suffix
@@ -154,7 +171,18 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
             }
             if (isNew && !start.hasContent || isNew && start.phones.isNotEmpty() && start.label == start.phones[0].value) Panel {
                 Line(Glyph.EDIT, "All in one line", line, ::fill, caps = KeyboardCapitalization.Words, wraps = true)
-                Text(if (line.isBlank()) "Like: Ravi plumber KPHB 98480 00077" else summary(put).ifEmpty { "Keep going: work, area, company or number" }, style = Type.small, color = if (line.isBlank()) c.soft else c.primary, modifier = Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
+                Text(if (line.isBlank()) "Like: Ravi plumber KPHB 98480 00077. You can paste a message or an email signature too." else summary(put).ifEmpty { "Keep going: work, area, company or number" }, style = Type.small, color = if (line.isBlank()) c.soft else c.primary, modifier = Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
+                if (reading) Row(Modifier.padding(start = 20.dp, end = 16.dp, bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text("Medha is reading it", style = Type.label, color = c.ink, modifier = Modifier.padding(start = 20.dp))
+                }
+                better?.let { b -> Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp).clip(RoundedCornerShape(16.dp)).background(c.scheme.primaryContainer).padding(start = 12.dp, end = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Glyph.SPARK.icon, null, Modifier.size(20.dp), tint = c.scheme.onPrimaryContainer)
+                        Text(if (b.placed.isEmpty()) "Medha has a suggestion" else "Medha placed: ${b.placed.joinToString(", ")}", style = Type.label, color = c.scheme.onPrimaryContainer, modifier = Modifier.weight(1f).padding(start = 20.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                        if (b.placed.isNotEmpty()) Link("Undo", { declined = line; better = null; place(m.read(line)) }) else Spacer(Modifier.height(48.dp))
+                    }
+                    b.group?.takeIf { it !in groups }?.let { g -> SuggestionChip({ groups += g }, { Text("Add to $g?") }, Modifier.padding(start = 40.dp, bottom = 4.dp)) }
+                } }
             }
             Panel {
                 @Composable fun Part(name: String, value: String, set: (String) -> Unit) { if (name in parts) { Line(null, name, value, { set(it); if (name != "Shown as") named() }, caps = KeyboardCapitalization.Words, clear = { set(""); parts -= name; if (name != "Shown as") named() }) } }

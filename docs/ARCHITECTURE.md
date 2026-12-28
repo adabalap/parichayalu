@@ -143,6 +143,10 @@ Android reports success even when the other app ignores a request to call. `AppM
 
 `ui/About.kt` holds the text, so a new feature should be added there too. The demo is `res/raw/demo.mp4`: made from the emulator's own screens, without sound, and with made-up people only. The journey test opens both.
 
+## One line about someone, read twice
+
+`OneLine` is instant and only trusts words it knows: trades, and the companies, areas and family names in the book. It says when it had to guess (`sure`). Only then does the Edit screen ask Medha, after a pause in typing, through `Brain.fill`. Numbers, emails and links are taken out first and never come from the model. Every value must be in the words given, a word the book knows can't be moved to the wrong box, and if words are left over the model is asked once more about those alone. Whatever is still unplaced goes into the note. A group is only suggested.
+
 ## Filters come from the people
 
 `core/Facets.kt` reads the choices under Sort and filter from whoever is in the open group: their work, area, company and family name, with counts. Nothing is stored for it. `Trades` in the same file finds small groups named after a trade, and Tidy up offers to join them into one.

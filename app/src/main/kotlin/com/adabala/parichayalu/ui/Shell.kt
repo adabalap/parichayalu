@@ -78,7 +78,7 @@ fun AppUi(m: AppModel) {
                 Screen.Home -> if (m.everyone.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
                 is Screen.People -> PeopleScreen(m)
                 is Screen.Person -> m.person(s.id)?.let { PersonScreen(m, it, s.noting, s.words) } ?: Gone(m)
-                is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo, s.base)
+                is Screen.Edit -> EditScreen(m, s.contact, s.isNew, s.photo, s.base, s.line)
                 Screen.Bring -> BringScreen(m, first = false)
                 Screen.Pick -> PickScreen(m)
                 Screen.Same -> SameScreen(m)
@@ -91,7 +91,6 @@ fun AppUi(m: AppModel) {
                 Screen.Arrivals -> ArrivalsScreen(m)
                 is Screen.Qr -> m.person(s.id)?.let { QrScreen(m, it) } ?: LaunchedEffect(Unit) { m.back() }
                 is Screen.Problems -> ProblemsScreen(m, s.list)
-                Screen.Arrange -> ArrangeScreen(m)
                 is Screen.Preview -> PreviewScreen(m, s)
                 Screen.Trash -> TrashScreen(m)
                 Screen.About -> AboutScreen(m)
@@ -141,27 +140,24 @@ private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
         NavigationDrawerItem({ Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }, on, { close(); run() }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(glyph, colour, 34.dp) }, badge?.let { b -> { Text("$b") } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
     ModalDrawerSheet(modifier.widthIn(max = 320.dp), drawerContainerColor = c.scheme.surfaceContainerLow) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            Row(Modifier.padding(start = 24.dp, top = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            val mine = m.person(m.me)
+            Row(Modifier.padding(start = 24.dp, end = 12.dp, top = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Image(painterResource(R.drawable.ic_back), null, Modifier.fillMaxSize()); Image(painterResource(R.drawable.ic_front), null, Modifier.requiredSize(66.dp)) }
-                Column(Modifier.padding(start = 14.dp)) { Text("పరిచయాలు", style = Type.head, color = c.ink); Text(if (m.people.size == 1) "1 person" else "${m.people.size} people", style = Type.small, color = c.soft) }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) { Text("పరిచయాలు", style = Type.head, color = c.ink); Text(if (m.people.size == 1) "1 person" else "${m.people.size} people", style = Type.small, color = c.soft) }
+                if (mine != null) IconTap(Glyph.QR, "My card", { close(); m.go(Screen.Qr(mine.id)) }, tint = c.primary)
             }
             Item(Glyph.CROWD, "Everyone", here == Screen.People(group = EVERYONE)) { m.tab(Screen.People(group = EVERYONE)) }
-            Item(Glyph.STAR, "People on Home") { m.home(); m.go(if (m.across == 0) Screen.Arrange else Screen.Members(HOME)) }
             // closed until asked for: a long list of groups would push the rest of the menu off the screen
             NavigationDrawerItem({ Text("Groups") }, false, { unfolded = !unfolded }, Modifier.padding(horizontal = 12.dp).height(52.dp).semantics { stateDescription = if (unfolded) "Open" else "Closed" }, { Mark(Glyph.TAG, Rainbow[7].fill, 34.dp) }, { Row(verticalAlignment = Alignment.CenterVertically) { Text("${m.groups.size}"); Icon(Glyph.DOWN.icon, null, Modifier.graphicsLayer { rotationZ = if (unfolded) 180f else 0f }) } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
             if (unfolded) Column(Modifier.padding(start = 20.dp)) { m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0, c.hue(g)) { m.tab(Screen.People(group = g)) } }
             NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)) }
             if (m.archive.isNotEmpty()) Item(Glyph.HISTORY, "Archived", (here as? Screen.People)?.group == com.adabala.parichayalu.core.ARCHIVED, m.archive.size, c.soft) { m.tab(Screen.People(group = com.adabala.parichayalu.core.ARCHIVED)) }
             HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
-            m.person(m.me)?.let { me -> Item(Glyph.PERSON, "My card") { m.go(Screen.Qr(me.id)) } }
             Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.doubles).takeIf { it > 0 }) { m.go(Screen.Tidy) }
             Item(Glyph.TURN, "Sync") { m.go(Screen.Sync) }
-            Item(Glyph.FILTER, "Rules") { m.go(Screen.Rules) }
             Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
             Item(Glyph.DELETE, "Trash", here == Screen.Trash) { m.go(Screen.Trash) }
-            Item(Glyph.CHECK, "My contacts and phone app") { m.go(Screen.Default) }
-            Item(Glyph.CHAT, "Medha") { m.go(Screen.Medha) }
-            Item(Glyph.PAINT, "Colours and font") { m.go(Screen.Fonts) }
+            HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
             Item(Glyph.GEAR, "Settings") { m.go(Screen.Settings) }
             Item(Glyph.INFO, "About and tips") { m.go(Screen.About) }
         }
@@ -283,39 +279,36 @@ private fun SettingsScreen(m: AppModel) {
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> if (r.values.all { it }) m.shareNames(true) else m.notice = Notice("Sharing needs that permission to add names to the phone") }
     Scaffold(topBar = { TopBar("Settings", m::back) }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
-            Section("Colours and font") { Go("Colours and font", "Now in ${Letters.now.title}", Glyph.PAINT, { m.go(Screen.Fonts) }) }
-            Section("Intelligence") { Go("Medha", m.medhaState.text, Glyph.SPARK, { m.go(Screen.Medha) }) }
-            Section("Home screen") {
-                val looks = listOf(3 to "Big tiles", 4 to "Small tiles", 0 to "Flower")
+            Section("Look") {
+                Go("Colours and font", "Now in ${Letters.now.title}", Glyph.PAINT, { m.go(Screen.Fonts) })
+                Go("People on Home", "Choose who has a tile. Hold a tile on Home to move it.", Glyph.STAR, { m.go(Screen.Members(HOME)) })
+                val looks = listOf(3 to "Big tiles", 4 to "Small tiles")
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { looks.forEachIndexed { i, (n, name) -> SegmentedButton(m.across == n, { m.layOut(n) }, SegmentedButtonDefaults.itemShape(i, looks.size), icon = {}) { Snug(name) } } }
-                Text(if (m.across == 0) "The flower holds $PETALS people." else "Hold a tile and drag it to move it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu)
             }
-            Section("Countries") {
+            Section("Calls") {
+                Go("My contacts and phone app", "Use Parichayalu for contacts, calls or both", Glyph.CHECK, { m.go(Screen.Default) })
+                if (m.phoneApp) {
+                Go("Speed dial", "Hold a key to call someone", Glyph.KEYS, { m.go(Screen.Speed()) })
+                Go("Decline messages", m.replies.first(), Glyph.CHAT, { replying = true })
+                Go("SIMs, forwarding and waiting", "Android's own call settings", Glyph.GEAR, { runCatching { ctx.startActivity(Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }.onFailure { m.notice = Notice("This phone keeps those in its own dialer") } })
+                }
                 Pick("Where you live", "Numbers without a country code belong here", m.home.name, Countries.all.map { it.name }) { i -> m.liveIn(Countries.all[i]) }
                 val ways = Way.entries.filter { m.hasApp(it) }
                 Pick("Call people abroad by", if (ways.size == 1) "WhatsApp, Telegram, Signal and Meet appear here when they're on this phone" else "For numbers from other countries. You can choose for each person too.", (m.whenAbroad.takeIf { it in ways } ?: Way.PHONE).title, ways.map { it.title }) { i -> m.callAbroad(ways[i]) }
             }
-            if (m.phoneApp) Section("Calls") {
-                Go("Speed dial", "Hold a key to call someone", Glyph.KEYS, { m.go(Screen.Speed()) })
-                Go("Decline messages", m.replies.first(), Glyph.CHAT, { replying = true })
-                Go("SIMs, forwarding and waiting", "Android's own call settings", Glyph.GEAR, { runCatching { ctx.startActivity(Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }.onFailure { m.notice = Notice("This phone keeps those in its own dialer") } })
-            }
-            Section("Caller ID and WhatsApp") {
-                Toggle("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
-                Go("Who can see contacts", "The apps on this phone that may read them", Glyph.PERSON, { m.go(Screen.Readers) })
-            }
-            Section("Reminders") { Toggle("In the morning", "At about 9, only on days with a birthday or something you asked to be reminded of.", m.mornings, m::remindInMornings) }
-            Section("Privacy") {
+            Section("Help from Medha") { Go("Medha", m.medhaState.text, Glyph.SPARK, { m.go(Screen.Medha) }); Toggle("In the morning", "At about 9, only on days with a birthday or something you asked to be reminded of.", m.mornings, m::remindInMornings) }
+            Section("Privacy and other apps") {
                 Toggle("Lock with fingerprint or PIN", "Asks when you open the app, or come back after a minute. Also hides it from the recent apps view.", m.lockOn) { on ->
                     if (!on) m.setLock(false) else if (ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure) m.setLock(true) else m.notice = Notice("Set a screen lock on this phone first")
                 }
+                Toggle("Share names with other apps", if (m.sharing) "${m.sharedCount ?: "Your"} people can be seen by the dialer, WhatsApp and any app with contacts access." else "Off. Other apps can't see anyone in this book.", m.sharing) { on -> if (on) explain = true else m.shareNames(false) }
+                Go("Who can see contacts", "The apps on this phone that may read them", Glyph.PERSON, { m.go(Screen.Readers) })
             }
-            Section("On this phone") {
-                Go("My contacts and phone app", "Use Parichayalu for contacts, calls or both", Glyph.CHECK, { m.go(Screen.Default) })
-                Go("Problem log", "Read or send it if something goes wrong", Glyph.LIST, { m.go(Screen.Log) })
+            Section("Help") {
                 Go("About and tips", "What the app does, how it's built, and a short demo", Glyph.INFO, { m.go(Screen.About) })
+                Go("Problem log", "Read or send it if something goes wrong", Glyph.LIST, { m.go(Screen.Log) })
             }
-            Section("Letters") { Toggle("Telugu letters", "Show అ instead of A for people without a photo.", m.teluguLetters, m::setTelugu) }
             Text("Parichayalu can only connect to this phone itself, for Medha. Every other address is refused. If you choose to update an account in Sync, such as Google, that account's own app sends the change on. Free software under GPL-3.0.", style = Type.small, color = c.soft, modifier = Modifier.padding(16.dp))
         }
     }

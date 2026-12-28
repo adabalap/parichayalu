@@ -35,12 +35,12 @@ data class Tint(val fill: Color, val on: Color)
 
 fun contrast(a: Color, b: Color): Float { val x = a.luminance() + 0.05f; val y = b.luminance() + 0.05f; return if (x > y) x / y else y / x }
 
-/** People are always in full colour, whatever the theme. In rainbow order, so the flower on Home runs round the spectrum. */
+/** People are always in full colour, whatever the theme. In rainbow order, so the tiles on Home run round the spectrum. */
 val Rainbow = listOf(0xFFEA4335, 0xFFFA7B17, 0xFFFBBC04, 0xFF34A853, 0xFF24C1E0, 0xFF4285F4, 0xFFA142F4, 0xFFF538A0).map { v ->
     Color(v).let { Tint(it, if (contrast(it, Color.White) >= 3f) Color.White else Color(0xFF202124)) }
 }
 
-/** Material's colour scheme, plus who sits where on the flower. */
+/** Material's colour scheme, plus who has which tile on Home. */
 data class Palette(val scheme: ColorScheme, val dark: Boolean, val seats: Map<String, Int> = emptyMap()) {
     val ground get() = scheme.surface
     val panel get() = scheme.surfaceContainerHigh
@@ -64,7 +64,7 @@ data class Palette(val scheme: ColorScheme, val dark: Boolean, val seats: Map<St
     fun of(id: String) = Rainbow[seats[id] ?: ((id.hashCode() and 0x7fffffff) % Rainbow.size)]
 }
 
-/** Which colours to use for one to eight petals. Always in rainbow order, favouring the clearest ones. */
+/** Which colours to use for one to eight tiles. Always in rainbow order, favouring the clearest ones. */
 private val Seats = listOf(listOf(5), listOf(0, 5), listOf(0, 3, 5), listOf(0, 2, 3, 5), listOf(0, 2, 3, 5, 6), listOf(0, 1, 2, 3, 5, 6), listOf(0, 1, 2, 3, 4, 5, 6), listOf(0, 1, 2, 3, 4, 5, 6, 7))
 
 fun seatsFor(close: List<String>): Map<String, Int> = if (close.isEmpty()) emptyMap() else if (close.size > 8) close.mapIndexed { i, id -> id to i % Rainbow.size }.toMap() else close.zip(Seats[close.size.coerceAtMost(8) - 1]).toMap()

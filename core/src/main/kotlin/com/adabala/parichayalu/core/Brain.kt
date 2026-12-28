@@ -119,6 +119,48 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
         }
     }
 
+    /** What came of reading a line: the boxes to fill, which of them this changed, and a group that might suit. */
+    data class Filled(val draft: OneLine.Draft, val placed: List<String>, val group: String?)
+
+    /**
+     * Puts each part of what was typed or pasted about one person in its place. [base] is what the plain rules made of it. They keep
+     * the numbers, the email and every word they already knew, because a model can get a digit wrong. Everything the model says must be
+     * in the words themselves, and whatever is still unplaced after a second look goes into the note, so nothing typed is ever lost.
+     * Null when it has nothing to add.
+     */
+    fun fill(text: String, base: OneLine.Draft, groups: List<String>, today: LocalDate, split: (String) -> Pair<String, String>): Filled? {
+        val clean = Companion.plain(base.phones.fold(text) { t, p -> t.replace(p, " , ") }).replace("[hidden]", " , ").trim(' ', ',', '\n').take(700); if (parts(clean).size < 2) return null
+        val list = groups.take(30); val known = base.known.associateWith { when (it) { Spot.WORK -> base.work; Spot.COMPANY -> base.company; else -> base.area } }
+        fun read(out: String, key: String, spot: Spot? = null): String {
+            val v = line(out, key)?.trim('"', '.', ',', ' ')?.takeIf { it.isNotBlank() && it.length <= 120 && it.lowercase() !in NOTHING && inside(it, clean) } ?: return ""
+            val w = parts(v)
+            // a word the book knows as an area isn't a company
+            return if (known.any { (s, k) -> s != spot && parts(k).containsAll(w) }) "" else v
+        }
+        fun pick(spot: Spot, now: String, said: String) = if (said.isEmpty()) now else if (spot in base.known && !parts(said).containsAll(parts(now))) now else said
+        val first = mind.say(FILL, (if (list.isEmpty()) "" else "Groups: ${list.joinToString(", ") { plain(it) }}\n") + "Line: $clean", 180)
+        var name = read(first, "NAME"); var work = pick(Spot.WORK, base.work, read(first, "WORK", Spot.WORK)); var company = pick(Spot.COMPANY, base.company, read(first, "COMPANY", Spot.COMPANY)); var area = pick(Spot.AREA, if (Spot.AREA in base.known) base.area else "", read(first, "AREA", Spot.AREA))
+        var nick = read(first, "NICKNAME"); var note = read(first, "NOTE"); var said = read(first, "BIRTHDAY")
+        fun day(s: String) = if (s.none(Char::isDigit)) null else When.find(s, today)
+        if (day(said) == null) said = ""
+        fun loose(): Set<String> { val placed = parts(listOf(name, work, company, area, nick, note, said).joinToString(" ") + " " + base.groups.joinToString(" ")).toSet(); return parts(clean).filter { it !in placed && it !in SMALL && (it.length > 1 || it[0].isDigit()) }.toSet() }
+        val left = loose()
+        if (left.isNotEmpty() && name.isNotEmpty()) {
+            val more = mind.say(FILL, "Line: $clean\nAlready placed: " + listOf("NAME" to name, "WORK" to work, "COMPANY" to company, "AREA" to area).filter { it.second.isNotEmpty() }.joinToString("; ") { "${it.first} ${it.second}" } + "\nNot placed yet: ${Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(clean).map { it.value }.filter { Telugu.fold(it) in left }.joinToString(" ")}\nReply only with lines for the words not placed yet.", 100)
+            fun again(key: String, spot: Spot? = null) = read(more, key, spot).takeIf { v -> parts(v).any { it in left } }.orEmpty()
+            if (work.isEmpty()) work = again("WORK", Spot.WORK); if (company.isEmpty()) company = again("COMPANY", Spot.COMPANY); if (area.isEmpty()) area = again("AREA", Spot.AREA); if (nick.isEmpty()) nick = again("NICKNAME"); if (said.isEmpty()) said = again("BIRTHDAY").takeIf { day(it) != null }.orEmpty()
+            again("NOTE").let { n -> if (note.isEmpty()) note = n else if (n.isNotEmpty() && !same(n, note)) note += ". $n" }
+        }
+        if (name.isEmpty()) { val out = parts("$work $company $area").toSet(); name = "${base.given} ${base.family}".trim().split(' ').filter { w -> parts(w).any { it !in out } }.joinToString(" ").ifEmpty { "${base.given} ${base.family}".trim() } }
+        val still = loose(); if (still.isNotEmpty()) clean.split(',', ';', '\n', '(', ')', '|').forEach { p -> val w = p.trim().split(Regex("\\s+")); val at = w.indices.filter { i -> parts(w[i]).any { it in still } }
+            if (at.isNotEmpty()) w.subList(at.first(), at.last() + 1).joinToString(" ").let { note = if (note.isEmpty()) it else "$note. $it" } }
+        val (given, family) = split(name); val birthday = day(said)?.let { "--%02d-%02d".format(java.util.Locale.ROOT, it.monthValue, it.dayOfMonth) }.orEmpty()
+        val d = base.copy(given = given, family = family, work = work, company = company, area = area, note = note, nickname = nick, birthday = birthday)
+        val placed = buildList { if (!same("${d.given} ${d.family}", "${base.given} ${base.family}")) add("Name"); if (!same(d.work, base.work)) add("Work"); if (!same(d.company, base.company)) add("Company"); if (!same(d.area, base.area)) add("Area"); if (birthday.isNotEmpty()) add("Birthday"); if (nick.isNotEmpty()) add("Nickname"); if (!same(d.note, base.note)) add("Note") }
+        val group = line(first, "GROUP")?.trim('"', '.', ' ')?.let { g -> list.firstOrNull { same(it, g) } }?.takeIf { it !in base.groups }
+        return if (placed.isEmpty() && group == null) null else Filled(d, placed, group)
+    }
+
     /** What a word found in many names probably is. A guess, shown as one. */
     fun guess(word: String, names: List<String>): Spot? {
         val out = mind.say("Many names in someone's phone contain the same extra word. Say what kind of word it is. Reply with one word only: COMPANY, WORK, AREA, GROUP or NAME.\nCOMPANY is an employer or shop. WORK is a job or trade. AREA is a town or neighbourhood. GROUP is a housing society, school, class or club. NAME is a personal or family name.", "Word: $word\nNames: ${names.take(5).joinToString("; ") { plain(it) }}", 8)
@@ -130,6 +172,24 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
         mind.say("You draft short, warm, natural messages for a phone. Write only the message, two or three sentences, no subject, no options, no quotation marks. Use only the facts given.", "To: ${plain(c.name.given.ifEmpty { c.label })}\n" + (if (from.isEmpty()) "" else "From: $from\n") + (if (c.notes.isEmpty()) "" else "What I know about them: ${plain(c.notes.joinToString(". ")).take(400)}\n") + "Message for: $about", 160).trim().trim('"').take(700)
 
     companion object {
+        /** Words that carry no detail of their own. */
+        private val SMALL = "a an the my our his her their is of and or for with from at in near to on s who works working lives stays based birthday bday born dob name called aka alias also known as mr mrs ms".split(' ').map(Telugu::fold).toSet()
+        private const val FILL = """You read what someone typed or pasted about one person and put each part in its place, for an address book. Reply only with the lines that apply, copying the exact words. Leave a line out when the words aren't there. Never guess, never add.
+NAME: the person's name, or the shop's name if there is no person
+WORK: their job or trade
+COMPANY: the employer, school, hospital or shop they work at
+AREA: the neighbourhood, town or city
+BIRTHDAY: day and month
+NICKNAME: another name for them
+NOTE: anything else worth remembering, such as how they are known
+GROUP: one of the listed groups, only if it clearly fits
+Example. Line: Sunil, Kavya's dance teacher at Nritya School Banjara Hills bday 3 Mar
+NAME: Sunil
+WORK: dance teacher
+COMPANY: Nritya School
+AREA: Banjara Hills
+BIRTHDAY: 3 Mar
+NOTE: Kavya's dance teacher"""
         private val NOTHING = setOf("none", "n/a", "na", "not mentioned", "not stated", "unknown", "nothing", "no", "-", "not given", "not specified")
         private fun line(out: String, key: String) = out.lines().firstOrNull { it.trim().trimStart('*', '-', ' ').startsWith("$key:", true) || it.trim().startsWith("**$key", true) }?.substringAfter(':')?.trim()?.trim('*')?.trim()
         private val MAIL = Regex("\\S+@\\S+|https?://\\S+|www\\.\\S+", RegexOption.IGNORE_CASE)

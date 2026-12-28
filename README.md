@@ -14,7 +14,7 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **Rules.** Move words out of names into a group, find and replace, empty or fill in a field, delete by number. See every change first, and keep a rule for people you add later.
 - **Remembers people, not only numbers.** Notes, family links, dates, and search in Telugu or English spelling.
 - **Portable.** Opens and saves vCard, Google CSV and Outlook CSV. Edit everyone in Excel and bring the changes back. Backups are encrypted with your passphrase, and can make themselves in a folder you choose. A page that needs no internet opens one on a computer.
-- **A flower of your closest people.** Turn it with a finger, and choose who sits on each petal.
+- **Your closest people on Home.** As tiles you arrange by holding and dragging.
 - **Groups that divide themselves.** Colleagues by company, past ones too. Relatives by family name. Helpers by work, then area. It comes from each person's details, so there is nothing to file.
 - **Tidies a large book.** Finds companies stuck in names, missing country codes, capitals and odd spellings. Fixes many people at once, showing every change first.
 - **Learns from one edit.** Move "Infotech" out of one name and it offers to do the same for the rest.

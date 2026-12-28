@@ -89,7 +89,7 @@ class JourneyTest {
     }
 
     @Test fun firstDay() {
-        ui { m.liveIn(Countries.all[0]); m.layOut(0) } // the emulator's SIM is American, and the people here are not. The flower first; tiles are tried further down
+        ui { m.liveIn(Countries.all[0]) } // the emulator's SIM is American, and the people here are not
         // 1. Nothing is read from the phone before the person chooses
         sees("Your book is empty"); assertFalse(m.allowed(android.Manifest.permission.READ_CONTACTS)); shot("01-first-open"); Thread.sleep(4000); shot("01b-first-open")
 
@@ -131,24 +131,23 @@ class JourneyTest {
         rule.onNodeWithContentDescription("Add to a group").performClick(); rule.onNodeWithText("Find a group, or name a new one").performTextInput("Useful"); tap("Make \u201cUseful\u201d"); shot("150-groups"); tap("Done"); until("a group of two") { m.groups == listOf("Useful") && m.people.count { "Useful" in it.groups } == 2 }
         ui { m.notice = null }; tap("Everyone"); sees("New group"); shot("08d-groups"); tap("Useful"); sees("2 people"); shot("08c-group"); tap("Useful"); tap("Everyone")
 
-        // 5b. The side menu, a group from start to finish, and the flower
-        ui { m.home() }; rule.onNodeWithContentDescription("Menu").performClick(); sees("My contacts and phone app"); shot("40-menu"); rule.onAllNodesWithText("Groups").onLast().performClick(); sees("New group"); shot("40a-menu-groups"); rule.onAllNodesWithText("New group").onLast().performClick(); sees("Group name"); shot("40b-new-group"); tap("High school")
+        // 5b. The side menu, a group from start to finish, and the tiles
+        ui { m.home() }; rule.onNodeWithContentDescription("Menu").performClick(); sees("About and tips"); for (moved in listOf("My contacts and phone app", "Medha", "Colours and font", "Rules", "People on Home")) rule.onAllNodesWithText(moved).assertCountEquals(0); shot("40-menu"); rule.onAllNodesWithText("Groups").onLast().performClick(); sees("New group"); shot("40a-menu-groups"); rule.onAllNodesWithText("New group").onLast().performClick(); sees("Group name"); shot("40b-new-group"); tap("High school")
         tap("Ravi Teja"); tap("Meera Nair"); shot("41-members"); tap("Save 2"); until("two in the group") { m.people.count { "High school" in it.groups } == 2 }; assertEquals(Screen.People(group = "High school"), m.stack.last())
         ui { m.notice = null }; sees("2 people"); shot("41b-group"); rule.onNodeWithContentDescription("Group options").performClick(); tap("Rename group"); rule.onNodeWithText("Group name").performTextReplacement("School"); tap("Rename"); until("the new name") { m.people.count { "School" in it.groups } == 2 && m.groups == listOf("School", "Useful") }
         sees("2 people"); ui { m.notice = null }; rule.onNodeWithContentDescription("Group options").performClick(); tap("Remove group"); tap("Remove"); until("the group gone") { m.groups == listOf("Useful") }; assertEquals("only the group goes", 8, m.people.size); tap("Undo"); until("the group back") { m.people.count { "School" in it.groups } == 2 }
-        assertEquals(listOf("a", "x", "c"), com.adabala.parichayalu.ui.seated(listOf("a", "b", "c"), 1, "x")); assertEquals(listOf("c", "b", "a"), com.adabala.parichayalu.ui.seated(listOf("a", "b", "c"), 0, "c")); assertEquals(listOf("b", "a"), com.adabala.parichayalu.ui.seated(listOf("a", "b"), 2, "a"))
         // tiles: hold one, drag it two places on, and it stays there
         ui { m.notice = null; m.layOut(3); m.home() }; shot("42c-tiles"); val were = m.close.map { it.id }; val lead = m.close[0].label
         rule.onNodeWithContentDescription(lead).performScrollTo().performTouchInput { down(center); advanceEventTime(900); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(width * 2.2f / 12, 0f)) }; up() }; until("the tile moved") { m.close[2].id == were[0] }
         assertEquals("the others keep their order", were.drop(1), m.close.map { it.id }.filter { it != were[0] }); assertEquals("a drag is not a tap", listOf<Screen>(Screen.Home), m.stack.toList()); shot("42d-moved")
         rule.onNodeWithContentDescription("Choose people for Home").performScrollTo().performClick(); sees("People on Home"); shot("42e-choose"); tap("Yadagiri"); tap("Save 7"); until("seven tiles") { m.close.size == 7 && m.close.last().label == "Yadagiri" }; rule.onNodeWithContentDescription(lead).performScrollTo().performClick(); until("a tap opens them") { m.stack.last() is Screen.Person }
-        ui { m.home(); m.layOut(4) }; shot("42f-small"); ui { m.save(m.people.first { it.label == "Yadagiri" }.copy(starred = false)); m.seat(null); m.layOut(0); m.notice = null }; until("six again") { m.close.size == 6 }
+        ui { m.home(); m.layOut(4) }; shot("42f-small"); ui { m.save(m.people.first { it.label == "Yadagiri" }.copy(starred = false)); m.seat(null); m.layOut(3); m.notice = null }; until("six again") { m.close.size == 6 }
 
-        val first = m.close.map { it.id }; ui { m.notice = null; m.home(); m.go(Screen.Arrange) }; shot("42-arrange"); rule.onNodeWithContentDescription(m.close[0].label).performClick(); sees("instead of"); shot("42b-choose"); tap("Yadagiri")
-        until("Yadagiri at the top, and starred") { m.close[0].label == "Yadagiri" && m.people.first { it.label == "Yadagiri" }.starred }; assertEquals("nobody else moves", first.drop(1), m.close.drop(1).map { it.id })
-        ui { m.save(m.person(first[1])!!.copy(starred = false)) }; until("their petal is free") { m.close.none { it.id == first[1] } }; ui { m.save(m.person(first[1])!!.copy(starred = true)) }; until("and theirs again") { m.close.last().id == first[1] }
-        ui { m.home() }; shot("43-flower"); rule.onNodeWithContentDescription("Yadagiri").performScrollTo().performTouchInput { swipe(center, center.copy(x = center.x + 260f, y = center.y + 20f), 300) }; assertEquals("turning the flower stays on Home", listOf<Screen>(Screen.Home), m.stack.toList()); shot("43b-turned")
-        rule.onNodeWithContentDescription("Yadagiri").performScrollTo().performClick(); sees("terrace line"); ui { m.seat(null) }; assertEquals(m.people.filter { it.starred }.map { it.id }, m.close.map { it.id })
+        val first = m.close.map { it.id }; ui { m.seat(listOf(first[2]) + (first - first[2])) }; until("the order given") { m.close.map { it.id } == listOf(first[2]) + (first - first[2]) }
+        ui { m.save(m.person(first[1])!!.copy(starred = false)) }; until("their tile is free") { m.close.none { it.id == first[1] } }; ui { m.save(m.person(first[1])!!.copy(starred = true)) }; until("and theirs again") { m.close.last().id == first[1] }
+        ui { m.seat(null) }; assertEquals(m.people.filter { it.starred }.map { it.id }, m.close.map { it.id })
+        // a phone that had the flower shows tiles now
+        app.getSharedPreferences("settings", 0).edit().putInt("across", 0).commit(); assertEquals(3, m.across); ui { m.layOut(3) }
         ui { m.home(); m.go(Screen.Person("anu")) }; sees("Parent"); shot("09-person")
 
         // 5c. Family is the first tab, and a search still looks at everyone
@@ -277,7 +276,7 @@ class JourneyTest {
             val (code, out) = when {
                 path == "/health" -> 200 to "{\"status\":\"ok\",\"modelLoaded\":true}"; !allowed -> 401 to "{\"error\":\"no\"}"; path == "/v1/models" -> 200 to "{\"data\":[]}"
                 else -> { heard += body; val msgs = org.json.JSONObject(body).getJSONArray("messages"); val sys = msgs.getJSONObject(0).getString("content"); val user = msgs.getJSONObject(1).getString("content")
-                    val say = when { "search a personal" in sys -> "PEOPLE: " + (Regex("(\\d+)\\. Yadagiri").find(user)?.groupValues?.get(1) ?: "none") + "\nANSWER: Yadagiri fixed the terrace line."; "write one rule" in sys -> "if group is Useful\nthen clear note"; "read a note" in sys -> "COMPANY: Amex\nAREA: Paris\nTODO: Send the caterer's number"; "what kind of word" in sys -> "GROUP"; "You turn one spoken line" in sys -> "WHO: Mahesh\nWHAT: ring Mahesh\nWHEN: tomorrow at 2 pm"; "Before a call" in sys -> "Mahesh lent you money, and you still have his drill."; "You are Medha" in sys -> "Mahesh is waiting for a call tomorrow."; "You read notes from" in sys -> (Regex("(\\d+)\\. Mahesh").find(user)?.groupValues?.get(1)?.let { "$it: return his drill" } ?: "none"); else -> "Happy birthday! Hope the day is lovely." }
+                    val say = when { "pasted about one person" in sys && "Not placed yet" in user -> "AREA: Jubilee Hills"; "pasted about one person" in sys -> "NAME: Kavitha Rao\nWORK: cardiologist\nCOMPANY: Apollo\nBIRTHDAY: 5 Jan\nGROUP: Useful\nNOTE: very rich"; "search a personal" in sys -> "PEOPLE: " + (Regex("(\\d+)\\. Yadagiri").find(user)?.groupValues?.get(1) ?: "none") + "\nANSWER: Yadagiri fixed the terrace line."; "write one rule" in sys -> "if group is Useful\nthen clear note"; "read a note" in sys -> "COMPANY: Amex\nAREA: Paris\nTODO: Send the caterer's number"; "what kind of word" in sys -> "GROUP"; "You turn one spoken line" in sys -> "WHO: Mahesh\nWHAT: ring Mahesh\nWHEN: tomorrow at 2 pm"; "Before a call" in sys -> "Mahesh lent you money, and you still have his drill."; "You are Medha" in sys -> "Mahesh is waiting for a call tomorrow."; "You read notes from" in sys -> (Regex("(\\d+)\\. Mahesh").find(user)?.groupValues?.get(1)?.let { "$it: return his drill" } ?: "none"); else -> "Happy birthday! Hope the day is lovely." }
                     Thread.sleep(700); 200 to org.json.JSONObject().put("choices", org.json.JSONArray().put(org.json.JSONObject().put("message", org.json.JSONObject().put("role", "assistant").put("content", "<think>hm</think>" + say)))).toString() } }
             val b = out.toByteArray(); s.getOutputStream().apply { write("HTTP/1.1 $code X\r\nContent-Type: application/json\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); write(b); flush() }
         } } catch (_: Exception) { } }.start()
@@ -287,6 +286,12 @@ class JourneyTest {
         ui { m.letMedhaSee(true); m.home() }; sees("Mahesh is waiting for a call tomorrow."); until("something found in a note") { m.ideas.any { it.id == "rv" && it.what == "Return his drill" } }; shot("125-medha-brief"); say("ring Mahesh once lunch is over"); until("a time for after lunch") { m.person("rv")!!.followUps.any { it.what == "ring Mahesh" && it.at == "14:00" } }; ui { m.notice = null; m.go(Screen.Person("rv")) }; tap("Catch me up"); sees("you still have his drill"); shot("126-recall"); ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); m.browse.query = "whose number has 44402 in it now"; m.askMedha(m.browse) }; until("the whole book is there to read") { heard.any { "98480 44402" in it } }; until("an end to thinking") { !m.thinking }; ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)) }
         rule.onNode(hasSetTextAction()).performTextReplacement("empty the notes of all the Useful ones please"); tap("Write the rule"); sees("People whose"); sees("Notes"); shot("113-written"); ui { m.home() }
         ui { m.go(Screen.Person("us", noting = true)) }; rule.onNodeWithText("What to remember").performTextInput("She moved to Amex. Send the caterer's number on Tuesday"); tap("Pull out the details with Medha"); sees("Company: Amex"); assertTrue(rule.onAllNodesWithText("Send the caterer's number", substring = true).fetchSemanticsNodes().size > 1); rule.onAllNodesWithText("Area: Paris").assertCountEquals(0); shot("114-note"); tap("Save"); until("the details") { m.person("us")!!.let { it.company == "Amex" && it.followUps.size == 1 && it.notes.last().startsWith("She moved") } }
+        // one line about someone new: the rules at once, then Medha for what they had to guess
+        val hard = "Kavitha Rao cardiologist Apollo Jubilee Hills birthday 5 Jan 98480 00123"; ui { m.notice = null; m.home(); m.go(Screen.Edit(Contact(), true)) }; val asked = heard.size
+        rule.onNodeWithText("All in one line").performTextInput(hard); sees("Medha is reading it"); shot("116-reading"); sees("Medha placed: Name, Work, Company, Area, Birthday"); shot("117-placed"); assertEquals("a second look for what was left", 2, heard.size - asked); assertTrue("digits stay with the rules", heard.drop(asked).none { "00123" in it }); rule.onAllNodesWithText("very rich", substring = true).assertCountEquals(0)
+        tap("Undo"); rule.onAllNodesWithText("Apollo").assertCountEquals(0); Thread.sleep(500); ui { m.keepDraft(null); m.home(); m.go(Screen.Edit(Contact(), true, line = hard)) }; sees("Medha placed"); tap("Add to Useful?"); shot("118-suggested"); tap("Save")
+        until("Kavitha, all in place") { m.people.any { p -> p.name.family == "Rao" && p.name.given == "Kavitha" && p.jobTitle == "cardiologist" && p.company == "Apollo" && p.area == "Jubilee Hills" && p.dates.any { it.value == "--01-05" } && p.phones.single().value == "98480 00123" && "Useful" in p.groups } }
+        ui { assertFalse("nothing to guess, so Medha rests", m.worthAsking("Ravi Kumar 98480 00124")); assertTrue(m.worthAsking(hard)) }; shot("119-saved")
         ui { m.home(); m.notice = null }; server.close(); ui { m.checkMedha() }; until("away") { m.medhaState == com.adabala.parichayalu.data.MedhaState.AWAY }; assertFalse("the key only goes where it should", "KEY LEAKED" in heard); ui { m.forgetMedha() }
         // and nowhere but this phone
         for (far in listOf("http://10.0.2.2/", "http://example.com/", "https://example.com/", "https://www.google.com/")) assertThrows(far, java.io.IOException::class.java) { (java.net.URL(far).openConnection() as java.net.HttpURLConnection).run { connectTimeout = 5000; readTimeout = 5000; responseCode } }
@@ -377,12 +382,12 @@ class JourneyTest {
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; shot("13-restore"); ui { m.restore("wrong passphrase") }; until("refusal") { m.notice?.text?.startsWith("Wrong passphrase") == true }
         val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }; ui { m.setSpeed('7', null); m.layOut(3) }
         ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size && m.busy == null }; assertEquals(all.toSet(), m.people.toSet())
-        assertEquals("+919848000001", m.speed['7']); assertEquals(4, m.across); assertEquals(home, m.close.map { it.id }); ui { m.layOut(0) }
+        assertEquals("+919848000001", m.speed['7']); assertEquals(4, m.across); assertEquals(home, m.close.map { it.id }); ui { m.layOut(3) }
         val csv = File(app.cacheDir, "g.csv"); ui { m.export(Uri.fromFile(csv), Export.GOOGLE) }; until("export") { csv.exists() && csv.length() > 100 && m.busy == null }
         ui { m.tab(Screen.Organise) }; shot("15-organise"); tap("History and undo"); sees("Deleted"); shot("14-history")
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery"); m.home(); m.go(Screen.People()) } // moving on while it works
         until("second restore") { m.busy == null && m.sealed == null }; assertEquals(Screen.People(), m.stack.last()); assertEquals(all.size, m.people.size)
-        sees("Bring back your settings too?"); shot("153-settings-back"); tap("Bring back"); until("tiles again") { m.across == 4 && m.offered == null }; ui { m.layOut(0); m.setSpeed('7', null); m.notice = null }
+        sees("Bring back your settings too?"); shot("153-settings-back"); tap("Bring back"); until("tiles again") { m.across == 4 && m.offered == null }; ui { m.layOut(3); m.setSpeed('7', null); m.notice = null }
 
         // 8b. Copying hundreds of awkward entries loses nobody
         val had = m.people.size; crowd(400)
@@ -480,9 +485,9 @@ class JourneyTest {
 
         // 10f. About, its three parts, and the demo, which really plays
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.home(); m.go(Screen.About) }; sees("Watch the demo"); shot("170-about"); rule.onNodeWithText("Lets you leave").performScrollTo(); shot("171-about-does")
-        rule.onNodeWithText("Tips").performScrollTo().performClick(); sees("Add someone in one line"); shot("172-tips"); rule.onNodeWithText("Turn the flower").performScrollTo(); shot("173-tips-end")
+        rule.onNodeWithText("Tips").performScrollTo().performClick(); sees("Add someone in one line"); shot("172-tips"); rule.onNodeWithText("Arrange Home by touch").performScrollTo(); shot("173-tips-end")
         rule.onNodeWithText("How it's built").performScrollTo().performClick(); sees("Engine"); shot("174-built"); rule.onNodeWithText("AI only advises").performScrollTo(); shot("175-built-end")
-        rule.onNodeWithText("Watch the demo, 1 minute").performScrollTo().performClick(); sees("Demo"); Thread.sleep(7000); shot("176-demo"); assertNull("it played", m.notice); ui { m.back() }; until("About again") { m.stack.last() == Screen.About }; ui { m.home() }
+        rule.onNodeWithText("Watch the demo, 1 minute").performScrollTo().performClick(); sees("Demo"); rule.onNodeWithContentDescription("Turn the music off").performClick(); rule.onNodeWithContentDescription("Turn the music on").performClick(); Thread.sleep(7000); shot("176-demo"); assertNull("it played", m.notice); ui { m.back() }; until("About again") { m.stack.last() == Screen.About }; ui { m.home() }
 
         // 11. A shared card reaches the other app without the notes
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }
