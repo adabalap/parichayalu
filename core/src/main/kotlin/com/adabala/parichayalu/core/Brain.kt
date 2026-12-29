@@ -71,13 +71,13 @@ class Brain(private val full: Boolean, private val mind: Mind) {
     fun query(question: String, finder: Finder): Query {
         val jobs = finder.offer(Kind.WORK, 1800, full).map(::plain); val groups = finder.offer(Kind.GROUP, 700, full).map(::plain)
         val out = mind.say(QUERY, "Jobs: ${jobs.joinToString(", ").ifEmpty { "none" }}\nGroups: ${groups.joinToString(", ").ifEmpty { "none" }}\nQuestion: ${question.take(300)}", 120)
-        val asked = Finder.stems(question); val low = " " + question.lowercase() + " "; val clues = ArrayList<Clue>(); val missing = ArrayList<String>()
+        val offered = finder.offer(Kind.WORK, 1800, full); val asked = Finder.stems(question); val low = " " + question.lowercase() + " "; val clues = ArrayList<Clue>(); val missing = ArrayList<String>()
         fun said(key: String) = line(out, key)?.split(',', ';')?.map { it.trim('"', '.', ' ', '*') }?.filter { it.isNotBlank() && it.length <= 60 && it.lowercase() !in NOTHING }.orEmpty()
-        said("WORK").take(4).forEach { v -> finder.offer(Kind.WORK, 1800, full).firstOrNull { Finder.stems(it) == Finder.stems(v) }?.let { t -> clues += Clue(Kind.WORK, t, setOf(t), sure = Finder.stems(t).any { it in asked }) } }
+        said("WORK").take(4).forEach { v -> offered.firstOrNull { Finder.stems(it) == Finder.stems(v) }?.let { t -> clues += Clue(Kind.WORK, t, setOf(t), sure = Finder.stems(t).any { it in asked }, who = finder.mentioned(t)) } }
         said("GROUP").take(3).forEach { v -> finder.offer(Kind.GROUP, 700, full).firstOrNull { Finder.stems(it) == Finder.stems(v) }?.let { t -> clues += Clue(Kind.GROUP, t, setOf(t), sure = Finder.stems(t).any { it in asked }) } }
         for ((key, kind, other) in listOf(Triple("AREA", Kind.AREA, Kind.COMPANY), Triple("COMPANY", Kind.COMPANY, Kind.AREA))) said(key).filter { inside(it, question) && Finder.stems(it).none { w -> clues.any { c -> c.kind == Kind.WORK && c.sure && w in Finder.stems(c.text) } } }.take(2).forEach { v ->
-            val k = if (finder.values(kind, v).isNotEmpty()) kind else if (finder.values(other, v).isNotEmpty()) other else null
-            if (k != null) clues += Clue(k, finder.values(k, v).singleOrNull() ?: v, finder.values(k, v)) else { missing += v; clues += Clue(kind, v) } }
+            val k = if (finder.values(kind, v).isEmpty() && finder.values(other, v).isNotEmpty()) other else kind
+            clues += finder.clue(k, v) ?: Clue(kind, v).also { missing += v } }
         said("NAME").filter { inside(it, question) }.take(2).forEach { v -> val ids = finder.named(v); if (ids.isNotEmpty()) clues += Clue(Kind.NAME, v, ids) else { missing += v; clues += Clue(Kind.NAME, v) } }
         if (TALKED.containsMatchIn(low)) line(out, "NOT CALLED")?.let { quiet(it, low) }?.let { (n, text) -> clues += Clue(Kind.QUIET, text, n = n) }
         for ((key, kind, about) in listOf(Triple("BIRTHDAY", Kind.BORN, "birth"), Triple("ANNIVERSARY", Kind.MARRIED, "anniver"))) if (about in low || kind == Kind.MARRIED && "wedding" in low) said(key).firstOrNull()?.let { v -> val n = MONTH.indexOfFirst { v.lowercase().startsWith(it) } + 1; if (n > 0 && MONTH[n - 1] in low) clues += Clue(kind, Finder.month(n), n = n) }

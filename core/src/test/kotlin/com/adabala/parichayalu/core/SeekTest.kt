@@ -26,6 +26,13 @@ class SeekTest {
         assertFalse("nobody is shown to the model", asked.any { "Balu" in it || "98480" in it || "terrace" in it }); assertFalse("nor what only private people have", "Detective" in asked[0] || "Hush" in asked[0])
         assertEquals("one tap away from everyone who fits", listOf("a", "b"), finder.find(a.clues.dropLast(1)).map { it.id })
     }
+    @Test fun aJobInTheNameOrANoteCounts() {
+        val f = Finder(book + p("n", "Ravi Plumber Nagaram", "07") + p("m", "Yadagiri", "08", notes = listOf("Plumber, Kompally side")) + p("g", "Ganesh", "09", "Gardener", "Nagaram"), Talks(book, calls, phones), phones, now)
+        fun ask(q: String, say: String) = Brain { s, u, _ -> asked += "$s\n$u"; say }.seek(q, f)
+        assertEquals(listOf("m"), ask("who can stop a tap in Kompally", "WORK: Plumber\nAREA: Kompally").people); assertEquals(listOf("n"), ask("someone for a tap in Nagaram", "WORK: Plumber\nAREA: Nagaram").people)
+        assertEquals("their own details come first", listOf("a", "b", "n", "m"), ask("a plumber", "WORK: Plumber").people); assertEquals("nobody at all", listOf("Pluto"), ask("a plumber on Pluto", "WORK: Plumber\nAREA: Pluto").missing)
+        assertTrue("a trade kept only in names is on offer", "Plumber" in Finder(listOf(p("n", "Ravi Plumber", "07")), Talks(emptyList(), emptyList(), phones), phones, now).offer(Kind.WORK, 1800, false))
+    }
     @Test fun inventedPartsAreDropped() {
         val a = seek("who can fix my tap", "WORK: Plumber, Astronaut\nAREA: Miyapur\nCOMPANY: Google\nNOT CALLED: 3 months\nBIRTHDAY: May\nNAME: Ravi"); assertEquals(listOf("Plumber"), a.clues.map { it.text }); assertEquals(listOf("a", "b"), a.people)
         assertEquals("a guessed group gives way", listOf("a", "b"), seek("plumbers please", "WORK: Plumber\nGROUP: Friends").people)

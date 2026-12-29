@@ -103,6 +103,7 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
     var replying by remember(t.call) { mutableStateOf(false) }
     val now by produceState(System.currentTimeMillis(), t.live) { while (true) { value = System.currentTimeMillis(); delay(1000 - value % 1000) } }
     // without a photo, the screen takes a breath of the person's own colour
+    val quiet = if (overPhoto) c.ink else c.soft // a photo can be bright behind it
     val own = if (t.caller.spam) c.wash(Hangup).fill else c.calm(t.who?.id ?: t.number).fill
     Column(Modifier.fillMaxSize().then(if (overPhoto) Modifier.background(c.ground.copy(alpha = if (keys && !gone) 0.8f else 0f)) else Modifier.background(c.ground).background(Brush.verticalGradient(0f to own, 0.6f to c.ground)).then(if (t.members.size > 1) Modifier.background(Brush.horizontalGradient(t.members.take(4).map { c.wash(c.of(it.who?.id ?: it.number).fill).fill })).background(Brush.verticalGradient(0f to Color.Transparent, 0.6f to c.ground)) else Modifier)).safeDrawingPadding().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (keys && !gone) Tones(t, Modifier.weight(1f)) { keys = false }
@@ -111,6 +112,8 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
             else if (t.members.isNotEmpty()) Together(t, telugu)
             else if (!overPhoto) Letter(t, telugu, t.ringing && !gone)
             Text(t.name, style = Letters.scale.headlineLarge, color = c.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 24.dp))
+            // who they are, in a line
+            if (!gone && !private()) t.who?.takeIf { !t.shared }?.let { p -> listOf(p.jobTitle, p.company, p.area).filter { it.isNotBlank() }.distinct().joinToString(", ").takeIf { it.isNotEmpty() }?.let { Text(it, style = Type.body, color = c.ink, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp, start = 24.dp, end = 24.dp)) } }
             Text(when {
                 gone -> t.why ?: "Call ended"
                 t.ringing -> if (t.caller.spam) "Your network says this is spam" else "Incoming call"
@@ -118,8 +121,8 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                 t.held -> "On hold"
                 t.live -> if (t.since > 0) clock((now - t.since) / 1000) else "Connected"
                 else -> "Calling"
-            } + (if (t.members.size > 1 && !gone) ", ${t.members.size} people" else "") + (if (t.who?.archived == true && !gone) ", archived" else "") + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null || t.caller.spam && t.ringing) c.scheme.error else c.soft, modifier = Modifier.padding(top = 4.dp))
-            if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = c.soft)
+            } + (if (t.members.size > 1 && !gone) ", ${t.members.size} people" else "") + (if (t.who?.archived == true && !gone) ", archived" else "") + (t.sim?.let { ", $it" } ?: ""), style = Type.strong, color = if (gone && t.why != null || t.caller.spam && t.ringing) c.scheme.error else quiet, modifier = Modifier.padding(top = 4.dp))
+            if (t.name != t.number && t.number.isNotEmpty()) Text(t.number, style = Type.body, color = quiet)
             Hub.talks.filter { it.call != t.call && !it.over }.forEach { o ->
                 Panel(Modifier.padding(top = 12.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${o.name}, ${if (o.held) "on hold" else "talking"}", style = Type.body, color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -265,12 +268,10 @@ private fun Tones(t: Talk, modifier: Modifier, close: () -> Unit) {
     androidx.activity.compose.BackHandler(onBack = close)
 }
 
-/** Who they are, what you meant to do about them, and your notes: closed until you ask, since others may see the screen. */
+/** What you meant to do about them, and your notes: closed until you ask, since others may see the screen. */
 @Composable
 private fun Remember(p: com.adabala.parichayalu.core.Contact, t: Talk) {
     val c = LocalPalette.current; val ctx = LocalContext.current
-    val role = listOf(p.jobTitle, p.company, p.area).filter { it.isNotBlank() }.distinct().joinToString(", ")
-    if (role.isNotEmpty()) Text(role, style = Type.body, color = c.soft, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp))
     val mode = remember { CallNotes.of(ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)) }; if (mode == CallNotes.NEVER) return
     var done by remember(t.call) { mutableStateOf(emptySet<String>()) }; var open by remember(t.call) { mutableStateOf(mode == CallNotes.ALWAYS) }
     val todo = p.followUps.sortedBy { it.on + it.at }; val notes = p.notes.filter { it.isNotBlank() }
@@ -283,7 +284,7 @@ private fun Remember(p: com.adabala.parichayalu.core.Contact, t: Talk) {
         } }
     }
     if (notes.isNotEmpty()) {
-        AssistChip({ open = !open }, { Text(if (open) "Hide notes" else if (notes.size == 1) "1 note" else "${notes.size} notes") }, Modifier.padding(top = 12.dp), leadingIcon = { Icon(Glyph.EDIT.icon, null, Modifier.size(18.dp)) })
+        AssistChip({ open = !open }, { Text(if (open) "Hide notes" else if (notes.size == 1) "1 note" else "${notes.size} notes") }, Modifier.padding(top = 12.dp), leadingIcon = { Icon(Glyph.EDIT.icon, null, Modifier.size(18.dp)) }, colors = AssistChipDefaults.assistChipColors(containerColor = c.scheme.surfaceContainer))
         if (open) Panel(Modifier.padding(top = 4.dp)) { Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { notes.forEach { Text(it, style = Type.body, color = c.ink) } } }
     }
 }
