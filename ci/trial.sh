@@ -8,6 +8,8 @@ adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity | grep
 adb shell cmd role add-role-holder android.app.role.DIALER $PKG; adb shell input keyevent HOME; adb emu gsm call 9848000002; note "Ravi" "release build names a caller"; for _ in 1 2 3; do sleep 3; press 75; look; grep -q "End call" /tmp/c.xml && break; done; shot 81-release-call 0; sees "End call" "release build answers"; tap "End call"; quiet 9848000002
 adb logcat -d | grep -E ' Parichayalu:|FATAL' | cut -c1-200 | tail -20 >> $OUT; adb logcat -d | grep -q 'FATAL EXCEPTION' && echo "FAIL  the release build crashed" | tee -a $OUT
 
+# fast typing: nothing may be lost, however much the form works out on each key
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4; tap "New person"; tap "All in one line"; adb shell input text "Kavitha%sRao%splumber%sKPHB%s98480%s00123"; sleep 1; sees "98480 00123, " "fast typing loses nothing"; shot 82-release-typing 0; adb shell am force-stop $PKG
 # an emergency number must go to the dialer that came with the phone (this only reaches the simulated network)
 adb logcat -c -b all; adb shell am start -W -a android.intent.action.DIAL -d tel:911 > /dev/null; sleep 3; tap "Call"; for n in 1 2 3 4; do adb shell dumpsys activity activities | grep -m1 -E 'topResumedActivity' >> $OUT; done; shot 59-emergency 0; dialer 14
 adb logcat -d | grep -iE 'emergency|InCallController|placeCall' | grep -E 'Telecom|Parichayalu' | cut -c1-240 > smoke/emergency.txt

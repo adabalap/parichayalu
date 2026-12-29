@@ -3,7 +3,7 @@ OUT=smoke/calls.txt; : > $OUT
 look() { rm -f /tmp/c.xml; for _ in 1 2 3; do adb shell uiautomator dump /sdcard/c.xml > /dev/null 2>&1 && adb pull /sdcard/c.xml /tmp/c.xml > /dev/null 2>&1 && return; sleep 1; done; }
 sees() { local n=0; while [ $n -lt 8 ]; do look; grep -qiF "$1" /tmp/c.xml && { echo "ok    $2" | tee -a $OUT; return; }; sleep 1; n=$((n+1)); done; echo "FAIL  $2 (no \"$1\")" | tee -a $OUT; cp /tmp/c.xml "smoke/fail-$(grep -c . $OUT).xml"; adb exec-out screencap -p > "smoke/fail-$(grep -c . $OUT).png"; }
 hides() { look; grep -qiF "$1" /tmp/c.xml && echo "FAIL  $2" | tee -a $OUT || echo "ok    $2" | tee -a $OUT; }
-tap() { look; local at; at=$(python3 ci/tap.py /tmp/c.xml "$1") && adb shell input tap $at || { echo "FAIL  nothing to tap: $1" | tee -a $OUT; adb exec-out screencap -p > "smoke/fail-tap-$(grep -c . $OUT).png"; }; sleep 2; }
+tap() { look; local at; at=$(python3 ci/tap.py /tmp/c.xml "$1") && adb shell input tap $at || { echo "FAIL  nothing to tap: $1" | tee -a $OUT; cp /tmp/c.xml "smoke/fail-tap-$(grep -c . $OUT).xml" 2>/dev/null; adb exec-out screencap -p > "smoke/fail-tap-$(grep -c . $OUT).png"; }; sleep 2; }
 idle() { for _ in 1 2 3 4 5 6 7 8; do adb shell dumpsys telephony.registry | grep -qE "mCallState=[12]" || return 0; sleep 1; done; return 1; }
 dialer() { adb shell dumpsys telecom | grep -iE "InCallService|inCallComponent|connected to|Bound|SYSTEM_DIALER|DEFAULT_DIALER" | cut -c1-200 | tail -${1:-8} | sed "s/^/        /" >> $OUT; }
 line() { adb shell dumpsys telecom | grep -oE 'state=[A-Z_]+|State: [A-Z_]+' | head -3 | tr '\n' ' '; }
