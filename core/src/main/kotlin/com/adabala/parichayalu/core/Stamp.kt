@@ -8,6 +8,8 @@ data class Stamp(val added: Long = 0, val edited: Long = 0, val fresh: Boolean =
     fun seen(now: Long) = fresh && now - added > SOON
 
     companion object {
+        /** Putting someone on Home isn't an edit. */
+        fun isEdit(was: Contact, now: Contact) = was.copy(starred = now.starred) != now
         const val WEEK = 7 * 86_400_000L
         const val SOON = 10 * 60_000L
         /** More than this at once is moving house, not meeting someone, so nobody is marked as new. */
@@ -15,11 +17,10 @@ data class Stamp(val added: Long = 0, val edited: Long = 0, val fresh: Boolean =
 
         /**
          * The stamp after a change made at [at] that brought [came] people in. [first] is when the history first saw them, for someone back from the trash.
-         * Putting someone on Home isn't an edit.
          */
         fun after(had: Stamp?, was: Contact?, now: Contact, at: Long, came: Int, first: Long?, returned: Boolean): Stamp = when {
             was == null -> Stamp(first ?: had?.added?.takeIf { it > 0 } ?: at, had?.edited ?: 0, !returned && came <= FEW)
-            was.copy(starred = now.starred) == now -> had ?: Stamp()
+            !isEdit(was, now) -> had ?: Stamp()
             else -> (had ?: Stamp()).copy(edited = at)
         }
     }

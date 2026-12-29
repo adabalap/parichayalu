@@ -105,7 +105,9 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
 
     private fun first(id: String): Long? = db.rawQuery("SELECT MIN(c.at) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = ? AND i.before IS NULL", arrayOf(id)).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
     /** The last edit that still stands once [without] is taken back. */
-    private fun lastEdit(id: String, without: Long): Long = db.rawQuery("SELECT COALESCE(MAX(c.at), 0) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = ? AND c.id <> ? AND i.before IS NOT NULL AND i.after IS NOT NULL", arrayOf(id, without.toString())).use { it.moveToFirst(); it.getLong(0) }
+    private fun lastEdit(id: String, without: Long): Long = db.rawQuery("SELECT i.before, i.after, c.at FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = ? AND c.id <> ? AND i.before IS NOT NULL AND i.after IS NOT NULL ORDER BY c.id DESC", arrayOf(id, without.toString())).use {
+        while (it.moveToNext()) { val a = read(it.getString(0)) ?: continue; val b = read(it.getString(1)) ?: continue; if (Stamp.isEdit(a, b)) return it.getLong(2) }; 0
+    }
 
     /** When each person was added and last changed, for those where it is known. */
     @Synchronized fun stamps(): Map<String, Stamp> = HashMap(stamps)

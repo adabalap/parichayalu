@@ -87,7 +87,7 @@ private fun Does() = Column {
         Line("The whole book is encrypted", "Not only the backup. A copied file is useless without this phone's key.")
         Line("Every change can be undone", "Even one that touched everyone.")
         Line("The AI is yours", "Medha runs on this phone, and only advises.")
-        Line("Anyone can check it", "It is free software. The code is there to read.")
+        Line("It is free software", "Under GPL-3.0. Whoever gets the app can also have its code, to read, check and change.")
     }
     Section("Where bigger names are ahead") {
         Text("Google, Samsung and others sync across devices by themselves, know far more spam numbers, and have been tried on many more kinds of phone. Here a second device means a backup or a file, and spam warnings come only from your network.", style = Type.body, color = c.ink, modifier = Modifier.padding(16.dp))
@@ -160,7 +160,7 @@ private fun Built(m: AppModel) = Column {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).border(1.5.dp, c.primary, RoundedCornerShape(24.dp)).padding(12.dp)) {
                 Text("Parichayalu, on your phone", style = Type.label, color = c.primary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
                 Block("Screens", "Home, People, Calls, Organise. They only show and ask.", Rainbow[5].fill, Modifier.fillMaxWidth(), Glyph.HOME); Down(both = true)
-                Block("The one in charge", "Keeps what is shown, and does slow work in the background so nothing waits.", Rainbow[7].fill, Modifier.fillMaxWidth(), Glyph.PERSON); Down(both = true)
+                Block("Coordinator", "Keeps what is shown, and does slow work in the background so nothing waits.", Rainbow[7].fill, Modifier.fillMaxWidth(), Glyph.PERSON); Down(both = true)
                 val e = c.wash(Rainbow[3].fill)
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(e.fill).padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.GEAR.icon, null, Modifier.padding(end = 8.dp).size(18.dp), tint = e.on); Text("Engine", style = Type.label, color = e.on) }
