@@ -492,8 +492,8 @@ class JourneyTest {
         // 10g. Coming back finds the screen as it was left, and People keeps its list
         ui { m.notice = null; m.go(Screen.Settings) }; rule.onNodeWithText("Problem log").performScrollTo().performClick(); until("the log") { m.stack.last() == Screen.Log }; rule.waitForIdle(); ui { m.back() }; rule.waitForIdle()
         rule.onNodeWithText("Problem log").assertIsDisplayed(); shot("178-same-place"); ui { m.back() }; ui { m.go(Screen.Settings) }; rule.onNodeWithText("Colours and font").assertIsDisplayed()
-        ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); m.browse.traits = setOf(com.adabala.parichayalu.core.Trait.entries.first()); m.home() }; val kept = m.browse; ui { m.openPeople() }; assertSame(kept, m.browse); assertEquals(1, m.browse.traits.size)
-        ui { m.look("A few", setOf("anu")); m.home(); m.openPeople() }; assertSame(kept, m.browse); ui { m.openPeople(again = true) }; assertTrue(m.browse.traits.isEmpty()); ui { m.home() }
+        ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); m.browse.traits = setOf(com.adabala.parichayalu.core.Trait.entries.first()); m.home() }; val asLeft = m.browse; ui { m.openPeople() }; assertSame(asLeft, m.browse); assertEquals(1, m.browse.traits.size)
+        ui { m.look("A few", setOf("anu")); m.home(); m.openPeople() }; assertSame(asLeft, m.browse); ui { m.openPeople(again = true) }; assertTrue(m.browse.traits.isEmpty()); ui { m.home() }
 
         // 11. A shared card reaches the other app without the notes
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }
