@@ -22,7 +22,7 @@ class FillTest {
     @Test fun eachPartFindsItsPlace() {
         val f = fill("Ravi, my daughter's maths teacher at Oakridge, Gachibowli, birthday 5 Jan 9848000077", "NAME: Ravi\nWORK: maths teacher\nCOMPANY: Oakridge\nAREA: Gachibowli\nBIRTHDAY: 5 Jan\nNOTE: my daughter's maths teacher\nGROUP: School")!!
         assertEquals(OneLine.Draft("Ravi", "", listOf("9848000077"), "", "maths teacher", "Oakridge", "Gachibowli", listOf("Services"), "my daughter's maths teacher", birthday = "--01-05", known = setOf(Spot.WORK), sure = false), f.draft)
-        assertEquals(listOf("Work", "Company", "Area", "Birthday", "Note"), f.placed); assertEquals("only suggested", "School", f.group); assertEquals("nothing left, so asked once", 1, asked.size); assertFalse("numbers stay with the rules", asked.any { "98480" in it })
+        assertEquals(listOf("Work", "Company", "Area", "Note"), f.placed); assertEquals("only suggested", "School", f.group); assertEquals("nothing left, so asked once", 1, asked.size); assertFalse("numbers stay with the rules", asked.any { "98480" in it })
     }
     @Test fun aSecondLookForWhatIsLeft() {
         val f = fill("Suresh Kumar cardiologist Apollo Jubilee Hills very patient +91 98480 00077", "NAME: Suresh Kumar\nWORK: cardiologist\nCOMPANY: Apollo", "AREA: Jubilee Hills\nNOTE: very patient")!!

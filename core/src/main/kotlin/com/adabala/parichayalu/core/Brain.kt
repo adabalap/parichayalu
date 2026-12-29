@@ -58,13 +58,62 @@ class Brain(private val full: Boolean, private val mind: Mind) {
             // a number that isn't in the list would be a wrong time or a wrong day
             .takeIf { said -> val given = Regex("\\d+").findAll(facts.joinToString(" ")).map { it.value }.toSet() + "${facts.size}"; Regex("\\d+").findAll(said).all { it.value in given } }.orEmpty()
 
-    data class Answer(val people: List<String>, val text: String)
+    /** Who answers a question. [clues] say how it was understood, [missing] what the book has never heard of, and [read] whether it came from reading notes, which can go wrong. */
+    data class Answer(val people: List<String>, val text: String, val clues: List<Clue> = emptyList(), val missing: List<String> = emptyList(), val read: Boolean = false)
+
+    /** What a question asks for. [words] are for looking in notes. */
+    data class Query(val clues: List<Clue>, val words: List<String>, val missing: List<String>)
+
+    /**
+     * Turns a question into clues. The model never sees the people and never says who fits: it picks from the jobs and groups in the book,
+     * and copies places and names from the question. What it adds that is neither is dropped.
+     */
+    fun query(question: String, finder: Finder): Query {
+        val jobs = finder.offer(Kind.WORK, 1800, full).map(::plain); val groups = finder.offer(Kind.GROUP, 700, full).map(::plain)
+        val out = mind.say(QUERY, "Jobs: ${jobs.joinToString(", ").ifEmpty { "none" }}\nGroups: ${groups.joinToString(", ").ifEmpty { "none" }}\nQuestion: ${question.take(300)}", 120)
+        val asked = Finder.stems(question); val low = " " + question.lowercase() + " "; val clues = ArrayList<Clue>(); val missing = ArrayList<String>()
+        fun said(key: String) = line(out, key)?.split(',', ';')?.map { it.trim('"', '.', ' ', '*') }?.filter { it.isNotBlank() && it.length <= 60 && it.lowercase() !in NOTHING }.orEmpty()
+        said("WORK").take(4).forEach { v -> finder.offer(Kind.WORK, 1800, full).firstOrNull { Finder.stems(it) == Finder.stems(v) }?.let { t -> clues += Clue(Kind.WORK, t, setOf(t), sure = Finder.stems(t).any { it in asked }) } }
+        said("GROUP").take(3).forEach { v -> finder.offer(Kind.GROUP, 700, full).firstOrNull { Finder.stems(it) == Finder.stems(v) }?.let { t -> clues += Clue(Kind.GROUP, t, setOf(t), sure = Finder.stems(t).any { it in asked }) } }
+        for ((key, kind, other) in listOf(Triple("AREA", Kind.AREA, Kind.COMPANY), Triple("COMPANY", Kind.COMPANY, Kind.AREA))) said(key).filter { inside(it, question) && Finder.stems(it).none { w -> clues.any { c -> c.kind == Kind.WORK && c.sure && w in Finder.stems(c.text) } } }.take(2).forEach { v ->
+            val k = if (finder.values(kind, v).isNotEmpty()) kind else if (finder.values(other, v).isNotEmpty()) other else null
+            if (k != null) clues += Clue(k, finder.values(k, v).singleOrNull() ?: v, finder.values(k, v)) else { missing += v; clues += Clue(kind, v) } }
+        said("NAME").filter { inside(it, question) }.take(2).forEach { v -> val ids = finder.named(v); if (ids.isNotEmpty()) clues += Clue(Kind.NAME, v, ids) else { missing += v; clues += Clue(Kind.NAME, v) } }
+        if (TALKED.containsMatchIn(low)) line(out, "NOT CALLED")?.let { quiet(it, low) }?.let { (n, text) -> clues += Clue(Kind.QUIET, text, n = n) }
+        for ((key, kind, about) in listOf(Triple("BIRTHDAY", Kind.BORN, "birth"), Triple("ANNIVERSARY", Kind.MARRIED, "anniver"))) if (about in low || kind == Kind.MARRIED && "wedding" in low) said(key).firstOrNull()?.let { v -> val n = MONTH.indexOfFirst { v.lowercase().startsWith(it) } + 1; if (n > 0 && MONTH[n - 1] in low) clues += Clue(kind, Finder.month(n), n = n) }
+        fun traits(key: String, list: Map<String, Trait>) = said(key).forEach { v -> list.entries.firstOrNull { v.lowercase().trimEnd('s').startsWith(it.key) && it.key in low }?.let { clues += Clue(Kind.TRAIT, it.value.title, trait = it.value) } }
+        traits("MISSING", mapOf("email" to Trait.NO_EMAIL, "photo" to Trait.NO_PHOTO, "birthday" to Trait.NO_BIRTHDAY, "number" to Trait.NO_NUMBER, "group" to Trait.NO_GROUP, "area" to Trait.NO_AREA, "company" to Trait.NO_COMPANY))
+        traits("HAS", mapOf("email" to Trait.WITH_EMAIL, "photo" to Trait.WITH_PHOTO, "note" to Trait.WITH_NOTE))
+        return Query(clues.distinctBy { it.kind to it.text }, said("NOTES").flatMap { it.split(' ') }.filter { it.length > 2 }.distinct().take(14), missing)
+    }
+
+    /** "3 months", but only with a number the question has, or its own "a year" or "long time". */
+    private fun quiet(v: String, low: String): Pair<Int, String>? {
+        val m = SPAN.find(v.lowercase()) ?: return null; val n = m.groupValues[1].let { it.toIntOrNull() ?: COUNT[it] ?: 1 }; if (n !in 1..99) return null; val unit = m.groupValues[2]
+        val told = Regex("(?<!\\d)$n(?!\\d)").containsMatchIn(low) || COUNT.any { (w, x) -> x == n && " $w " in low } || n == 1 && unit in low || AGES.containsMatchIn(low)
+        return if (!told) null else n * when (unit) { "day" -> 1; "week" -> 7; "month" -> 30; else -> 365 } to (if (n == 1) "a $unit" else "$n ${unit}s")
+    }
+
+    /**
+     * The whole answer. First the question becomes clues and the book finds who fits. Only when it is about something that happened, or
+     * nothing else could be made of it, does the model read notes, and then only those of people who already fit.
+     */
+    fun seek(question: String, finder: Finder, room: Int = 7000): Answer {
+        val q = query(question, finder); var clues = q.clues; var found = finder.find(clues)
+        // a job or group nobody mentioned was a guess. It goes before the question comes back empty
+        if (found.isEmpty() && clues.any { !it.sure }) clues.filter { it.sure }.let { l -> finder.find(l).takeIf { it.isNotEmpty() }?.let { found = it; clues = l } }
+        val ids = found.map { it.id }
+        if (q.missing.isNotEmpty() || clues.isNotEmpty() && q.words.isEmpty()) return Answer(ids, "", clues, q.missing)
+        val a = ask(question, if (clues.isEmpty()) finder.people else found, room, q.words)
+        return if (a.people.isNotEmpty()) a.copy(clues = clues, read = true) else if (clues.any { it.sure }) Answer(ids, "No note says more, so this is everyone who fits.", clues) else Answer(emptyList(), "", emptyList(), read = true)
+    }
+
     /** One thing found in a note, and the person with it filled in. */
     data class Found(val title: String, val apply: (Contact) -> Contact)
 
     /** Finds people for a loose question. Unless [full], numbers, emails and addresses are never sent, nor is anyone private. */
-    fun ask(question: String, people: List<Contact>, room: Int = 7000): Answer {
-        val list = shortlist(question, people, room, full)
+    fun ask(question: String, people: List<Contact>, room: Int = 7000, also: List<String> = emptyList()): Answer {
+        val list = shortlist((listOf(question) + also).joinToString(" "), people, room, full)
         if (list.isEmpty()) return Answer(emptyList(), "")
         val out = mind.say("You search a personal address book. Use only the numbered entries you are given. Never invent a person or a fact. Reply with exactly two lines:\nPEOPLE: the numbers of the entries that answer the question, best first, at most 8, or none\nANSWER: one short sentence that only repeats what the entries say",
             list.mapIndexed { i, (_, line) -> "${i + 1}. $line" }.joinToString("\n") + "\n\nQuestion: $question", 160)
@@ -129,7 +178,7 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
      * Null when it has nothing to add.
      */
     fun fill(text: String, base: OneLine.Draft, groups: List<String>, today: LocalDate, split: (String) -> Pair<String, String>): Filled? {
-        val clean = Companion.plain(base.phones.fold(text) { t, p -> t.replace(p, " , ") }).replace("[hidden]", " , ").trim(' ', ',', '\n').take(700); if (parts(clean).size < 2) return null
+        val clean = Companion.plain(base.phones.fold(OneLine.dayless(text)) { t, p -> t.replace(p, " , ") }).replace("[hidden]", " , ").trim(' ', ',', '\n').take(700); if (parts(clean).size < 2) return null
         val list = groups.take(30); val known = base.known.associateWith { when (it) { Spot.WORK -> base.work; Spot.COMPANY -> base.company; else -> base.area } }
         fun read(out: String, key: String, spot: Spot? = null): String {
             val v = line(out, key)?.trim('"', '.', ',', ' ')?.takeIf { it.isNotBlank() && it.length <= 120 && it.lowercase() !in NOTHING && inside(it, clean) } ?: return ""
@@ -154,9 +203,9 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
         if (name.isEmpty()) { val out = parts("$work $company $area").toSet(); name = "${base.given} ${base.family}".trim().split(' ').filter { w -> parts(w).any { it !in out } }.joinToString(" ").ifEmpty { "${base.given} ${base.family}".trim() } }
         val still = loose(); if (still.isNotEmpty()) clean.split(',', ';', '\n', '(', ')', '|').forEach { p -> val w = p.trim().split(Regex("\\s+")); val at = w.indices.filter { i -> parts(w[i]).any { it in still } }
             if (at.isNotEmpty()) w.subList(at.first(), at.last() + 1).joinToString(" ").let { note = if (note.isEmpty()) it else "$note. $it" } }
-        val (given, family) = split(name); val birthday = day(said)?.let { "--%02d-%02d".format(java.util.Locale.ROOT, it.monthValue, it.dayOfMonth) }.orEmpty()
+        val (given, family) = split(name); val birthday = base.birthday.ifEmpty { day(said)?.let { "--%02d-%02d".format(java.util.Locale.ROOT, it.monthValue, it.dayOfMonth) }.orEmpty() }
         val d = base.copy(given = given, family = family, work = work, company = company, area = area, note = note, nickname = nick, birthday = birthday)
-        val placed = buildList { if (!same("${d.given} ${d.family}", "${base.given} ${base.family}")) add("Name"); if (!same(d.work, base.work)) add("Work"); if (!same(d.company, base.company)) add("Company"); if (!same(d.area, base.area)) add("Area"); if (birthday.isNotEmpty()) add("Birthday"); if (nick.isNotEmpty()) add("Nickname"); if (!same(d.note, base.note)) add("Note") }
+        val placed = buildList { if (!same("${d.given} ${d.family}", "${base.given} ${base.family}")) add("Name"); if (!same(d.work, base.work)) add("Work"); if (!same(d.company, base.company)) add("Company"); if (!same(d.area, base.area)) add("Area"); if (birthday != base.birthday) add("Birthday"); if (nick.isNotEmpty()) add("Nickname"); if (!same(d.note, base.note)) add("Note") }
         val group = line(first, "GROUP")?.trim('"', '.', ' ')?.let { g -> list.firstOrNull { same(it, g) } }?.takeIf { it !in base.groups }
         return if (placed.isEmpty() && group == null) null else Filled(d, placed, group)
     }
@@ -172,6 +221,47 @@ then clear note""", (if (groups.isEmpty()) "" else "Groups that exist: ${groups.
         mind.say("You draft short, warm, natural messages for a phone. Write only the message, two or three sentences, no subject, no options, no quotation marks. Use only the facts given.", "To: ${plain(c.name.given.ifEmpty { c.label })}\n" + (if (from.isEmpty()) "" else "From: $from\n") + (if (c.notes.isEmpty()) "" else "What I know about them: ${plain(c.notes.joinToString(". ")).take(400)}\n") + "Message for: $about", 160).trim().trim('"').take(700)
 
     companion object {
+        private val MONTH = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+        private val COUNT = mapOf("one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10, "twelve" to 12)
+        private val SPAN = Regex("(\\d{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)?\\s*(day|week|month|year)")
+        private val TALKED = Regex("call|spoke|speak|talk|touch|contact|heard|rang|phoned|met")
+        private val AGES = Regex("\\b(ages|long|while|forever|recently|lately)\\b")
+        // short, with examples, because the model is a small one: one job, one form, nothing to explain
+        private const val QUERY = """You turn a question about an address book into a filter. Do not answer the question. Reply only with the lines that apply, nothing else.
+WORK: jobs from the Jobs list that the question asks for or that could do what is needed, at most 4
+GROUP: a group from the Groups list, only if the question means it
+AREA: a place, copied from the question
+COMPANY: a company, school or hospital, copied from the question
+NAME: a person's name, copied from the question
+NOT CALLED: how long they have not talked, such as 3 months
+BIRTHDAY: a month
+ANNIVERSARY: a month
+MISSING: email, photo, birthday, number, group, area or company, if the question wants people without one
+HAS: email, photo or note, if the question wants people with one
+NOTES: only if the question is about something that happened or a detail: the words to look for in notes, and other words for the same thing
+
+Jobs: Plumber, Electrician, Teacher
+Groups: Friends, School
+Question: who can fix a leaking tap in Miyapur
+WORK: Plumber
+AREA: Miyapur
+
+Jobs: Plumber, Electrician
+Groups: Friends, School
+Question: which friends have I not spoken to in six months
+GROUP: Friends
+NOT CALLED: 6 months
+
+Jobs: Driver, Teacher
+Groups: Family
+Question: who borrowed my drill
+NOTES: borrowed, lent, took, return, drill, tool
+
+Jobs: Software Engineer, Manager
+Groups: Friends
+Question: engineers I know at Infosys
+WORK: Software Engineer
+COMPANY: Infosys"""
         /** Words that carry no detail of their own. */
         private val SMALL = "a an the my our his her their is of and or for with from at in near to on s who works working lives stays based birthday bday born dob name called aka alias also known as mr mrs ms".split(' ').map(Telugu::fold).toSet()
         private const val FILL = """You read what someone typed or pasted about one person and put each part in its place, for an address book. Reply only with the lines that apply, copying the exact words. Leave a line out when the words aren't there. Never guess, never add.

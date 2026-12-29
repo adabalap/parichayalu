@@ -6,7 +6,7 @@ import java.time.LocalDate
 /** Understands "Ravi plumber KPHB 98480 00077". It learns companies, trades, areas and groups from the book itself. */
 class OneLine(book: List<Contact>) {
     data class Draft(val given: String = "", val family: String = "", val phones: List<String> = emptyList(), val email: String = "", val work: String = "", val company: String = "", val area: String = "", val groups: List<String> = emptyList(), val note: String = "",
-        val web: String = "", val birthday: String = "", val nickname: String = "",
+        val web: String = "", val birthday: String = "", val anniversary: String = "", val nickname: String = "",
         /** Which of work, company and area are words the book or the list of trades already knows. */ val known: Set<Spot> = emptySet(),
         /** False when some of it was a guess, so a second reader may do better. */ val sure: Boolean = true)
 
@@ -22,6 +22,9 @@ class OneLine(book: List<Contact>) {
         var text = " $line "; val phones = ArrayList<String>(); var email = ""; var web = ""; val known = HashSet<Spot>(); var guessed = false
         MAIL.find(text)?.let { email = it.value; text = text.replace(it.value, " , ") }
         WEB.find(text)?.let { web = it.value.trimEnd('.', ',', ')'); text = text.replace(it.value, " , ") }
+        var birthday = ""; var wed = ""
+        // a day only when the word beside it says which day it is
+        DAY.findAll(text).toList().forEach { m -> val iso = day(m) ?: return@forEach; val born = m.groupValues[1].lowercase().startsWith("b") || m.groupValues[1].lowercase().startsWith("d"); if ((if (born) birthday else wed).isNotEmpty()) return@forEach; if (born) birthday = iso else wed = iso; text = text.replace(m.value, " , ") }
         // a number is 7 or more digits, with the spaces and dashes people put in them
         PHONE.findAll(text).filter { m -> m.value.count { it.isDigit() } in 7..15 }.toList().forEach { phones += it.value.trim(); text = text.replace(it.value, " , ") }
         // "M:" and "Email:" on a pasted card only say what stood beside them
@@ -60,7 +63,7 @@ class OneLine(book: List<Contact>) {
         }
         val (given, family) = split(name)
         if (helpers != null && work.isNotEmpty() && Telugu.fold(work) in TRADE_KEYS) inGroups += helpers
-        return Draft(given, family, phones, email, work, company, area, inGroups.toList(), notes.joinToString(". "), web, known = known, sure = !guessed && notes.isEmpty() && name.split(' ').count { it.length > 2 } <= 2)
+        return Draft(given, family, phones, email, work, company, area, inGroups.toList(), notes.joinToString(". "), web, birthday = birthday, anniversary = wed, known = known, sure = !guessed && notes.isEmpty() && name.split(' ').count { it.length > 2 } <= 2)
     }
 
     /** A last word is a family name when the book already knows it as one, or when there are just two words. Names typed in small letters get capitals. */
@@ -72,7 +75,16 @@ class OneLine(book: List<Contact>) {
         return (if (family.isEmpty()) n else n.dropLast(1)).joinToString(" ") to family
     }
 
+    private fun day(m: MatchResult): String? {
+        val d = m.groupValues[2].toInt(); val mon = m.groupValues[3].let { it.toIntOrNull() ?: (MONTHS.indexOf(it.take(3).lowercase()) + 1) }; val y = m.groupValues[4].toIntOrNull()
+        return runCatching { java.time.LocalDate.of(y ?: 2000, mon, d) }.getOrNull()?.let { if (y == null) "--" + it.toString().drop(5) else it.toString() }
+    }
+
     companion object {
+        /** The line without the days that [read] understands by itself. */
+        fun dayless(line: String) = line.replace(DAY, " , ")
+        private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+        private val DAY = Regex("(?<![\\p{L}])(birthday|bday|b'day|born|dob|(?:marriage |wedding )?anniversary)\\s*(?:is|on|:|-)?\\s*(\\d{1,2})(?:st|nd|rd|th)?[\\s/.-]+(jan[a-z]*|feb[a-z]*|mar[a-z]*|apr[a-z]*|may|jun[a-z]*|jul[a-z]*|aug[a-z]*|sep[a-z]*|oct[a-z]*|nov[a-z]*|dec[a-z]*|\\d{1,2})(?:[\\s,/.-]+((?:19|20)\\d\\d)(?!\\d))?(?![\\d])", RegexOption.IGNORE_CASE)
         private val MAIL = Regex("[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+")
         private val PHONE = Regex("(?<![\\w])[+]?\\(?\\d[\\d ()-]{5,18}\\d(?!\\w)")
         private val WEB = Regex("(?:https?://|www\\.)[^\\s,;]+", RegexOption.IGNORE_CASE)

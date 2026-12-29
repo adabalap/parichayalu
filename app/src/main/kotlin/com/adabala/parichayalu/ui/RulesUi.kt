@@ -147,19 +147,32 @@ fun Thinking(m: AppModel, modifier: Modifier = Modifier) = Row(modifier, vertica
     CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.5.dp); Text("Medha is thinking", style = Type.label, color = LocalPalette.current.soft, modifier = Modifier.padding(start = 12.dp)); Link("Stop", m::stopThinking)
 }
 
-private val ORDERS = setOf("move", "remove", "take", "add", "put", "clear", "empty", "erase", "replace", "change", "set", "delete", "rename", "fix", "make", "strip", "drop", "group", "call")
+internal val ORDERS = setOf("move", "remove", "take", "add", "put", "clear", "empty", "erase", "replace", "change", "set", "delete", "rename", "fix", "make", "strip", "drop", "group", "call")
 
 /** Offers Medha when the words are a question or a request, and shows its answer. */
 @Composable
 fun AskCard(m: AppModel, b: Browse, nobody: Boolean) {
     val c = LocalPalette.current; val q = b.query.trim(); val w = q.split(' ')
     val a = b.answer?.takeIf { it.first == b.query }?.second
-    if (a == null && (!m.medhaReady || w.size < if (nobody) 2 else 4)) return
+    if (a == null && !m.canAsk(q, nobody)) return
     val order = w[0].lowercase() in ORDERS
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), shape = RoundedCornerShape(24.dp), color = c.wash(Rainbow[6].fill).fill) { Column(Modifier.padding(16.dp)) {
-        if (a != null) { Text(if (a.people.isEmpty()) "Medha found nobody for that" else a.text.ifEmpty { "Medha found these" }, style = Type.strong, color = c.ink); Text("From your notes and details. It can be wrong.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 4.dp)) }
+        if (a != null) {
+            val n = a.people.size
+            Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.SPARK.icon, null, tint = c.primary); Text(when { a.missing.isNotEmpty() -> "Your book has no ${a.missing.joinToString(" or ")}"; n == 0 && a.read -> "Nothing in your notes about this"; n == 0 && a.clues.isEmpty() -> "Medha isn't sure what to look for"; n == 0 -> "Nobody fits all of this"; a.read -> a.text.ifEmpty { "Medha found these" }; n == 1 -> "1 person fits"; else -> "$n people fit" }, style = Type.strong, color = c.ink, modifier = Modifier.padding(start = 12.dp)) }
+            // how the question was understood, and a cross on each part to put it right
+            if (a.clues.isNotEmpty()) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { a.clues.forEach { k -> InputChip(true, { m.loosen(b, k) }, { Text(k.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, trailingIcon = { Icon(Glyph.CLOSE.icon, "Leave out ${k.label}", Modifier.size(18.dp)) }) } }
+            val since = m.shortCalls(a)
+            Text(when {
+                n == 0 && a.clues.isEmpty() -> "Try naming a job, a place or a group, or a word from your notes."
+                a.read && n > 0 -> "From your notes. Medha can misread them."
+                since != null -> "Your phone's call list only goes back to ${niceDate(java.time.Instant.ofEpochMilli(since).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())}."
+                a.text.isNotEmpty() -> a.text
+                else -> "Medha read the question, and your book found the people. Tap a part to leave it out."
+            }, style = Type.small, color = c.soft, modifier = Modifier.padding(top = 6.dp))
+        }
         else if (m.thinking) Thinking(m)
-        else { Text(if (order) "Shall Medha write this as a rule? You check it before anything changes." else "Medha can look through your notes for this.", style = Type.body, color = c.ink); Pill(if (order) "Write the rule" else "Ask Medha", { if (order) m.writeRule(q) else m.askMedha(b) }, Modifier.padding(top = 10.dp)) }
+        else { Text(if (order) "Shall Medha write this as a rule? You check it before anything changes." else "Medha can work out who you mean.", style = Type.body, color = c.ink); Pill(if (order) "Write the rule" else "Ask Medha", { if (order) m.writeRule(q) else m.askMedha(b) }, Modifier.padding(top = 10.dp)) }
     } }
 }
 
@@ -168,8 +181,9 @@ fun AskCard(m: AppModel, b: Browse, nobody: Boolean) {
 fun MessageDialog(m: AppModel, p: Contact, close: () -> Unit) {
     val ctx = LocalContext.current; val c = LocalPalette.current
     val birthday = m.upcoming.any { it.contact.id == p.id && it.inDays == 0 && it.label == "birthday" }; val who = p.name.given.ifEmpty { p.label }
-    var about by remember { mutableStateOf(if (birthday) "Birthday wishes" else "") }
-    var text by remember { mutableStateOf(if (birthday) "Happy birthday, $who!" else "") }
+    val wed = m.upcoming.firstOrNull { it.inDays == 0 && it.label.equals(ANNIVERSARY, true) && (it.contact.id == p.id || it.with?.id == p.id) }; val both = wed?.let { u -> listOfNotNull(u.contact, u.with).joinToString(" and ") { it.name.given.ifEmpty { it.label } } }
+    var about by remember { mutableStateOf(if (birthday) "Birthday wishes" else if (both != null) "Wedding anniversary wishes for $both" else "") }
+    var text by remember { mutableStateOf(if (birthday) "Happy birthday, $who!" else if (both != null) "Happy anniversary, $both!" else "") }
     val number = (p.phones.firstOrNull { it.primary } ?: p.phones.firstOrNull())?.value; val link = m.whatsApp(p)
     fun shut() { m.stopThinking(); close() }
     fun failed() { m.notice = Notice("No app on this phone can do that") }

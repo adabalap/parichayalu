@@ -13,6 +13,7 @@ data class Wish(val act: Act?, val group: String, val people: List<Contact>, val
 class Wishes(private val search: Search, private val calls: List<CallEntry>, private val phones: Phones, private val now: Long, private val zone: ZoneId) {
     private val people = search.all
     private val talks by lazy { Talks(people, calls, phones) }
+    val finder by lazy { Finder(people, talks, phones, now) }
     private val groups = people.flatMap { it.groups }.distinct()
 
     fun read(text: String): Wish? {
@@ -43,6 +44,10 @@ class Wishes(private val search: Search, private val calls: List<CallEntry>, pri
             val w = m.groupValues[1].lowercase(); val month = if (w == "month") Instant.ofEpochMilli(now).atZone(zone).monthValue else MONTHS.indexOf(w.take(3)) + 1
             said += "birthday in " + java.time.Month.of(month).name.lowercase().replaceFirstChar(Char::uppercase); tests += { c -> c.dates.any { it.label == "birthday" && it.value.takeLast(5).take(2) == "%02d".format(java.util.Locale.ROOT, month) } }; true
         }
+        eat(WED) { m ->
+            val w = m.groupValues[1].lowercase(); val month = if (w == "month") Instant.ofEpochMilli(now).atZone(zone).monthValue else MONTHS.indexOf(w.take(3)) + 1
+            said += "anniversary in " + Finder.month(month); tests += { c -> c.anniversary.takeLast(5).take(2) == "%02d".format(java.util.Locale.ROOT, month) }; true
+        }
         eat(DIGITS) { m -> val end = m.groupValues[1].lowercase().startsWith("e"); val has = m.groupValues[1].lowercase().let { it.startsWith("c") || it == "with" || it == "having" }; val x = Test(Field.NUMBER, if (has) How.HAS else if (end) How.ENDS else How.STARTS, m.groupValues[2]); said += "number ${x.how.title} ${x.text}"; tests += { c -> x.fits(c, phones, false) }; true }
         eat(LACKS) { m -> trait(when (m.groupValues[1].lowercase().trimEnd('s')) { "name" -> Trait.NO_NAME; "number", "phone" -> Trait.NO_NUMBER; "email" -> Trait.NO_EMAIL; "photo", "picture" -> Trait.NO_PHOTO; "group" -> Trait.NO_GROUP; "birthday" -> Trait.NO_BIRTHDAY; "area", "place", "addres" -> Trait.NO_AREA; else -> Trait.NO_COMPANY }); true }
         eat(HAS) { m -> trait(when (m.groupValues[1].lowercase().trimEnd('s')) { "email" -> Trait.WITH_EMAIL; "note" -> Trait.WITH_NOTE; else -> Trait.WITH_PHOTO }); true }
@@ -54,12 +59,15 @@ class Wishes(private val search: Search, private val calls: List<CallEntry>, pri
         eat(Regex("\\stemporary(?=\\s)", RegexOption.IGNORE_CASE)) { trait(Trait.TEMPORARY); true }
 
         val left = t.split(Regex("\\s+")).filter { it.isNotEmpty() && it.lowercase() !in FILLER }.joinToString(" ")
+        // "plumbers near KPHB": when the book knows every word, there is nothing to guess
+        val clues = if (left.isEmpty() || groups.any { same(it, left) } || search.find(left).isNotEmpty()) null else finder.plain(left)
+        if (clues != null) { val ids = finder.find(clues).map { it.id }.toSet(); clues.asReversed().forEach { said.add(0, it.label) }; tests += { c -> c.id in ids } }
         if (act == null && tests.isEmpty()) return null
         val everyone = left.isEmpty() && Regex("\\b(everyone|everybody|all)\\b", RegexOption.IGNORE_CASE).containsMatchIn(typed)
         if (left.isEmpty() && tests.isEmpty() && !everyone) return null
         if (act == Act.DELETE && left.isEmpty() && tests.isEmpty()) return null // never offers to delete the whole book
-        var found = if (left.isEmpty()) people else groups.firstOrNull { same(it, left) }?.let { g -> people.filter { g in it.groups } } ?: search.find(left)
-        if (left.isNotEmpty()) said.add(0, left)
+        var found = if (left.isEmpty() || clues != null) people else groups.firstOrNull { same(it, left) }?.let { g -> people.filter { g in it.groups } } ?: search.find(left)
+        if (left.isNotEmpty() && clues == null) said.add(0, left)
         found = found.filter { c -> tests.all { it(c) } }
         if (act == Act.OUT_OF) found = found.filter { group in it.groups } else if (act == Act.INTO) found = found.filter { group !in it.groups }
         field?.let { f -> found = found.filter { it.filled(f) } }
@@ -82,12 +90,13 @@ class Wishes(private val search: Search, private val calls: List<CallEntry>, pri
         private val DOES = r("^(call|ring|phone|dial|message|text|sms|whatsapp|delete|remove)\\s+")
         private val CALLED = r("\\s(?:not|haven't|havent|never|didn't|hasn't)\\s+(?:been\\s+)?(?:called|call|spoken|spoke|talked|speak|talk)(?:\\s+(?:to|with))?(?:\\s+(?:in|for|since)?\\s*(?:the\\s+)?(?:last\\s+|past\\s+)?(\\d{1,3}|an?|one|two|three|four|five|six|nine|twelve)?\\s*(day|week|month|year)s?)?(?=\\s)")
         private val BORN = r("\\s(?:(?:with|have|having|has|whose)\\s+)?(?:an?\\s+)?(?:birthdays?|born)\\s+(?:is\\s+)?(?:in\\s+|this\\s+)?(month|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?=\\s)")
+        private val WED = r("\\s(?:(?:with|have|having|has|whose)\\s+)?(?:an?\\s+)?(?:wedding\\s+|marriage\\s+)?anniversar(?:y|ies)\\s+(?:is\\s+)?(?:in\\s+|this\\s+)?(month|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?=\\s)")
         private val LACKS = r("\\s(?:without|with no|has no|have no|having no|no|missing)\\s+(?:an?\\s+|any\\s+|the\\s+)?(names?|numbers?|phones?|emails?|photos?|pictures?|groups?|birthdays?|areas?|places?|address|company|companies)(?=\\s)")
         private val HAS = r("\\s(?:with|has|have|having)\\s+(?:an?\\s+)?(photos?|pictures?|emails?|notes?)(?=\\s)")
         private val AWAY = r("\\s(?:from\\s+|in\\s+)?(?:abroad|overseas|foreign(?:\\s+(?:numbers?|countries))?|(?:other|another)\\s+countr(?:y|ies)|outside\\s+(?:the\\s+)?(?:country|india))(?=\\s)")
         private val EDGES = r("\\s(?:names?\\s+)?(starting|starts|beginning|ending|ends)\\s+(?:with|in)\\s+(\\S.*?)(?=\\s*$|\\s+(?:in|at|with|without|and|who|from)\\s)")
         private val NUMBERS = mapOf("a" to 1L, "an" to 1L, "one" to 1L, "two" to 2L, "three" to 3L, "four" to 4L, "five" to 5L, "six" to 6L, "nine" to 9L, "twelve" to 12L)
         private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-        private val FILLER = setOf("everyone", "everybody", "all", "people", "person", "contacts", "contact", "who", "whom", "i", "i've", "we", "anyone", "those", "the", "is", "are", "my", "me", "at", "in", "from", "of", "and", "have", "has", "with", "that", "show", "find", "list", "group", "numbers", "a", "on", "whose")
+        private val FILLER = setOf("everyone", "everybody", "all", "people", "person", "contacts", "contact", "who", "whom", "i", "i've", "we", "anyone", "those", "the", "is", "are", "my", "me", "at", "in", "from", "of", "and", "have", "has", "with", "that", "show", "find", "list", "group", "numbers", "a", "on", "whose", "near", "around", "nearby", "any", "do", "know", "live", "lives", "living", "work", "works", "working", "need", "want", "for", "which", "there", "someone", "somebody", "am", "to")
     }
 }

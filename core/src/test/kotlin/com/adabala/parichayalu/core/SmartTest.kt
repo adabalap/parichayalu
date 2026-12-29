@@ -10,8 +10,8 @@ class SmartTest {
 
     @Test fun groupsDivideThemselves() {
         assertEquals(listOf(By.COMPANY), Splits.usual("Colleagues")); assertEquals(listOf(By.FAMILY), Splits.usual("బంధువులు")); assertEquals(listOf(By.WORK, By.AREA), Splits.usual("Helpers")); assertEquals(emptyList<By>(), Splits.usual("High school"))
-        val a = p("a", company = "Cognizant"); val b = p("b", company = "Citizens").withPast(listOf("cognizant", "Amex")); val c = p("c")
-        val parts = Splits.parts(listOf(a, b, c), By.COMPANY); assertEquals(listOf("Cognizant" to 2, "Amex" to 1, "Citizens" to 1, "" to 1), parts.map { it.title to it.people.size })
+        val a = p("a", company = "Globex"); val b = p("b", company = "Initech").withPast(listOf("globex", "Amex")); val c = p("c")
+        val parts = Splits.parts(listOf(a, b, c), By.COMPANY); assertEquals(listOf("Globex" to 2, "Amex" to 1, "Initech" to 1, "" to 1), parts.map { it.title to it.people.size })
         assertEquals(listOf("Reddy" to 3), Splits.parts(listOf(p("x", family = "Reddy"), p("y", family = "రెడ్డి"), p("z", family = "Reddy")), By.FAMILY).map { it.title to it.people.size })
         assertEquals("nothing filled in, so nothing to divide", emptyList<Part>(), Splits.parts(listOf(c), By.COMPANY))
     }

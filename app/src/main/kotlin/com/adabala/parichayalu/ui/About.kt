@@ -64,15 +64,15 @@ private fun Does() = Column {
         if (open) Column(Modifier.padding(start = 72.dp, end = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { more.forEach { Text(it, style = Type.body, color = c.ink) } }
     }
     Section("People") {
-        One(Glyph.PERSON, 0, "Remembers people, not only numbers", "Notes, family, dates and photos", "Your note about someone shows while you talk to them, but never on a locked phone.", "Link people as family, assistant or neighbour, and step from one to the other.", "Past companies are kept, so an old colleague is still found by the old firm.")
+        One(Glyph.PERSON, 0, "Remembers people, not only numbers", "Notes, family, dates and photos", "During a call, your notes about someone are one tap away, and a reminder shows with a Done button. Neither shows on a locked phone.", "Link people as family, assistant or neighbour, and step from one to the other.", "Past companies are kept, so an old colleague is still found by the old firm.")
         One(Glyph.EDIT, 1, "One line is enough", "Type or paste, and each part finds its place", "\"Ravi plumber KPHB 98480 00077\" fills in the name, work, area and number.", "It learns areas, companies and family names from your own book. With Medha connected, it works out the harder lines too.")
         One(Glyph.TAG, 2, "Groups that sort themselves", "By company, family name, work or area", "Choose what a group divides by. It comes from each person's own details, so there is nothing to keep up to date.")
-        One(Glyph.SEARCH, 3, "Finds anyone", "In Telugu or English spelling, or by a word in a note", "\"laxmi\" finds లక్ష్మి.", "Ask in plain words: \"not called in 3 months\", \"no number\", \"from other countries\".", "Sort and filter offers only what the people in front of you have, with counts.")
+        One(Glyph.SEARCH, 3, "Finds anyone", "In Telugu or English spelling, or by a word in a note", "\"laxmi\" finds లక్ష్మి.", "Ask in plain words: \"plumbers near KPHB\", \"not called in 3 months\", \"anniversary this month\".", "With Medha connected, looser questions work too. It turns yours into parts, such as Work: Plumber and Area: Miyapur, and your book finds who fits. Tap a part to leave it out.", "Sort and filter offers only what the people in front of you have, with counts.")
     }
     Section("Calls") {
         One(Glyph.CALL, 4, "Makes and takes calls", "Once you make it your phone app", "Keypad with speed dial, recent calls, group calls, decline messages, and the network's own spam warning.", "If anything goes wrong, Android's built-in dialer takes over. Emergency calls always go there.")
         One(Glyph.CHAT, 5, "Calls people abroad your way", "WhatsApp, Telegram, Signal or the phone", "Choose once for everyone abroad, or for one person. It also shows the time where they are.")
-        One(Glyph.DATE, 6, "Reminds you", "Of birthdays, and of calls you said you'd make", "\"Call mom in 15 mins\" rings on time. Days without a time come in one note in the morning.")
+        One(Glyph.DATE, 6, "Reminds you", "Of birthdays, anniversaries, and calls you said you'd make", "\"Call mom in 15 mins\" rings on time. Days without a time come in one note in the morning.", "A couple who are linked get one line for their anniversary, with the years, and a Wish button on the day.")
     }
     Section("Looking after your book") {
         One(Glyph.SPARK, 7, "Tidies up", "You see each change before it happens", "Joins doubles, moves companies out of names, adds country codes, and sorts out numbers that several people share.", "Rules do the same for people you add later.")
@@ -103,6 +103,8 @@ private fun Tips(m: AppModel) = Panel(Modifier.padding(top = 16.dp)) {
     }
     Tip("Add someone in one line", "Type \"Ravi plumber KPHB 98480 00077\", or paste a message or an email signature. Each part finds its own place. With Medha connected, it works out the harder ones.", "Add someone") { m.go(Screen.Edit(Contact(), isNew = true)) }
     Tip("Say it on Home", "\"Call mom in 15 mins\" or \"call Ravi tomorrow at 5\" sets a reminder that rings on time.", "Go to Home") { m.home() }
+    Tip("Ask a question", "In People, type \"who can fix a leaking tap in Miyapur\". With Medha connected, press the search key on your keyboard.", "Open People") { m.tab(Screen.People(group = EVERYONE)) }
+    Tip("Choose what a call shows", "Notes wait behind a small button, because others may see your screen. Settings, Calls, Notes on calls can keep them always open, or away.")
     Tip("Swipe a name", "Right to call, left to write. A call waits two seconds, so you can still cancel.")
     Tip("Hold a name to choose several", "Then change, group or delete them together. One undo takes it all back.", "Open People") { m.tab(Screen.People(group = EVERYONE)) }
     Tip("Keep tradespeople in one group", "Call it Services and put the trade under Work. Then filter by Plumber and an area.", "Open Tidy up") { m.go(Screen.Tidy) }

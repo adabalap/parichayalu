@@ -10,17 +10,17 @@ class MassTest {
         Contact(id = id, name = Name(given = given, family = family), phones = listOfNotNull(phone.takeIf { it.isNotEmpty() }?.let { Entry(it, "mobile") }), company = company, jobTitle = work, emails = listOfNotNull(email.takeIf { it.isNotEmpty() }?.let { Entry(it) }), groups = g.toList()).tidy()
 
     @Test fun wordsComeOutOfNames() {
-        assertEquals("Ravi", p("a", "Ravi", "Cognizant").withoutWords("cognizant")!!.label); assertEquals("Ravi Teja", p("a", "Ravi Teja (Cognizant)").withoutWords("Cognizant")!!.label)
+        assertEquals("Ravi", p("a", "Ravi", "Globex").withoutWords("globex")!!.label); assertEquals("Ravi Teja", p("a", "Ravi Teja (Globex)").withoutWords("Globex")!!.label)
         assertEquals("Ravi", p("a", "Ravi AC", "Repair").withoutWords("ac repair")!!.label); assertEquals("Ravi", p("a", "Ravi - Amex").withoutWords("amex")!!.label)
-        val c = p("a", "Cognizant", "Ravi").withoutWords("Cognizant")!!; assertEquals("Ravi" to "", c.name.given to c.name.family)
-        assertNull("nothing would be left", p("a", "Cognizant").withoutWords("cognizant")); assertNull(p("a", "Ravi").withoutWords("avi"))
+        val c = p("a", "Globex", "Ravi").withoutWords("Globex")!!; assertEquals("Ravi" to "", c.name.given to c.name.family)
+        assertNull("nothing would be left", p("a", "Globex").withoutWords("globex")); assertNull(p("a", "Ravi").withoutWords("avi"))
         assertEquals("Ravi", Contact(displayName = "Ravi Amex").withoutWords("Amex")!!.label)
         assertEquals("a filled place keeps what it has, and the word becomes a note", "Amex" to listOf("Citi"), p("a", "Ravi", company = "Amex").put(Spot.COMPANY, "Citi").let { it.company to it.notes })
     }
     @Test fun oneEditTeachesTheRest() {
-        val before = p("a", "Ravi", "Cognizant", "9848000001"); val rest = listOf(p("b", "Meera Cognizant"), p("c", "Sai", "COGNIZANT", company = "Amex"), p("d", "Anu", "Reddy"), p("e", "Cognizant"))
-        val l = Lessons.learn(before, before.copy(name = Name(given = "Ravi"), company = "Cognizant"), rest + before)!!
-        assertEquals("2 more names have \"Cognizant\" in them", l.title); assertEquals(listOf("Meera" to "Cognizant", "Sai" to "Amex"), l.edits.map { it.after.label to it.after.company }); assertEquals(listOf("Cognizant"), l.edits[1].after.notes)
+        val before = p("a", "Ravi", "Globex", "9848000001"); val rest = listOf(p("b", "Meera Globex"), p("c", "Sai", "GLOBEX", company = "Amex"), p("d", "Anu", "Reddy"), p("e", "Globex"))
+        val l = Lessons.learn(before, before.copy(name = Name(given = "Ravi"), company = "Globex"), rest + before)!!
+        assertEquals("2 more names have \"Globex\" in them", l.title); assertEquals(listOf("Meera" to "Globex", "Sai" to "Amex"), l.edits.map { it.after.label to it.after.company }); assertEquals(listOf("Globex"), l.edits[1].after.notes)
         assertNull("an ordinary edit teaches nothing", Lessons.learn(p("d", "Anu", "Reddy"), p("d", "Anitha", "Reddy"), rest))
         val s = listOf(p("b", "Meera", company = "Schnieder"), p("c", "Sai", company = "Amex")); val x = p("a", "Ravi", company = "Schnieder")
         assertEquals(listOf("Schneider"), Lessons.learn(x, x.copy(company = "Schneider"), s)!!.edits.map { it.after.company })

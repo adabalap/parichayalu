@@ -40,9 +40,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.adabala.parichayalu.MainActivity
+import com.adabala.parichayalu.calls.CallNotes
 import com.adabala.parichayalu.calls.Hub
 import com.adabala.parichayalu.calls.Talk
 import com.adabala.parichayalu.core.archived
+import com.adabala.parichayalu.core.area
 import com.adabala.parichayalu.core.clock
 import com.adabala.parichayalu.core.followUps
 import kotlinx.coroutines.delay
@@ -124,9 +126,7 @@ private fun Caller(t: Talk, telugu: Boolean, small: ImageBitmap?, private: () ->
                     if (o.held && t.live) Link("Swap", { o.call.unhold() })
                 } }
             }
-            // what you wanted to remember, at the moment it helps
-            val note = t.who?.takeIf { !t.shared }?.let { p -> p.followUps.minByOrNull { it.on }?.what ?: p.notes.firstOrNull()?.takeIf { it.isNotBlank() } ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { null } }
-            if (note != null && !gone && !private()) Panel(Modifier.padding(top = 16.dp)) { Text(note, style = Type.body, color = c.ink, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+            if (!gone && !private()) t.who?.takeIf { !t.shared }?.let { p -> Remember(p, t) }
             if (t.ringing && Hub.talks.any { it.live }) Text("Answering puts the other call on hold.", style = Type.small, color = c.soft, modifier = Modifier.padding(top = 12.dp))
             if (gone && t.since > 0 && t.number.isNotEmpty() && !t.shared && !private()) {
                 // the moment you know who they were, or what to remember
@@ -263,4 +263,27 @@ private fun Tones(t: Talk, modifier: Modifier, close: () -> Unit) {
         Keys(Modifier.widthIn(max = 320.dp).padding(bottom = 16.dp)) { k -> typed += k; scope.launch { t.call.playDtmfTone(k); delay(160); t.call.stopDtmfTone() } }
     }
     androidx.activity.compose.BackHandler(onBack = close)
+}
+
+/** Who they are, what you meant to do about them, and your notes: closed until you ask, since others may see the screen. */
+@Composable
+private fun Remember(p: com.adabala.parichayalu.core.Contact, t: Talk) {
+    val c = LocalPalette.current; val ctx = LocalContext.current
+    val role = listOf(p.jobTitle, p.company, p.area).filter { it.isNotBlank() }.distinct().joinToString(", ")
+    if (role.isNotEmpty()) Text(role, style = Type.body, color = c.soft, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp, start = 24.dp, end = 24.dp))
+    val mode = remember { CallNotes.of(ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)) }; if (mode == CallNotes.NEVER) return
+    var done by remember(t.call) { mutableStateOf(emptySet<String>()) }; var open by remember(t.call) { mutableStateOf(mode == CallNotes.ALWAYS) }
+    val todo = p.followUps.sortedBy { it.on + it.at }; val notes = p.notes.filter { it.isNotBlank() }
+    todo.firstOrNull { com.adabala.parichayalu.data.Alarm.key(p, it) !in done }?.let { f ->
+        Panel(Modifier.padding(top = 16.dp)) { Row(Modifier.padding(start = 16.dp, end = 8.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.BELL.icon, null, Modifier.size(20.dp), tint = c.primary)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) { Text(f.what, style = Type.body, color = c.ink, maxLines = 3, overflow = TextOverflow.Ellipsis); Text(niceDate(f.on) + if (f.at.isEmpty()) "" else ", " + timeText(f.at), style = Type.small, color = c.soft) }
+            Link("Done", { val key = com.adabala.parichayalu.data.Alarm.key(p, f); done = done + key; val app = ctx.applicationContext
+                Thread { runCatching { com.adabala.parichayalu.data.Alarm.done(app, key) }.onFailure { com.adabala.parichayalu.data.Trail.fault("ticking off a reminder", it) } }.start() })
+        } }
+    }
+    if (notes.isNotEmpty()) {
+        AssistChip({ open = !open }, { Text(if (open) "Hide notes" else if (notes.size == 1) "1 note" else "${notes.size} notes") }, Modifier.padding(top = 12.dp), leadingIcon = { Icon(Glyph.EDIT.icon, null, Modifier.size(18.dp)) })
+        if (open) Panel(Modifier.padding(top = 4.dp)) { Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { notes.forEach { Text(it, style = Type.body, color = c.ink) } } }
+    }
 }

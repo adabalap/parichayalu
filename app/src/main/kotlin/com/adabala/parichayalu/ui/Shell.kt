@@ -275,6 +275,7 @@ private fun SettingsScreen(m: AppModel) {
                 Go("Decline messages", m.replies.first(), Glyph.CHAT, { replying = true })
                 Go("SIMs, forwarding and waiting", "Android's own call settings", Glyph.GEAR, { runCatching { ctx.startActivity(Intent(android.telecom.TelecomManager.ACTION_SHOW_CALL_SETTINGS)) }.onFailure { m.notice = Notice("This phone keeps those in its own dialer") } })
                 }
+                if (m.phoneApp) Pick("Notes on calls", "Others may see your screen. On a locked phone they never show.", m.callNotes.title, com.adabala.parichayalu.calls.CallNotes.entries.map { it.title }) { m.showNotes(com.adabala.parichayalu.calls.CallNotes.entries[it]) }
                 Pick("Where you live", "Numbers without a country code belong here", m.home.name, Countries.all.map { it.name }) { i -> m.liveIn(Countries.all[i]) }
                 val ways = Way.entries.filter { m.hasApp(it) }
                 Pick("Call people abroad by", if (ways.size == 1) "WhatsApp, Telegram, Signal and Meet appear here when they're on this phone" else "For numbers from other countries. You can choose for each person too.", (m.whenAbroad.takeIf { it in ways } ?: Way.PHONE).title, ways.map { it.title }) { i -> m.callAbroad(ways[i]) }

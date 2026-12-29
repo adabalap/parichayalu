@@ -16,7 +16,7 @@ import org.json.JSONObject
  */
 object Setup {
     private val KEYS = setOf("seats", "rules", "tones", "speed", "replies", "splits", "groups", "me", "look", "hue", "mode", "across", "telugu", "font", "abroad", "country",
-        "mornings", "brief", "bringIn", "fine", "notSame", "sharedFine", "refused", "joined")
+        "callNotes", "mornings", "brief", "bringIn", "fine", "notSame", "sharedFine", "refused", "joined")
     private const val NAMES = "shared-names"
     private const val DATES = "dates"
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)

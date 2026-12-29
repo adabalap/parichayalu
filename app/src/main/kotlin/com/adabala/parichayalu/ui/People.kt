@@ -2,6 +2,7 @@
 
 package com.adabala.parichayalu.ui
 
+import androidx.compose.ui.text.input.ImeAction
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -78,6 +79,7 @@ fun PeopleScreen(m: AppModel) {
     var changing by remember { mutableStateOf(false) }
     val box = remember { FocusRequester() }
     LaunchedEffect(b) { if (b.focus) { b.focus = false; box.requestFocus() } }
+    val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val old = group == ARCHIVED // a place of its own: nothing here is mixed with the rest of the book
     val wish = remember(query, m.people, m.talks, old) { if (old) null else m.wish(query) }
     val told = b.answer?.takeIf { it.first == query }?.second?.people?.takeIf { it.isNotEmpty() }
@@ -107,6 +109,7 @@ fun PeopleScreen(m: AppModel) {
             if (old) Button({ m.bringBack(chosen); b.picked = emptySet() }, Modifier.padding(horizontal = 8.dp)) { Text("Restore") } else Button({ changing = true }, Modifier.padding(horizontal = 8.dp)) { Text("Change") }
         } else Column(Modifier.glow(c.hue(group ?: "everyone"), c.primary, reach = 165.dp).statusBarsPadding()) {
             TextField(query, { b.query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(box).testTag("search"), placeholder = { Text("Name, తెలుగు, or \"no group\"", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = CircleShape,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keys?.hide(); if (!old && !m.thinking && (wish == null || wish.people.isEmpty()) && b.answer?.first != query && query.trim().substringBefore(' ').lowercase() !in ORDERS && m.canAsk(query, found.isEmpty())) m.askMedha(b) }),
                 leadingIcon = { Icon(Glyph.SEARCH.icon, null) }, trailingIcon = if (query.isNotEmpty()) ({ IconTap(Glyph.CLOSE, "Clear search", { b.query = "" }) }) else null,
                 colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             if (query.isBlank()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -185,7 +188,7 @@ fun PeopleScreen(m: AppModel) {
             if (found.isEmpty() && (b.traits.isNotEmpty() || b.picks.isNotEmpty() || b.only != null)) item { Text("Nobody here fits.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && old) item { Text("Nobody here.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && query.isBlank() && group != null) item { Text("Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
-            else if (found.isEmpty() && wish == null) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
+            else if (found.isEmpty() && wish == null && b.answer?.first != query) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             if (!old && found.isEmpty() && wish == null && query.trim().length > 2) item { Column(Modifier.padding(horizontal = 16.dp)) { Text("You can also ask for", style = Type.small, color = c.soft); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Wishes.IDEAS.forEach { i -> SuggestionChip({ b.query = i }, { Text(i) }) } } } }
             if (!old && found.isEmpty() && wish == null && query.trim().length > 2) item { val new = remember(query) { m.read(query) }; if (new.hasContent) ListItem({ Text("Add ${new.label.ifEmpty { "this number" }}") }, Modifier.clickable(role = Role.Button) { m.go(Screen.Edit(Contact(), isNew = true, line = query.trim())) }, supportingContent = summary(new).takeIf { it.isNotEmpty() }?.let { t -> { Text(t) } },
                 leadingContent = { Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.ADD.icon, null, tint = c.scheme.onPrimary) } }, colors = Clear) }
@@ -446,7 +449,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
             if (number != null) Section("Calling") { Calling(m, p) }
             val facts = p.phones.map { e -> Fact(Glyph.CALL, e.label.ifEmpty { "Phone" } + if (m.usesWhatsApp(e.value)) ", on WhatsApp" else "", e.value) { dial(e.value) } } + p.emails.map { e -> Fact(Glyph.MAIL, e.label.ifEmpty { "Email" }, e.value) { mail(e.value) } } +
                 p.addresses.map { a -> listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ").let { t -> Fact(Glyph.PLACE, a.label.ifEmpty { if (t == a.extended) "Area" else "Address" }, t) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t))))) missing() } } } +
-                p.dates.map { Fact(Glyph.DATE, it.label.ifEmpty { "Date" }, niceDate(it.value)) } + p.websites.map { w -> Fact(Glyph.LINK, "Website", w.value) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse(if (w.value.startsWith("http://", true) || w.value.startsWith("https://", true)) w.value else "https://" + w.value)))) missing() } } +
+                p.dates.map { Fact(Glyph.DATE, it.label.ifEmpty { "Date" }.replaceFirstChar(Char::uppercase), niceDate(it.value)) } + p.websites.map { w -> Fact(Glyph.LINK, "Website", w.value) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse(if (w.value.startsWith("http://", true) || w.value.startsWith("https://", true)) w.value else "https://" + w.value)))) missing() } } +
                 p.ims.map { Fact(Glyph.CHAT, it.label.ifEmpty { "Chat" }, it.value) } + p.nicknames.map { Fact(Glyph.PERSON, "Also known as", it) } + p.departments.map { Fact(Glyph.WORK, "Department", it) } + p.pastCompanies.map { Fact(Glyph.WORK, "Was at", it) } +
                 (if (p.expiresOn.isNotEmpty()) listOf(Fact(Glyph.HISTORY, "Temporary until", niceDate(p.expiresOn))) else emptyList())
             if (facts.isNotEmpty()) Section("Details") {

@@ -147,6 +147,16 @@ Android reports success even when the other app ignores a request to call. `AppM
 
 `OneLine` is instant and only trusts words it knows: trades, and the companies, areas and family names in the book. It says when it had to guess (`sure`). Only then does the Edit screen ask Medha, after a pause in typing, through `Brain.fill`. Numbers, emails and links are taken out first and never come from the model. Every value must be in the words given, a word the book knows can't be moved to the wrong box, and if words are left over the model is asked once more about those alone. Whatever is still unplaced goes into the note. A group is only suggested.
 
+## A question becomes a filter
+
+A small model is good at reading a question and poor at searching a book, so `Brain.seek` splits the work. The model gets the question and the lists of jobs and groups, never the people, and replies in fixed lines (`WORK:`, `AREA:`, `NOT CALLED:`). `Brain.query` checks each one: a job or group must be in the lists, and a place, company, name, month or length of time must be in the question. What fails is dropped. `Finder` then looks through the whole book, so an answer holds only real people who fit. A place or name the book has never heard of is said, not guessed around.
+
+The screen shows the clues. Leaving one out searches again without the model. Notes are read by the model only for questions about something that happened, only for people who already fit, and the answer says so. `Wish` handles plain questions first, so most need no model at all.
+
+## Notes during a call
+
+`CallNotes` is the choice: closed until tapped (the default), always, or never. `Remember` in `ui/InCall.kt` draws them, and only runs when the phone and the book are unlocked and the number belongs to one person.
+
 ## Filters come from the people
 
 `core/Facets.kt` reads the choices under Sort and filter from whoever is in the open group: their work, area, company and family name, with counts. Nothing is stored for it. `Trades` in the same file finds small groups named after a trade, and Tidy up offers to join them into one.

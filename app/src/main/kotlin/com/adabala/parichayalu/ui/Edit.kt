@@ -74,11 +74,13 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     var birthday by remember { mutableStateOf(oldBirthday) }
     var expires by remember { mutableStateOf(start.expiresOn) }
     var photo by remember { mutableStateOf(start.photo) }
-    /** Which date the calendar is open for: null none, -1 the birthday, otherwise a place in [dates]. */
+    /** Which date the calendar is open for: null none, -1 the birthday, -2 the anniversary, otherwise a place in [dates]. */
     var picking by remember { mutableStateOf<Int?>(null) }
     val addresses = remember { mutableStateListOf<Address>().apply { addAll(start.addresses) } }
     val websites = remember { mutableStateListOf<Entry>().apply { addAll(start.websites) } }
-    val others = start.dates.filter { it.label != "birthday" }
+    val oldWed = start.dates.firstOrNull { it.label.equals(ANNIVERSARY, true) }
+    var wed by remember { mutableStateOf(oldWed?.value.orEmpty()) }
+    val others = start.dates.filter { it.label != "birthday" && it !== oldWed }
     val dates = remember { mutableStateListOf<Entry>().apply { addAll(others) } }
     var nicknames by remember { mutableStateOf(start.nicknames.joinToString(", ")) }
     var more by remember { mutableStateOf(addresses.isNotEmpty() || websites.isNotEmpty() || dates.isNotEmpty() || nicknames.isNotEmpty()) }
@@ -115,7 +117,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
         if (addresses.toList() == put.addresses) { addresses.clear(); addresses += d.addresses }
         groups -= put.groups; d.groups.forEach { if (it !in groups) groups += it }
         fun day(p: Contact) = p.dates.firstOrNull { it.label == "birthday" }?.value.orEmpty()
-        birthday = box(birthday, day(put), day(d)); nicknames = box(nicknames, put.nicknames.joinToString(), d.nicknames.joinToString())
+        birthday = box(birthday, day(put), day(d)); wed = box(wed, put.anniversary, d.anniversary); nicknames = box(nicknames, put.nicknames.joinToString(), d.nicknames.joinToString())
         if (websites.toList() == put.websites) { websites.clear(); websites += d.websites }
         if (d.nicknames.isNotEmpty() || d.websites.isNotEmpty()) more = true
         put = d
@@ -140,8 +142,8 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
         displayName = if (shownAs != apart) shownAs else if (asWas) start.displayName else shownAs,
         phones = phones.filter { it.value.isNotBlank() }, emails = emails.filter { it.value.isNotBlank() },
         notes = if (notes == start.notes.joinToString("\n\n")) start.notes else listOf(notes), company = company, jobTitle = job,
-        dates = if (birthday == oldBirthday && dates.toList() == others) start.dates
-            else (if (birthday == oldBirthday) start.dates.filter { it.label == "birthday" } else if (birthday.isEmpty()) emptyList() else listOf(Entry(birthday, "birthday"))) + dates.filter { it.value.isNotEmpty() }.map { it.copy(label = it.label.ifBlank { "other" }) },
+        dates = if (birthday == oldBirthday && wed == oldWed?.value.orEmpty() && dates.toList() == others) start.dates
+            else (if (birthday == oldBirthday) start.dates.filter { it.label == "birthday" } else if (birthday.isEmpty()) emptyList() else listOf(Entry(birthday, "birthday"))) + (if (wed.isEmpty()) emptyList() else listOf(Entry(wed, oldWed?.label ?: ANNIVERSARY))) + dates.filter { it.value.isNotEmpty() }.map { it.copy(label = it.label.ifBlank { "other" }) },
         addresses = addresses.toList(), websites = websites.filter { it.value.isNotBlank() },
         nicknames = if (nicknames == start.nicknames.joinToString(", ")) start.nicknames else nicknames.split(','),
         expiresOn = expires, photo = photo, groups = groups.toList(),
@@ -155,7 +157,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     BackHandler { leave() }
 
     Scaffold(topBar = {
-        TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ m.keepDraft(null); if (isNew) m.save(now) { m.back(); m.go(Screen.Person(now.id)) } else m.saveEdit(base, now) { m.back() } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
+        TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ m.keepDraft(null); if (isNew) m.save(now) { m.back(); m.go(Screen.Person(now.id)); m.offerCouple(now, null) } else m.saveEdit(base, now) { m.back(); m.offerCouple(now, base) } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
     }) { pad ->
         Column(Modifier.room(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val choose = { sourcing = true }
@@ -219,6 +221,12 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
                     Link(if (birthday.isEmpty()) "Choose" else "Change", { picking = -1 })
                     if (birthday.isNotEmpty()) IconTap(Glyph.MINUS, "Remove birthday", { birthday = "" }, tint = c.soft)
                 }
+                Rule()
+                Row(Modifier.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(start = 60.dp)) { if (wed.isEmpty()) Text("Wedding anniversary", style = Type.body, color = c.soft) else { Text("Wedding anniversary", style = MaterialTheme.typography.bodySmall, color = c.soft); Text(niceDate(wed), style = Type.body, color = c.ink) } }
+                    TextButton({ picking = -2 }, Modifier.semantics { contentDescription = if (wed.isEmpty()) "Choose the anniversary" else "Change the anniversary" }) { Text(if (wed.isEmpty()) "Choose" else "Change") }
+                    if (wed.isNotEmpty()) IconTap(Glyph.MINUS, "Remove anniversary", { wed = "" }, tint = c.soft)
+                }
             }
             Text("Groups", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -245,7 +253,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
                 if (dates.isNotEmpty()) Panel { dates.forEachIndexed { i, d -> if (i > 0) Rule()
                     Line(if (i == 0) Glyph.DATE else null, "What day is it?", d.label, { dates[i] = d.copy(label = it) }, caps = KeyboardCapitalization.Sentences) { Link(if (d.value.isEmpty()) "Choose" else niceDate(d.value), { picking = i }); IconTap(Glyph.MINUS, "Remove date", { dates.removeAt(i) }, tint = c.soft) } } }
                 Panel { Line(Glyph.TAG, "Also known as", nicknames, { nicknames = it }, caps = KeyboardCapitalization.Words, clear = if (nicknames.isEmpty()) null else ({ nicknames = "" })); Rule(); Line(Glyph.WORK, "Past companies", past, { past = it }, caps = KeyboardCapitalization.Words, clear = if (past.isEmpty()) null else ({ past = "" })) }
-                FlowRow { Link("Address", { addresses += Address(label = "home") }, glyph = Glyph.ADD); Link("Website", { websites += Entry("") }, glyph = Glyph.ADD); Link("Date", { dates += Entry("", "anniversary") }, glyph = Glyph.ADD) }
+                FlowRow { Link("Address", { addresses += Address(label = "home") }, glyph = Glyph.ADD); Link("Website", { websites += Entry("") }, glyph = Glyph.ADD); Link("Date", { dates += Entry("") }, glyph = Glyph.ADD) }
             }
             Text("Keep this person", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 16.dp, top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -260,11 +268,11 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
         }
     }
     picking?.let { which ->
-        val old = if (which < 0) birthday else dates.getOrNull(which)?.value.orEmpty()
-        val from = runCatching { LocalDate.parse(if (old.startsWith("--")) "2000-" + old.drop(2) else old) }.getOrDefault(if (which < 0) LocalDate.of(1990, 1, 1) else LocalDate.now())
+        val old = if (which == -1) birthday else if (which == -2) wed else dates.getOrNull(which)?.value.orEmpty()
+        val from = runCatching { LocalDate.parse(if (old.startsWith("--")) "2000-" + old.drop(2) else old) }.getOrDefault(if (which == -1) LocalDate.of(1990, 1, 1) else if (which == -2) LocalDate.of(2010, 1, 1) else LocalDate.now())
         val state = rememberDatePickerState(from.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(), yearRange = 1900..LocalDate.now().year + 10, initialDisplayMode = DisplayMode.Input)
         DatePickerDialog({ picking = null }, { TextButton({
-            state.selectedDateMillis?.let { val d = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString(); if (which < 0) birthday = d else dates[which] = dates[which].copy(value = d) }; picking = null
+            state.selectedDateMillis?.let { val d = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString(); if (which == -1) birthday = d else if (which == -2) wed = d else dates[which] = dates[which].copy(value = d) }; picking = null
         }) { Text("Set") } }, dismissButton = { TextButton({ picking = null }) { Text("Cancel") } }) { DatePicker(state) }
     }
     again?.let { p -> CropDialog({ opened(p) }, false, { again = null; m.notice = Notice("That picture could not be opened") }, { again = null }) { photo = it; again = null } }

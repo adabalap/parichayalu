@@ -1,5 +1,6 @@
 package com.adabala.parichayalu.ui
 
+import com.adabala.parichayalu.core.ANNIVERSARY
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -91,6 +92,7 @@ fun whenText(days: Int) = when (days) { 0 -> "today"; 1 -> "tomorrow"; else -> "
 
 fun describe(u: Upcoming): String {
     val who = u.contact.name.given.ifEmpty { u.contact.label }
+    if (u.label.equals(ANNIVERSARY, true)) return (u.with?.let { "$who and ${it.name.given.ifEmpty { it.label }}" } ?: who) + "'s anniversary ${whenText(u.inDays)}" + (u.years?.let { if (it == 1) ", 1 year" else ", $it years" } ?: "")
     return when {
         u.label == "birthday" && u.years != null -> "$who turns ${u.years} ${whenText(u.inDays)}"
         u.years != null -> "$who: ${u.label} ${whenText(u.inDays)}, ${u.years} years"

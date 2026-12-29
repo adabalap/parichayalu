@@ -20,7 +20,7 @@ adb shell dumpsys package $PKG | grep -E 'CALL_PHONE|READ_CALL_LOG|READ_PHONE_ST
 
 # someone known calls while the phone is in use
 adb shell input keyevent HOME; sleep 2; adb emu gsm call 9848000006; note "Anu" "the banner names the caller"; shot 50-banner 0
-press 75; sees "End call" "answering opens the call screen"; sees "cashews" "the note shows on an unlocked phone"; shot 51-talking 1
+press 75; sees "End call" "answering opens the call screen"; hides "cashews" "a note stays closed until you ask"; tap "1 note"; sees "cashews" "one tap opens it"; shot 51-talking 1; tap "Hide notes"; hides "cashews" "and closes it"
 tap "Mute"; adb shell dumpsys audio | grep -i 'mic mute' | head -2 >> $OUT; tap "Keypad"; tap "5"; sees 'text="5"' "a tone key is typed"; shot 52-tones 0; tap "Keypad"
 # a second call comes in. Some emulators have no call waiting, so this part only reports.
 adb emu gsm call 5551234567 | tee -a $OUT; sleep 5; look; grep -q 5551234567 /tmp/c.xml && echo "ok    call waiting shows the second caller" | tee -a $OUT || echo "??    this emulator has no call waiting" | tee -a $OUT; shot 53-second 0; adb emu gsm cancel 5551234567; sleep 2

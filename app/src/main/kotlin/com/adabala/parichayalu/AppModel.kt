@@ -25,6 +25,8 @@ import com.adabala.parichayalu.core.Talks
 import com.adabala.parichayalu.core.Tidy
 import com.adabala.parichayalu.core.Trait
 import com.adabala.parichayalu.core.Way
+import com.adabala.parichayalu.core.anniversary
+import com.adabala.parichayalu.core.partner
 import com.adabala.parichayalu.core.Wish
 import com.adabala.parichayalu.core.Wishes
 import com.adabala.parichayalu.core.has
@@ -276,7 +278,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun read(line: String): Contact = person(reader.read(line))
     private fun person(d: com.adabala.parichayalu.core.OneLine.Draft) = Contact(name = Name(given = d.given, family = d.family), phones = d.phones.map { Entry(it, "mobile") }, emails = listOf(d.email).filter { it.isNotEmpty() }.map { Entry(it) },
         jobTitle = d.work, company = d.company, addresses = if (d.area.isEmpty()) emptyList() else listOf(com.adabala.parichayalu.core.Address(extended = d.area)), groups = d.groups, notes = listOf(d.note).filter { it.isNotEmpty() },
-        websites = listOf(d.web).filter { it.isNotEmpty() }.map { Entry(it) }, nicknames = listOf(d.nickname).filter { it.isNotEmpty() }, dates = listOf(d.birthday).filter { it.isNotEmpty() }.map { Entry(it, "birthday") })
+        websites = listOf(d.web).filter { it.isNotEmpty() }.map { Entry(it) }, nicknames = listOf(d.nickname).filter { it.isNotEmpty() }, dates = listOf(Entry(d.birthday, "birthday"), Entry(d.anniversary, com.adabala.parichayalu.core.ANNIVERSARY)).filter { it.value.isNotEmpty() })
 
     /** [who] is what Medha made of a line, [placed] the boxes it filled better than the rules, and [group] one it only suggests. */
     class Reading(val who: Contact, val placed: List<String>, val group: String?)
@@ -391,7 +393,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** What to do with a line said to Home: a question is asked, an order to change many people becomes a rule, and anything else is returned to be kept. */
     fun hear(text: String): Cue? {
-        if (Cue.asks(text)) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE), stay = false); browse.query = text.trimEnd('?', ' '); if (medhaReady && wish(browse.query)?.people.isNullOrEmpty()) askMedha(browse); return null }
+        if (Cue.asks(text) || wish(text)?.let { it.act == null && it.people.isNotEmpty() } == true && Cue.who(text, people, person(me)).size != 1) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE), stay = false); browse.query = text.trimEnd('?', ' '); if (medhaReady && wish(browse.query)?.people.isNullOrEmpty()) askMedha(browse); return null }
         if (Cue.orders(text)) { if (medhaReady) writeRule(text) else go(Screen.Rules); return null }
         return Cue.read(text, people, java.time.LocalDateTime.now(), person(me))
     }
@@ -417,7 +419,32 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             finally { if (thought === me) thinking = false }
         }
     }
-    fun askMedha(b: Browse) { val q = b.query; val list = people; ponder({ brain -> try { brain.ask(q, list) } catch (e: MedhaException) { if (e.message == Medha.TOO_LONG) brain.ask(q, list, 2500) else throw e } }) { b.answer = q to it } }
+    /** Whether Medha is worth offering for these words. Three are enough for a question. */
+    fun canAsk(words: String, nobody: Boolean) = medhaReady && words.trim().split(' ').size >= if (nobody) 2 else if (Cue.asks(words)) 3 else 4
+    fun askMedha(b: Browse) {
+        val q = b.query; val f = wishes?.finder ?: return; val began = System.currentTimeMillis()
+        ponder({ brain -> try { brain.seek(q, f) } catch (e: MedhaException) { if (e.message == Medha.TOO_LONG) brain.seek(q, f, 2500) else throw e } }) { a ->
+            b.answer = q to a
+            // how it went, and nothing of what was asked
+            Trail.note("Medha search: ${a.clues.joinToString("+") { it.kind.name.lowercase() }.ifEmpty { "no clues" }}${if (a.read) ", read notes" else ""}, ${a.people.size} found, ${(System.currentTimeMillis() - began) / 100 / 10.0} s")
+        }
+    }
+    /** The same question without one of its parts. The book answers this by itself. */
+    fun loosen(b: Browse, clue: com.adabala.parichayalu.core.Clue) {
+        val was = b.answer ?: return; val q = was.first; val a = was.second; val f = wishes?.finder ?: return; val left = a.clues - clue
+        if (left.isEmpty()) { b.answer = null; b.query = "" } else b.answer = q to com.adabala.parichayalu.core.Brain.Answer(f.find(left).map { it.id }, "", left, a.missing.filter { m -> left.any { it.text == m } })
+    }
+    /** How far back the call list goes, when that isn't far enough for the answer. */
+    fun shortCalls(a: com.adabala.parichayalu.core.Brain.Answer): Long? = wishes?.finder?.short(a.clues)
+    /** Offers a couple's anniversary to the other half, who usually has none written down. */
+    fun offerCouple(p: Contact, before: Contact?) {
+        val day = p.anniversary; if (day.isEmpty() || day == before?.anniversary) return
+        val half = p.partner(people)?.takeIf { it.anniversary.isEmpty() } ?: return; val name = half.name.given.ifEmpty { half.label }
+        notice = Notice("It's $name's anniversary too.", "Add for $name") { person(half.id)?.let { h -> save(h.copy(dates = h.dates + Entry(day, com.adabala.parichayalu.core.ANNIVERSARY)), "Added for $name") } }
+    }
+    /** What the call screen shows of someone's notes. */
+    var callNotes by mutableStateOf(com.adabala.parichayalu.calls.CallNotes.of(prefs)); private set
+    fun showNotes(n: com.adabala.parichayalu.calls.CallNotes) { callNotes = n; prefs.edit().putString("callNotes", n.name).apply() }
     fun writeRule(words: String) { val g = groups; ponder({ it.rule(words, g, java.util.UUID.randomUUID().toString()) }) { r -> if (r == null) notice = Notice("Medha couldn't turn that into a rule. Try other words, or make it yourself.", "Rules") { go(Screen.Rules) } else go(Screen.Rule(r)) } }
     fun sortNote(p: Contact, text: String, done: (List<Brain.Found>) -> Unit) = ponder({ it.sort(text, p, LocalDate.now(), java.time.LocalDateTime.now()) }, done)
     fun guess(word: String, names: List<String>, done: (com.adabala.parichayalu.core.Spot?) -> Unit) = ponder({ it.guess(word, names) }, done)
