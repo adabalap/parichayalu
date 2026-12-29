@@ -98,7 +98,7 @@ Every mass change is a list of `Edit`s: a person before, after, and the differen
 
 ## Automatic backups
 
-`AutoBackup` keeps the salt and the key made from the passphrase, sealed by Android's keystore. The passphrase itself is never stored. Changes start a 15 minute wait, so a burst of edits makes one file. Every file is read back after writing. The newest 7 are kept, but nothing is removed when the book has lost more than half its people, and an empty book is never backed up.
+It runs after changes, once a day or once a week (`Often`), never when nothing has changed, and `move` changes the folder without a new passphrase. `AutoBackup` keeps the salt and the key made from the passphrase, sealed by Android's keystore. The passphrase itself is never stored. Changes start a 15 minute wait, so a burst of edits makes one file. Every file is read back after writing. The newest three are kept, or as many as the person chose, but nothing is removed when the book has lost more than half its people, and an empty book is never backed up.
 
 ## The lock
 
@@ -154,3 +154,20 @@ Android reports success even when the other app ignores a request to call. `AppM
 ## Saying no to details from other apps
 
 `refused` holds "person|number" for whatever was deleted here or unticked under Sync. `Elsewhere.additions` leaves those out.
+
+## When someone was added or changed
+
+`Stamp` holds the two dates and whether the person is still news. They live beside the card in the database, not on `Contact`, because two versions of a person are compared everywhere and a date would make them differ.
+`Stamp.after` decides what counts: a star isn't an edit, more than five at once aren't new, and someone back from the trash keeps their date. An undo takes the date back too. Exports carry `REV`, which is the vCard standard's word for it, and backups
+carry both dates. Books from before 0.26 get what the history still knows; the rest stays unknown and is shown as such.
+
+## Getting around
+
+Four tabs at the bottom, and no side menu: a menu and tabs would be two ways to the same places. Groups are in Organise and in the drop-down in People. Settings is the gear on Home and Organise.
+
+## From a change to a version
+
+Work is pushed to `next`. The build compiles it, runs the engine's tests, then uses the app on an emulator. Only if all of it passes does `main` move, so `main` always works.
+
+- `JourneyTest` is a day made of parts. When a part goes wrong it is written to `parts.txt` with a picture, the book is put back, and the day goes on, so one fault can't hide another.
+- Tests outside the app find things by tag (`#tab-people`, `#search`), not by wording or place. Give a new main button a tag.

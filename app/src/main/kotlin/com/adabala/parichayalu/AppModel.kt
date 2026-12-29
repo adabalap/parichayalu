@@ -110,6 +110,7 @@ sealed interface Screen {
     data class Compare(val pair: Duplicate) : Screen
     data object History : Screen
     data object Trash : Screen
+    data object Groups : Screen
     data object About : Screen
     data object Demo : Screen
     data object Settings : Screen
@@ -444,7 +445,14 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
     /** A plain request such as "not called in 6 months", or null when the words are just a search. */
     fun wish(text: String): Wish? = wishes?.read(text)
-    fun fits(c: Contact, traits: Set<Trait>) = traits.all { c.has(it, phones, talks) }
+    fun fits(c: Contact, traits: Set<Trait>) = traits.all { when (it) { Trait.NEW -> isNew(c.id); Trait.EDITED -> stamps[c.id]?.justEdited(System.currentTimeMillis()) == true; else -> c.has(it, phones, talks) } }
+
+    /** When people were added and last changed. */
+    var stamps by mutableStateOf<Map<String, com.adabala.parichayalu.core.Stamp>>(emptyMap()); private set
+    fun isNew(id: String) = stamps[id]?.isNew(System.currentTimeMillis()) == true
+    private suspend fun readStamps() { val v = vault ?: return; val now = withContext(io) { v.stamps() }; if (now != stamps) stamps = now }
+    /** Someone's page was opened, so they are no longer news. */
+    fun looked(id: String) { if (stamps[id]?.seen(System.currentTimeMillis()) == true) work(null) { withContext(io) { vault!!.looked(id) }; readStamps() } }
 
     /** Makes a change to many people at once. One undo takes it all back. */
     fun change(edits: List<Edit>, done: String, retire: List<String> = emptyList()) {
@@ -579,6 +587,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private suspend fun settleNow() {
             if (settled) kotlinx.coroutines.delay(200)
             val list = people; val b = book ?: return
+            readStamps()
             val index = withContext(Dispatchers.Default) { Search(list, search) }
             val gone = archive; oldSearch = withContext(Dispatchers.Default) { Search(gone, oldSearch) }
             // someone in use wins over someone archived with the same number
@@ -926,9 +935,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         sealed = null
         val fresh = everyone.isEmpty() && b.setup.isNotEmpty()
         val lost = if (fresh) arrange(b.setup, b.contacts.map { it.id }) else 0
+        val here = everyone.mapTo(HashSet()) { it.id }
         addAll(ImportResult(b.contacts, emptyList()), from, if (!fresh) "" else " and your settings" + missing(lost))
+        com.adabala.parichayalu.data.Setup.dates(b.setup).filterKeys { it !in here }.takeIf { it.isNotEmpty() }?.let { d -> withContext(io) { vault!!.takeStamps(d) }; readStamps() }
         // a book already in use keeps its own settings unless asked
-        if (!fresh && b.setup.isNotEmpty() && b.setup != com.adabala.parichayalu.data.Setup.write(context)) offered = b.setup
+        if (!fresh && b.setup.isNotEmpty() && !com.adabala.parichayalu.data.Setup.same(b.setup, com.adabala.parichayalu.data.Setup.write(context))) offered = b.setup
     }
     private fun missing(tones: Int) = if (tones == 0) "" else if (tones == 1) ". 1 ringtone isn't on this phone" else ". $tones ringtones aren't on this phone"
 
@@ -1062,7 +1073,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var autoOn by mutableStateOf(auto.on); private set
     var autoLast by mutableStateOf(auto.last); private set
     var autoFailing by mutableStateOf(auto.failing); private set
-    private fun readAuto() { autoOn = auto.on; autoLast = auto.last; autoFailing = auto.failing }
+    var autoPlace by mutableStateOf<Pair<String, Boolean>?>(null); private set
+    var autoKeep by mutableStateOf(auto.keep); private set
+    var autoOften by mutableStateOf(auto.often); private set
+    private fun readAuto() { autoOn = auto.on; autoLast = auto.last; autoFailing = auto.failing; autoKeep = auto.keep; autoOften = auto.often; findPlace() }
+    /** Another app may have to be asked what the folder is called, so this waits its turn. */
+    fun findPlace() = viewModelScope.launch { autoPlace = if (auto.on) withContext(Dispatchers.IO) { auto.place() } else null }
+    fun keepBackups(n: Int) { auto.keep = n; readAuto() }
+    fun backUpEvery(o: com.adabala.parichayalu.data.Often) { auto.often = o; readAuto(); settle() }
+    fun moveBackups(folder: Uri) = work("Saving a backup there") {
+        withContext(Dispatchers.IO) { auto.move(folder) }; val ok = withContext(Dispatchers.IO) { auto.run() }; readAuto(); findPlace().join()
+        notice = if (ok) Notice("Backups go to ${autoPlace?.first ?: "the new folder"} from now on. The older ones stay where they are.") else Notice("The first backup there didn't work. Try another folder.", "Details") { go(Screen.Log) }
+    }
 
     /** Held only while the folder picker is open. */
     var folderPass: String? = null
@@ -1085,7 +1107,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun export(to: Uri, kind: Export) = work("Saving the file") {
         val bytes = withContext(Dispatchers.Default) {
-            when (kind) { Export.VCARD -> VCard.write(everyone).toByteArray(); Export.GOOGLE -> ContactsCsv.writeGoogle(everyone).toByteArray(); Export.OUTLOOK -> ("\uFEFF" + ContactsCsv.writeOutlook(everyone)).toByteArray()
+            when (kind) { Export.VCARD -> VCard.write(everyone, edited = { stamps[it]?.edited ?: 0 }).toByteArray(); Export.GOOGLE -> ContactsCsv.writeGoogle(everyone).toByteArray(); Export.OUTLOOK -> ("\uFEFF" + ContactsCsv.writeOutlook(everyone)).toByteArray()
                 Export.EXCEL -> com.adabala.parichayalu.core.Sheet.write(everyone); Export.OPENER -> context.assets.open("open-backup.html").use { it.readBytes() } }
         }
         writeChecked(to, bytes)

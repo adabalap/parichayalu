@@ -5,7 +5,7 @@ clear_of_keys() { local name="$1"; shift; sleep 1; look; local t; t=$(top); [ -z
   local r; r=$(python3 ci/keys.py /tmp/c.xml "$t" "$@" 2>&1) && echo "ok    $name ($r)" | tee -a $OUT || { echo "FAIL  $name: $r" | tee -a $OUT; cp /tmp/c.xml "smoke/fail-$(grep -c . $OUT).xml"; adb exec-out screencap -p > "smoke/fail-$(grep -c . $OUT).png"; }; }
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 5
 tap "Tell or ask"; clear_of_keys "typing on Home"; shot 180-keys-home 0; adb shell input keyevent 111; sleep 1
-tap "People"; adb shell input tap $((W / 2)) 216; sleep 2; adb shell input text a; sleep 1; clear_of_keys "searching People"; shot 181-keys-people 0
+tap "#tab-people"; tap "#search"; sleep 2; adb shell input text a; sleep 1; clear_of_keys "searching People"; shot 181-keys-people 0
 adb shell input swipe 500 1100 500 500 200; sleep 1; [ -z "$(top)" ] && echo "ok    dragging the list puts the keyboard away" | tee -a $OUT || echo "FAIL  dragging the list puts the keyboard away" | tee -a $OUT
 adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4
 tap "New person"; tap "All in one line"; adb logcat -c; for w in Kavitha %sRao %splumber %sKPHB %s98480 %s00123; do adb shell input text "$w"; sleep 1; done; clear_of_keys "one line, and what was made of it" "98480 00123, "; shot 182-keys-line 0

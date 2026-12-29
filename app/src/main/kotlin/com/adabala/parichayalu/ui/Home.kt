@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.adabala.parichayalu.AppModel
 import com.adabala.parichayalu.Screen
@@ -32,7 +33,7 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
     bottomBar = {
         val c = LocalPalette.current; val up = rememberCoroutineScope()
         @Composable fun RowScope.Tab(on: Boolean, glyph: Glyph, name: String, colour: Color, count: Int = 0, quiet: Boolean = false, go: () -> Unit) { val t = c.wash(colour)
-            NavigationBarItem(on, go, { BadgedBox({ if (count > 0) { if (quiet) Badge(containerColor = c.scheme.tertiary) else Badge { Text("$count") } } }) { Icon(glyph.icon, null) } }, label = { Text(name) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = t.on, selectedTextColor = t.on, indicatorColor = t.fill)) }
+            NavigationBarItem(on, go, modifier = Modifier.testTag("tab-" + name.lowercase()), icon = { BadgedBox({ if (count > 0) { if (quiet) Badge(containerColor = c.scheme.tertiary) else Badge { Text("$count") } } }) { Icon(glyph.icon, null) } }, label = { Text(name) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = t.on, selectedTextColor = t.on, indicatorColor = t.fill)) }
         NavigationBar(containerColor = c.scheme.surfaceContainerLow) {
             Tab(here == Screen.Home, Glyph.HOME, "Home", c.primary) { if (here == Screen.Home) up.launch { m.homeList.animateScrollToItem(0) } else m.home() }
             Tab(here is Screen.People, Glyph.CROWD, "People", Rainbow[5].fill) { m.openPeople(again = here is Screen.People) }
@@ -50,9 +51,10 @@ fun HomeScreen(m: AppModel) {
     Tabs(m, Screen.Home, top = {
         Surface({ m.tab(Screen.People(focus = true)) }, Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(56.dp), shape = CircleShape, color = c.panel) {
             Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconTap(Glyph.MENU, "Menu", LocalMenu.current, tint = c.soft)
+                Icon(Glyph.SEARCH.icon, null, Modifier.padding(start = 12.dp, end = 4.dp), tint = c.soft)
                 Text("Search పరిచయాలు", style = Type.body, color = c.soft, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
                 IconTap(Glyph.ADD, "New person", { m.go(Screen.Edit(Contact(), isNew = true)) }, tint = c.primary)
+                IconTap(Glyph.GEAR, "Settings", { m.go(Screen.Settings) }, tint = c.soft)
             }
         }
     }) { pad ->
@@ -63,25 +65,20 @@ fun HomeScreen(m: AppModel) {
         // one long list, so a book of thousands costs no more than what is on the screen
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "yours") { Column(Modifier.padding(horizontal = 16.dp)) {
-                if (m.close.isEmpty()) Panel(Modifier.padding(top = 8.dp)) {
-                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Who are your people?", style = Type.head, color = c.ink)
-                        Text("Keep the people you reach most on this screen, in any order you like.", style = Type.body, color = c.soft)
-                        Pill("Choose people", { m.go(Screen.Members(HOME)) })
-                    }
-                } else {
-                    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Your people", style = Type.head, color = c.ink, modifier = Modifier.weight(1f)); Link("Choose", { m.go(Screen.Members(HOME)) })
-                    }
-                    Tiles(m, m.across)
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your people", style = Type.head, color = c.ink, modifier = Modifier.weight(1f)); Link("Choose", { m.go(Screen.Members(HOME)) })
                 }
+                if (m.close.isEmpty()) Text("Star someone to see them here.", style = Type.body, color = c.soft, modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)) else Tiles(m, m.across)
             } }
             item(key = "brief") { Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) { BriefPanel(m) } }
-            item(key = "all") { Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("All contacts", style = Type.head, color = c.ink); Text("${m.people.size}", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 10.dp).weight(1f)); Link("Sort and filter", { m.tab(Screen.People(group = EVERYONE)) }) } }
+            item(key = "all") { Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) { Text("All contacts", style = Type.head, color = c.ink); Text("${m.people.size}", style = Type.label, color = c.soft, modifier = Modifier.padding(start = 10.dp).weight(1f)); 
+                val new = remember(m.people, m.stamps) { m.people.filter { m.isNew(it.id) }.map { it.id }.toSet() }
+                if (new.isNotEmpty()) Link(if (new.size == 1) "1 new" else "${new.size} new", { m.look("New", new) })
+                IconTap(Glyph.FILTER, "Sort and filter", { m.tab(Screen.People(group = EVERYONE)) }, tint = c.primary) } }
             items(m.people, key = { it.id }, contentType = { "person" }) { p ->
                 val n = p.main
                 Swipe(p.label, n?.let { { m.call(ctx, p) } }, n?.let { x -> { ctx.write(x); Unit } }) {
-                    ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.go(Screen.Person(p.id)) }, supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } }, leadingContent = { Face(p, 44.dp, m.teluguLetters) }, colors = Clear)
+                    ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.go(Screen.Person(p.id)) }, supportingContent = about(p)?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } }, leadingContent = { Face(p, 44.dp, m.teluguLetters) }, trailingContent = if (m.isNew(p.id)) ({ NewMark() }) else null, colors = Clear)
                 }
             }
         }

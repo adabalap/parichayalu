@@ -62,10 +62,10 @@ adb shell input keyevent HOME; sleep 2; adb emu gsm call 5551234567; note "55512
 adb shell am start -W -a android.intent.action.DIAL -d tel:9848000077 > /dev/null; sleep 3; sees "Yadagiri" "the keypad fills again for the same number"
 
 # the list
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; adb shell input swipe 500 1500 500 500 400; sleep 2; sees "missed call" "Home points out the missed call"; shot 69-home 0; tap "Calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 6; adb shell input swipe 500 1500 500 500 400; sleep 2; sees "missed call" "Home points out the missed call"; shot 69-home 0; tap "#tab-calls"; sleep 2; shot 58-calls 0; sees "Missed" "the missed call is listed"; sees "Yadagiri" "the outgoing call is listed"
 
 # swiping a line in the list calls
-adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4; tap "Calls"; sleep 1; look; read -r _ Y < <(python3 ci/tap.py /tmp/c.xml "Meera Nair"); adb shell input swipe 200 $Y 900 $Y 300; sleep 6; sees "End call" "swiping right calls"; tap "End call"; quiet 9848000005
+adb shell am force-stop $PKG; adb shell am start -W -n $PKG/.MainActivity > /dev/null; sleep 4; tap "#tab-calls"; sleep 1; look; read -r _ Y < <(python3 ci/tap.py /tmp/c.xml "Meera Nair"); adb shell input swipe 200 $Y 900 $Y 300; sleep 6; sees "End call" "swiping right calls"; tap "End call"; quiet 9848000005
 adb shell am start -W -a android.intent.action.DIAL > /dev/null; sleep 3; look; read -r X Y < <(python3 ci/tap.py /tmp/c.xml "4"); adb shell input swipe $X $Y $X $Y 1200; sleep 2; sees "Who is on key 4" "holding a free key sets up speed dial"; tap "Find a name"; adb shell input text Meera; sleep 2; shot 62-speed-pick 0; adb shell input keyevent 111; sleep 1; tap "Meera Nair"; sleep 1; shot 61-speed 0; adb shell input keyevent 4; sleep 1; adb shell input swipe $X $Y $X $Y 1200; sleep 4; sees "Meera Nair" "holding it again calls"; tap "End call"; quiet 9848000005
 
 # if this app dies while the phone rings, the call must carry on elsewhere

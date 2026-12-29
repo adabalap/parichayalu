@@ -5,6 +5,8 @@ import android.net.Uri
 import android.widget.VideoView
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,26 +46,52 @@ fun AboutScreen(m: AppModel) {
                 Row(Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color(0xFF1F1A33)).padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PLAY.icon, null, tint = Color.White); Text("Watch the demo, 1 minute", style = Type.label, color = Color.White, modifier = Modifier.padding(start = 6.dp)) }
             } }
 
-            val parts = listOf("What it does", "Tips", "How it's built")
+            val parts = listOf("Features", "Tips", "Technical")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 20.dp)) { parts.forEachIndexed { i, name -> SegmentedButton(part == i, { part = i }, SegmentedButtonDefaults.itemShape(i, parts.size), icon = {}) { Snug(name) } } }
-            when (part) { 0 -> Does(); 1 -> Tips(m); else -> Built() }
+            when (part) { 0 -> Does(); 1 -> Tips(m); else -> Built(m) }
         }
     }
 }
 
+/** What it does. Each line opens to say how. */
 @Composable
-private fun Does() = Panel(Modifier.padding(top = 16.dp)) {
-    @Composable fun One(g: Glyph, colour: Int, title: String, text: String) = ListItem({ Text(title) }, supportingContent = { Text(text) }, leadingContent = { Mark(g, Rainbow[colour % Rainbow.size].fill) }, colors = Clear)
-    One(Glyph.PERSON, 0, "Remembers people, not only numbers", "Notes, family, dates and photos. Your note about someone shows while you talk to them.")
-    One(Glyph.CALL, 1, "Makes and takes calls", "Keypad, call screen, recent calls, group calls and spam names, once you make it your phone app.")
-    One(Glyph.TAG, 2, "Groups that sort themselves", "Colleagues by company, relatives by family name, services by work and area.")
-    One(Glyph.SEARCH, 3, "Finds anyone", "In Telugu or English spelling, by a word in a note, or by asking for \"not called in 3 months\".")
-    One(Glyph.DATE, 4, "Reminds you", "Of birthdays, and of calls you said you'd make.")
-    One(Glyph.SPARK, 5, "Tidies up", "Joins doubles, moves companies out of names and adds country codes. You see each change first.")
-    One(Glyph.TURN, 6, "Works with your other apps", "WhatsApp, Google, Outlook and the phone's own contacts. This book leads, and you choose who takes part.")
-    One(Glyph.HISTORY, 7, "Forgives mistakes", "Undo a change, go back to a point you marked, or bring someone back from Trash.")
-    One(Glyph.LOCK, 8, "Keeps a copy", "Encrypted backups that carry your people and your settings to a new phone.")
-    One(Glyph.GRID, 9, "Lets you leave", "Save everyone as vCard, Google, Outlook or Excel files at any time.")
+private fun Does() = Column {
+    val c = LocalPalette.current
+    @Composable fun One(g: Glyph, colour: Int, title: String, text: String, vararg more: String) {
+        var open by rememberSaveable(title) { mutableStateOf(false) }
+        ListItem({ Text(title) }, Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Close" else "More about this") { open = !open }, supportingContent = { Text(text) }, leadingContent = { Mark(g, Rainbow[colour % Rainbow.size].fill) },
+            trailingContent = { Icon(Glyph.DOWN.icon, if (open) "Open" else "Closed", Modifier.graphicsLayer { rotationZ = if (open) 180f else 0f }, tint = c.soft) }, colors = Clear)
+        if (open) Column(Modifier.padding(start = 72.dp, end = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { more.forEach { Text(it, style = Type.body, color = c.ink) } }
+    }
+    Section("People") {
+        One(Glyph.PERSON, 0, "Remembers people, not only numbers", "Notes, family, dates and photos", "Your note about someone shows while you talk to them, but never on a locked phone.", "Link people as family, assistant or neighbour, and step from one to the other.", "Past companies are kept, so an old colleague is still found by the old firm.")
+        One(Glyph.EDIT, 1, "One line is enough", "Type or paste, and each part finds its place", "\"Ravi plumber KPHB 98480 00077\" fills in the name, work, area and number.", "It learns areas, companies and family names from your own book. With Medha connected, it works out the harder lines too.")
+        One(Glyph.TAG, 2, "Groups that sort themselves", "By company, family name, work or area", "Choose what a group divides by. It comes from each person's own details, so there is nothing to keep up to date.")
+        One(Glyph.SEARCH, 3, "Finds anyone", "In Telugu or English spelling, or by a word in a note", "\"laxmi\" finds లక్ష్మి.", "Ask in plain words: \"not called in 3 months\", \"no number\", \"from other countries\".", "Sort and filter offers only what the people in front of you have, with counts.")
+    }
+    Section("Calls") {
+        One(Glyph.CALL, 4, "Makes and takes calls", "Once you make it your phone app", "Keypad with speed dial, recent calls, group calls, decline messages, and the network's own spam warning.", "If anything goes wrong, Android's built-in dialer takes over. Emergency calls always go there.")
+        One(Glyph.CHAT, 5, "Calls people abroad your way", "WhatsApp, Telegram, Signal or the phone", "Choose once for everyone abroad, or for one person. It also shows the time where they are.")
+        One(Glyph.DATE, 6, "Reminds you", "Of birthdays, and of calls you said you'd make", "\"Call mom in 15 mins\" rings on time. Days without a time come in one note in the morning.")
+    }
+    Section("Looking after your book") {
+        One(Glyph.SPARK, 7, "Tidies up", "You see each change before it happens", "Joins doubles, moves companies out of names, adds country codes, and sorts out numbers that several people share.", "Rules do the same for people you add later.")
+        One(Glyph.HISTORY, 8, "Forgives mistakes", "Undo, go back to a point, or restore from Trash", "One undo takes back a change to hundreds of people. Deleted people stay in Trash for a year.")
+        One(Glyph.LOCK, 9, "Keeps a copy", "Encrypted backups, as often as you like", "They carry your people and your settings to a new phone. A page that comes with the app opens them on a computer.")
+        One(Glyph.TURN, 10, "Works with your other apps", "WhatsApp, Google, Outlook and the phone", "This book leads. You choose which accounts take part, and see what will change in them.")
+        One(Glyph.GRID, 11, "Lets you leave", "vCard, Google, Outlook or Excel files, at any time", "Edit everyone in Excel and bring the file back. You see every change first.")
+    }
+    Section("What makes it different") {
+        @Composable fun Line(title: String, text: String) = ListItem({ Text(title) }, supportingContent = { Text(text) }, leadingContent = { Icon(Glyph.CHECK.icon, null, tint = c.primary) }, colors = Clear)
+        Line("It can't send your contacts anywhere", "The only address it can reach is this phone itself, for Medha. No account, no ads, no counting of what you do.")
+        Line("The whole book is encrypted", "Not only the backup. A copied file is useless without this phone's key.")
+        Line("Every change can be undone", "Even one that touched everyone.")
+        Line("The AI is yours", "Medha runs on this phone, and only advises.")
+        Line("Anyone can check it", "It is free software. The code is there to read.")
+    }
+    Section("Where bigger names are ahead") {
+        Text("Google, Samsung and others sync across devices by themselves, know far more spam numbers, and have been tried on many more kinds of phone. Here a second device means a backup or a file, and spam warnings come only from your network.", style = Type.body, color = c.ink, modifier = Modifier.padding(16.dp))
+    }
 }
 
 @Composable
@@ -81,34 +109,115 @@ private fun Tips(m: AppModel) = Panel(Modifier.padding(top = 16.dp)) {
     Tip("Mark a point before a big clean-up", "The flag in History. If you don't like the result, go straight back to it.", "Open History") { m.go(Screen.History) }
     Tip("Give people their own ringtone", "Use one of the phone's sounds or part of a song. It works for a whole group too.")
     if (m.phoneApp) Tip("Hold a number on the keypad", "It calls the person you gave that number to.", "Open the keypad") { m.go(Screen.Keypad()) }
-    Tip("Let backups make themselves", "Choose a folder once. A folder that syncs elsewhere protects you if the phone is lost.", "Open Organise") { m.tab(Screen.Organise) }
-    Tip("Arrange Home by touch", "Hold a tile and drag it where you want. Choose decides who is there.")
+    Tip("Let backups make themselves", "Choose the folder, how often, and how many to keep. A folder that syncs elsewhere protects you if the phone is lost.", "Open Organise") { m.tab(Screen.Organise) }
+    Tip("Find who came in lately", "Someone new says \"New\" for a week, or until you look at them. Sort and filter in People also has Recently added and Recently edited.", "Open People") { m.tab(Screen.People(group = EVERYONE)) }
+    Tip("Arrange Home by touch", "Star someone to give them a tile. Hold a tile and drag it where you want.")
 }
 
+// ---------- drawings ----------
+
+/** A box in a drawing. */
 @Composable
-private fun Built() = Column {
+private fun Block(title: String, text: String?, colour: Color?, modifier: Modifier = Modifier, glyph: Glyph? = null) {
+    val c = LocalPalette.current; val w = colour?.let(c::wash)
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(w?.fill ?: c.scheme.surfaceContainerHighest).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { if (glyph != null) Icon(glyph.icon, null, Modifier.padding(end = 8.dp).size(18.dp), tint = w?.on ?: c.ink); Text(title, style = Type.label, color = w?.on ?: c.ink) }
+        if (text != null) Text(text, style = Type.small, color = w?.on ?: c.soft, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+/** An arrow down, and one back up when things go [both] ways. */
+@Composable
+private fun Down(modifier: Modifier = Modifier, both: Boolean = false, height: androidx.compose.ui.unit.Dp = 22.dp) {
+    val line = LocalPalette.current.soft
+    Canvas(modifier.fillMaxWidth().height(height)) {
+        val x = size.width / 2; val h = 5.dp.toPx(); val w = 1.5.dp.toPx(); val top = 2.dp.toPx(); val end = size.height - 2.dp.toPx()
+        drawLine(line, Offset(x, top), Offset(x, end), w)
+        drawLine(line, Offset(x - h, end - h), Offset(x, end), w); drawLine(line, Offset(x + h, end - h), Offset(x, end), w)
+        if (both) { drawLine(line, Offset(x - h, top + h), Offset(x, top), w); drawLine(line, Offset(x + h, top + h), Offset(x, top), w) }
+    }
+}
+
+/** One step of a story, with its number. */
+@Composable
+private fun Step(n: Int, title: String, text: String, last: Boolean = false) = Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(horizontal = 16.dp)) {
+    val c = LocalPalette.current; val w = c.wash(Rainbow[(n * 2 + 3) % Rainbow.size].fill)
+    Column(Modifier.width(32.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(30.dp).clip(CircleShape).background(w.fill), contentAlignment = Alignment.Center) { Text("$n", style = Type.label, color = w.on) }
+        if (!last) Box(Modifier.width(2.dp).weight(1f).background(c.line))
+    }
+    Column(Modifier.padding(start = 12.dp, bottom = if (last) 8.dp else 16.dp)) { Text(title, style = Type.strong, color = c.ink); Text(text, style = Type.small, color = c.soft) }
+}
+
+/** How it is put together: the drawing first, then what happens inside, then the plain facts. */
+@Composable
+private fun Built(m: AppModel) = Column {
     val c = LocalPalette.current
-    @Composable fun Layer(title: String, text: String, colour: Color) { val w = c.wash(colour); Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(w.fill).padding(horizontal = 16.dp, vertical = 12.dp)) { Text(title, style = Type.strong, color = w.on); Text(text, style = Type.small, color = w.on) } }
-    @Composable fun Join() = Box(Modifier.fillMaxWidth().height(14.dp), contentAlignment = Alignment.Center) { Box(Modifier.width(3.dp).fillMaxHeight().background(c.line)) }
-    Column(Modifier.padding(top = 16.dp)) {
-        Layer("Screens", "What you see and touch. Drawn with Jetpack Compose and Material 3.", Rainbow[5].fill); Join()
-        Layer("Engine", "Search, tidying, rules, joining, undo and file formats. Plain Kotlin that knows nothing about Android, so it can be tested on its own.", Rainbow[3].fill); Join()
-        Layer("Your book", "One encrypted database. Its key is kept by this phone's secure storage and never leaves it.", Rainbow[0].fill); Join()
-        Text("It meets the outside in three places only", style = Type.label, color = c.soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
-        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            @Composable fun RowScope.Door(title: String, text: String) = Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(c.scheme.surfaceContainer).padding(12.dp)) { Text(title, style = Type.label, color = c.ink); Text(text, style = Type.small, color = c.soft, modifier = Modifier.padding(top = 4.dp)) }
-            Door("Phone contacts", "Whom you share, and how much"); Door("Files", "Backups and exports you make"); Door("Medha", "AI on this phone, if you connect it")
+    @Composable fun Note(text: String) = Text(text, style = Type.body, color = c.ink, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    Section("How it's put together") {
+        Column(Modifier.padding(12.dp)) {
+            // everything inside the line is on the phone
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).border(1.5.dp, c.primary, RoundedCornerShape(24.dp)).padding(12.dp)) {
+                Text("Parichayalu, on your phone", style = Type.label, color = c.primary, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+                Block("Screens", "Home, People, Calls, Organise. They only show and ask.", Rainbow[5].fill, Modifier.fillMaxWidth(), Glyph.HOME); Down(both = true)
+                Block("The one in charge", "Keeps what is shown, and does slow work in the background so nothing waits.", Rainbow[7].fill, Modifier.fillMaxWidth(), Glyph.PERSON); Down(both = true)
+                val e = c.wash(Rainbow[3].fill)
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(e.fill).padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.GEAR.icon, null, Modifier.padding(end = 8.dp).size(18.dp), tint = e.on); Text("Engine", style = Type.label, color = e.on) }
+                    Text("Every rule of the app. It knows nothing about Android, so each part is tested on its own.", style = Type.small, color = e.on, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+                    listOf(listOf("Search", "Tidy", "Rules"), listOf("Join", "Undo", "Files")).forEach { r -> Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { r.forEach { t -> Text(t, style = Type.small, color = c.ink, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(c.ground).padding(vertical = 7.dp)) } } }
+                }
+                Down(both = true); Block("Your book", "People and every past version, encrypted. The key is held by the phone's secure hardware or system.", Rainbow[0].fill, Modifier.fillMaxWidth(), Glyph.LOCK)
+            }
+            Down(both = true, height = 26.dp)
+            Text("Three doors, and you hold the handles", style = Type.label, color = c.soft, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+            Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Block("Phone contacts", "Caller ID, WhatsApp, Google", null, Modifier.weight(1f).fillMaxHeight()); Block("Files", "Backups, vCard, Excel", null, Modifier.weight(1f).fillMaxHeight()); Block("Medha", "AI on this phone", null, Modifier.weight(1f).fillMaxHeight())
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) { Icon(Glyph.BLOCK.icon, null, Modifier.size(18.dp), tint = c.scheme.error); Text("No door to the internet", style = Type.label, color = c.scheme.error, modifier = Modifier.padding(start = 6.dp)) }
         }
     }
-    Section("What that gives you") {
-        @Composable fun Line(title: String, text: String) = ListItem({ Text(title) }, supportingContent = { Text(text) }, leadingContent = { Icon(Glyph.CHECK.icon, null, tint = c.primary) }, colors = Clear)
-        Line("Nothing goes online", "The app can only reach this phone itself, for Medha. Every other address is refused. Sharing with an account such as Google goes through that account's own app.")
-        Line("No lock-in", "Each person is stored as a vCard, the contact card every phone and mail app understands.")
-        Line("Every change can be undone", "Changes are kept for a year, and longer after a point you mark.")
-        Line("Tried before it reaches you", "Each version is used from start to end on a test phone: adding, calling, restoring and deleting.")
-        Line("AI only advises", "Medha can fill boxes and suggest. Nothing is kept until you save it, and it may only use words you gave it.")
+    Section("When you add someone in one line") {
+        Column(Modifier.padding(top = 12.dp)) {
+            Step(1, "Rules read it at once", "Numbers, emails and dates first, then words your book already knows.")
+            Step(2, "Medha helps only if the rules had to guess", "It gets the words without numbers or emails, and may only use words you typed.")
+            Step(3, "You check and save", "Nothing is kept before that.")
+            Step(4, "The book stores the new card and the old one", "That is why undo always works.")
+            Step(5, "The rest follows by itself", "Caller ID, search, reminders, doubles and the next backup.", last = true)
+        }
     }
-    Text("Free software under GPL-3.0. Built with Kotlin, Jetpack Compose, SQLCipher and ZXing.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp))
+    Section("When someone calls") {
+        Column(Modifier.padding(top = 12.dp)) {
+            Step(1, "Android hands over the call", "The number shows straight away. Nothing waits for the book.")
+            Step(2, "The book is asked who it is", "Name, photo, and your note if the phone is unlocked.")
+            Step(3, "Afterwards, you can add a note", "Or save the number, if it was a stranger.", last = true)
+        }
+    }
+    Section("How your book is protected") {
+        Column(Modifier.padding(12.dp)) {
+            Block("Android Keystore", "Makes a key that never leaves it", Rainbow[7].fill, Modifier.fillMaxWidth(), Glyph.LOCK); Down()
+            Block("The book's own key", "Random, 256 bits, stored only in locked form", Rainbow[2].fill, Modifier.fillMaxWidth()); Down()
+            Block("The database", "Every page encrypted with AES-256", Rainbow[0].fill, Modifier.fillMaxWidth())
+            HorizontalDivider(Modifier.padding(vertical = 14.dp), color = c.line)
+            Block("Your passphrase", "Known only to you, never stored", Rainbow[5].fill, Modifier.fillMaxWidth(), Glyph.PERSON); Down()
+            Block("A backup's key", "Worked out from it in 600,000 rounds, to make guessing slow", Rainbow[2].fill, Modifier.fillMaxWidth()); Down()
+            Block("The backup file", "Opens on any phone, or in a browser, with the passphrase", Rainbow[3].fill, Modifier.fillMaxWidth())
+        }
+    }
+    Section("Technical details") {
+        @Composable fun Fact(name: String, text: String) = Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) { Text(name, style = Type.label, color = c.primary); Text(text, style = Type.body, color = c.ink) }
+        Fact("Runs on", "Android 8 and later")
+        Fact("Written in", "Kotlin, with Jetpack Compose and Material 3")
+        Fact("Storage", "SQLite with SQLCipher, AES-256. Each person is one vCard.")
+        Fact("Backup file", "AES-256-GCM. The key comes from PBKDF2 with SHA-256. Every backup is opened again before the app says it worked.")
+        Fact("File formats", "vCard 3.0, with 2.1 and 4.0 read too. Google and Outlook CSV. Excel (xlsx).")
+        Fact("Medha", "An AI server on this phone, reached at 127.0.0.1, port ${m.medhaPort}, with a key you paste in.")
+        Fact("Network", "Every address except 127.0.0.1 is refused. Each build is checked for this.")
+        Fact("Permissions", "Contacts, to copy and share people. Phone and call log, to make calls and show recent ones. Notifications and alarms, for calls and reminders. Fingerprint, for the lock. Internet, only to reach Medha: Android asks for it even inside the phone.")
+        Fact("Tested by", "Checks of the engine on every build, and an emulator that adds, calls, restores and deletes like a person would.")
+        Fact("Licence", "GPL-3.0. Uses SQLCipher, ZXing and Android's own libraries.")
+    }
+    Note("No system is perfect. If someone can unlock your phone, they can open your book too, unless you turn on the app's lock in Settings.")
 }
 
 /** The demo, played from inside the app. It starts with its music, which one tap turns off. */

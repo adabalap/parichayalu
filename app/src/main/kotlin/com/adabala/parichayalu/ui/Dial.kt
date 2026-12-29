@@ -104,8 +104,8 @@ fun CallsScreen(m: AppModel) {
     }
     Tabs(m, Screen.Calls, top = {
         Column(Modifier.statusBarsPadding()) {
-            TextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search calls") }, singleLine = true, shape = CircleShape, leadingIcon = { IconTap(Glyph.MENU, "Menu", LocalMenu.current) },
-                trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { query = "" }) else Icon(Glyph.SEARCH.icon, null) }, colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
+            TextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Search calls") }, singleLine = true, shape = CircleShape, leadingIcon = { Icon(Glyph.SEARCH.icon, null) },
+                trailingIcon = if (query.isNotEmpty()) ({ IconTap(Glyph.CLOSE, "Clear search", { query = "" }) }) else null, colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(false to "All", true to "Missed").forEach { (k, name) -> FilterChip(missed == k, { missed = k }, { Text(name) }, leadingIcon = if (missed == k) ({ Icon(Glyph.CHECK.icon, null, Modifier.size(18.dp)) }) else null) } }
         }
     }) { pad ->

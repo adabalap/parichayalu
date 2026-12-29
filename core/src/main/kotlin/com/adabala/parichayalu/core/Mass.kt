@@ -209,7 +209,7 @@ object Tidy {
 
 enum class Trait(val title: String) {
     NO_GROUP("No group"), NO_COMPANY("No company"), NO_AREA("No area"), NO_PHOTO("No photo"), NO_NUMBER("No number"), NO_NAME("No name"), NO_EMAIL("No email"), NO_BIRTHDAY("No birthday"),
-    WITH_PHOTO("With a photo"), WITH_EMAIL("With an email"), WITH_NOTE("With a note"), ABROAD("Other countries"), WHATSAPP("Call by WhatsApp"), QUIET("Not in your call list"), PRIVATE("Private"), TEMPORARY("Temporary");
+    WITH_PHOTO("With a photo"), WITH_EMAIL("With an email"), WITH_NOTE("With a note"), ABROAD("Other countries"), WHATSAPP("Call by WhatsApp"), QUIET("Not in your call list"), PRIVATE("Private"), TEMPORARY("Temporary"), NEW("New"), EDITED("Edited this week");
 }
 
 /** What the call list says about people, worked out once. */
@@ -227,15 +227,16 @@ fun Contact.has(t: Trait, phones: Phones, talks: Talks): Boolean = when (t) {
     Trait.NO_NAME -> name.full.isBlank() && displayName.isBlank() && nicknames.isEmpty() && company.isBlank(); Trait.NO_EMAIL -> emails.isEmpty(); Trait.NO_BIRTHDAY -> dates.none { it.label == "birthday" }
     Trait.WITH_PHOTO -> photo != null; Trait.WITH_EMAIL -> emails.isNotEmpty(); Trait.WITH_NOTE -> notes.isNotEmpty(); Trait.ABROAD -> abroad(this, phones) != null
     Trait.WHATSAPP -> callBy == Way.WHATSAPP || callBy == Way.WHATSAPP_VIDEO; Trait.QUIET -> !talks.any(this); Trait.PRIVATE -> privacy == Privacy.PRIVATE; Trait.TEMPORARY -> expiresOn.isNotEmpty()
+    Trait.NEW, Trait.EDITED -> false // the app keeps those dates beside the book, not on the person
 }
 
-enum class Order(val title: String) { NAME("Name"), FAMILY("Family name"), WORK("Work"), COMPANY("Company"), AREA("Area"), LAST("Spoken to lately"), MOST("Spoken to most"), LONGEST("Not spoken to for longest") }
+enum class Order(val title: String) { NAME("Name"), ADDED("Recently added"), EDITED("Recently edited"), FAMILY("Family name"), WORK("Work"), COMPANY("Company"), AREA("Area"), LAST("Spoken to lately"), MOST("Spoken to most"), LONGEST("Not spoken to for longest") }
 
 /** [people] arrive A to Z and stay so among equals. Blank details go last. */
-fun arrange(people: List<Contact>, by: Order, talks: Talks): List<Contact> {
+fun arrange(people: List<Contact>, by: Order, talks: Talks, stamps: Map<String, Stamp> = emptyMap()): List<Contact> {
     fun text(f: (Contact) -> String) = people.map { it to Telugu.sortKey(f(it)) }.sortedWith(compareBy({ it.second.isEmpty() }, { it.second })).map { it.first }
     return when (by) {
-        Order.NAME -> people; Order.FAMILY -> text { it.name.family }; Order.WORK -> text { it.jobTitle }; Order.COMPANY -> text { it.company }; Order.AREA -> text { it.area }
+        Order.NAME -> people; Order.ADDED -> people.sortedByDescending { stamps[it.id]?.added ?: 0 }; Order.EDITED -> people.sortedByDescending { stamps[it.id]?.edited ?: 0 }; Order.FAMILY -> text { it.name.family }; Order.WORK -> text { it.jobTitle }; Order.COMPANY -> text { it.company }; Order.AREA -> text { it.area }
         Order.LAST -> people.sortedByDescending { talks.last(it) ?: 0 }; Order.MOST -> people.sortedByDescending { talks.count(it) }; Order.LONGEST -> people.sortedBy { talks.last(it) ?: 0 }
     }
 }

@@ -32,7 +32,7 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **You decide what others see.** Share nothing, a name and number, or all details, for each person.
 
 - **Filters made from your people.** Work, area, company and family name, with counts, for the group you are in.
-- **Explains itself.** About and tips, in the side menu, with a one-minute demo that plays inside the app.
+- **Explains itself.** About and tips, in Settings: features, tips, drawings of how it is built, and a one-minute demo.
 
 ## Layout
 
@@ -47,7 +47,7 @@ How the parts fit, and where an on-device assistant plugs in: `docs/ARCHITECTURE
 ## Build
 
 `./gradlew :core:test` runs the engine's tests. `./gradlew :app:assembleDebug` builds the app.
-Pushing to `main` does both, runs the app on an emulator, and puts an unsigned build and its screenshots on the `test-builds` branch.
+Pushing to `next` does both, runs the app on an emulator, and puts an unsigned build and its screenshots on the `test-builds` branch. `main` moves only when all of it has passed.
 
 ## Good to know
 

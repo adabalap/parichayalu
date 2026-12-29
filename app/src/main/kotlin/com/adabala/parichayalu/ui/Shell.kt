@@ -47,11 +47,13 @@ import androidx.compose.ui.unit.dp
 import com.adabala.parichayalu.*
 import com.adabala.parichayalu.R
 import com.adabala.parichayalu.core.*
+import com.adabala.parichayalu.data.AutoBackup
+import com.adabala.parichayalu.data.Often
 import java.time.*
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
-@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 fun AppUi(m: AppModel) {
     val c = LocalPalette.current
@@ -59,14 +61,8 @@ fun AppUi(m: AppModel) {
     val view = LocalView.current
     LaunchedEffect(c.dark) { (view.context as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !c.dark; isAppearanceLightNavigationBars = !c.dark } } }
     val tabbed = m.ready && !m.locked && m.everyone.isNotEmpty() && m.stack.last().let { it == Screen.Home || it is Screen.People || it == Screen.Organise || it == Screen.Calls }
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    val open = drawer.currentValue == DrawerValue.Open || drawer.targetValue == DrawerValue.Open
-    fun shutMenu() { scope.launch { drawer.close() } }
-    BackHandler(open) { shutMenu() }
-    ModalNavigationDrawer({ SideMenu(m, if (open) Modifier else Modifier.clearAndSetSemantics { }, ::shutMenu) }, drawerState = drawer, gesturesEnabled = tabbed || open) {
-    CompositionLocalProvider(LocalMenu provides { scope.launch { drawer.open() } }) {
-    Box(Modifier.fillMaxSize().background(c.ground)) {
+    // the names tests find things by, so a new wording or a moved button doesn't break them
+    Box(Modifier.fillMaxSize().background(c.ground).semantics { testTagsAsResourceId = true }) {
         if (m.locked) LockedScreen(m)
         else if (m.ready) androidx.compose.animation.SharedTransitionLayout { val shared = this
         // each screen keeps its place (how far it was scrolled, what was searched) until it is left by Back; the tabs always keep theirs
@@ -105,6 +101,7 @@ fun AppUi(m: AppModel) {
                 is Screen.Problems -> ProblemsScreen(m, s.list)
                 is Screen.Preview -> PreviewScreen(m, s)
                 Screen.Trash -> TrashScreen(m)
+                Screen.Groups -> GroupsScreen(m)
                 Screen.About -> AboutScreen(m)
                 Screen.Demo -> DemoScreen(m)
                 Screen.Tidy -> TidyScreen(m)
@@ -136,45 +133,6 @@ fun AppUi(m: AppModel) {
         m.sealed?.let { PassphraseDialog("Open your backup", "Type the passphrase you chose when you made it.", confirm = false, action = "Restore", { m.restore(it) }) { m.sealed = null } }
         if (m.offered != null) Ask("Bring back your settings too?", "This backup also remembers who is on Home, your rules, ringtones, speed dial, replies and colours. They replace the ones you have now.", "Bring back", m::takeOffered) { m.offered = null }
     }
-    }
-    }
-}
-
-/** Everyone, each group, and the rest of the app, one swipe from the left. */
-@Composable
-private fun SideMenu(m: AppModel, modifier: Modifier, close: () -> Unit) {
-    val c = LocalPalette.current
-    var naming by remember { mutableStateOf(false) }
-    var unfolded by remember { mutableStateOf(false) }
-    val counts = remember(m.people) { m.people.flatMap { it.groups }.groupingBy { it }.eachCount() }
-    val here = m.stack.last()
-    @Composable fun Item(glyph: Glyph, text: String, on: Boolean = false, badge: Int? = null, colour: Color = Rainbow[glyph.ordinal * 3 % Rainbow.size].fill, run: () -> Unit) =
-        NavigationDrawerItem({ Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) }, on, { close(); run() }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(glyph, colour, 34.dp) }, badge?.let { b -> { Text("$b") } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
-    ModalDrawerSheet(modifier.widthIn(max = 320.dp), drawerContainerColor = c.scheme.surfaceContainerLow) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-            val mine = m.person(m.me)
-            Row(Modifier.padding(start = 24.dp, end = 12.dp, top = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Image(painterResource(R.drawable.ic_back), null, Modifier.fillMaxSize()); Image(painterResource(R.drawable.ic_front), null, Modifier.requiredSize(66.dp)) }
-                Column(Modifier.weight(1f).padding(start = 14.dp)) { Text("పరిచయాలు", style = Type.head, color = c.ink); Text(if (m.people.size == 1) "1 person" else "${m.people.size} people", style = Type.small, color = c.soft) }
-                if (mine != null) IconTap(Glyph.QR, "My card", { close(); m.go(Screen.Qr(mine.id)) }, tint = c.primary)
-            }
-            Item(Glyph.CROWD, "Everyone", here == Screen.People(group = EVERYONE)) { m.tab(Screen.People(group = EVERYONE)) }
-            // closed until asked for: a long list of groups would push the rest of the menu off the screen
-            NavigationDrawerItem({ Text("Groups") }, false, { unfolded = !unfolded }, Modifier.padding(horizontal = 12.dp).height(52.dp).semantics { stateDescription = if (unfolded) "Open" else "Closed" }, { Mark(Glyph.TAG, Rainbow[7].fill, 34.dp) }, { Row(verticalAlignment = Alignment.CenterVertically) { Text("${m.groups.size}"); Icon(Glyph.DOWN.icon, null, Modifier.graphicsLayer { rotationZ = if (unfolded) 180f else 0f }) } }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent))
-            if (unfolded) Column(Modifier.padding(start = 20.dp)) { m.groups.forEach { g -> Item(Glyph.TAG, g, (here as? Screen.People)?.group == g, counts[g] ?: 0, c.hue(g)) { m.tab(Screen.People(group = g)) } }
-            NavigationDrawerItem({ Text("New group") }, false, { naming = true }, Modifier.padding(horizontal = 12.dp).height(52.dp), { Mark(Glyph.ADD, c.primary, 34.dp) }, colors = NavigationDrawerItemDefaults.colors(unselectedContainerColor = Color.Transparent)) }
-            if (m.archive.isNotEmpty()) Item(Glyph.HISTORY, "Archived", (here as? Screen.People)?.group == com.adabala.parichayalu.core.ARCHIVED, m.archive.size, c.soft) { m.tab(Screen.People(group = com.adabala.parichayalu.core.ARCHIVED)) }
-            HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
-            Item(Glyph.SPARK, "Tidy up", badge = (m.untidy.size + m.doubles).takeIf { it > 0 }) { m.go(Screen.Tidy) }
-            Item(Glyph.TURN, "Sync") { m.go(Screen.Sync) }
-            Item(Glyph.HISTORY, "History and undo") { m.go(Screen.History) }
-            Item(Glyph.DELETE, "Trash", here == Screen.Trash) { m.go(Screen.Trash) }
-            HorizontalDivider(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), color = c.line)
-            Item(Glyph.GEAR, "Settings") { m.go(Screen.Settings) }
-            Item(Glyph.INFO, "About and tips") { m.go(Screen.About) }
-        }
-    }
-    if (naming) NewGroupDialog(m) { naming = false; close() }
 }
 
 @Composable
@@ -233,6 +191,7 @@ private fun OrganiseScreen(m: AppModel) {
         val p = m.folderPass; m.folderPass = null
         if (uri != null) { if (p != null) m.autoBackUp(uri, p) else m.notice = Notice("Android closed the app while you were choosing. Please try again.") }
     }
+    val another = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(m::moveBackups) }
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> val p = passphrase; passphrase = null
         if (uri != null) { if (p != null) m.backUp(uri, p) else m.notice = Notice("The backup was interrupted. Please start it again.") }
     }
@@ -243,6 +202,10 @@ private fun OrganiseScreen(m: AppModel) {
             Section("You") {
                 val me = m.person(m.me)
                 Go("My card", if (me == null) "Open yourself in People, then choose \"This is me\" from the menu" else "Show a QR code others can scan", Glyph.PERSON, { if (me == null) m.tab(Screen.People()) else m.go(Screen.Qr(me.id)) })
+            }
+            Section("People") {
+                Go("Groups", if (m.groups.isEmpty()) "Family, colleagues, neighbours, or any you like" else if (m.groups.size == 1) m.groups[0] else "${m.groups.size}, such as ${m.groups[0]} and ${m.groups[1]}", Glyph.TAG, { m.go(Screen.Groups) })
+                if (m.archive.isNotEmpty()) Go("Archived", if (m.archive.size == 1) "1 person kept for reference" else "${m.archive.size} people kept for reference", Glyph.HISTORY, { m.tab(Screen.People(group = ARCHIVED)) })
             }
             Section("Tidy up") {
                 Go("Tidy my contacts", if (m.untidy.isEmpty()) "Nothing to put right" else "Fix many at once, and see each change first", Glyph.SPARK, { m.go(Screen.Tidy) }, m.untidy.size)
@@ -257,10 +220,17 @@ private fun OrganiseScreen(m: AppModel) {
                 Text("People, groups, rules and settings go into it. Only your passphrase opens it, and nobody can reset it.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp))
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = c.line)
                 Toggle("Back up by itself", when {
-                    m.autoFailing -> "The last one didn't work. It tries again every few hours. If the folder is gone, turn this off and on again to choose another folder."
-                    m.autoOn -> "Soon after you make changes. " + (m.autoLast?.let { "Last one: ${niceDate(it.toString())}. " } ?: "") + "The newest 7 are kept."
-                    else -> "Saves an encrypted copy to a folder you choose, soon after you make changes."
+                    m.autoFailing -> "The last one didn't work. It tries again every few hours. If the folder is gone, choose another below."
+                    m.autoOn -> m.autoLast?.let { "Last one: ${niceDate(it.toString())}." } ?: "The first one is on its way."
+                    else -> "Saves an encrypted copy to a folder you choose. You also choose how often, and how many to keep."
                 }, m.autoOn) { on -> if (on) autoAsking = true else m.stopAutoBackUp() }
+                if (m.autoOn) {
+                    LaunchedEffect(Unit) { m.findPlace() }
+                    Go("Folder", m.autoPlace?.first ?: "The folder you chose", Glyph.PLACE, { another.launch(null) })
+                    Pick("How often", if (m.autoOften == Often.CHANGES) "About 15 minutes after you change something" else "Only if something has changed", m.autoOften.title, Often.entries.map { it.title }) { m.backUpEvery(Often.entries[it]) }
+                    Pick("Copies to keep", "Older ones go when the next backup is made", "${m.autoKeep}", AutoBackup.CHOICES.map { "$it" }) { m.keepBackups(AutoBackup.CHOICES[it]) }
+                    if (m.autoPlace?.second == true) Text("This folder is on the phone itself, so a lost phone takes the backups with it. Choose a folder that syncs elsewhere, or copy a backup off the phone now and then.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Back up now", { asking = true }, Modifier.weight(1.3f), enabled = m.people.isNotEmpty()); Pill("Restore", { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), solid = false) }
             }
             Section("Edit in Excel") {
@@ -524,4 +494,20 @@ private fun Colours(m: AppModel) {
     }
     val modes = listOf(Mode.PHONE to "Automatic", Mode.LIGHT to "Light", Mode.DARK to "Dark")
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) { modes.forEachIndexed { i, (v, name) -> SegmentedButton(m.mode == v, { m.light(v) }, SegmentedButtonDefaults.itemShape(i, modes.size), icon = {}) { Snug(name) } } }
+}
+
+/** Every group, how many are in it, and a way to make one. Renaming and the rest are inside each group. */
+@Composable
+private fun GroupsScreen(m: AppModel) {
+    val c = LocalPalette.current; var naming by remember { mutableStateOf(false) }
+    val counts = remember(m.people) { m.people.flatMap { it.groups }.groupingBy { it }.eachCount() }
+    Scaffold(topBar = { TopBar("Groups", m::back) { IconTap(Glyph.ADD, "New group", { naming = true }, tint = c.primary) } }) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (m.groups.isEmpty()) item { Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Text("Groups keep people together: Family, a team, a street. Someone can be in several.", style = Type.body, color = c.soft); Pill("New group", { naming = true }) } }
+            items(m.groups, key = { it }) { g -> val n = counts[g] ?: 0
+                ListItem({ Text(g, maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickable(role = Role.Button) { m.tab(Screen.People(group = g)) }, supportingContent = { Text(if (n == 1) "1 person" else "$n people") }, leadingContent = { Mark(Glyph.TAG, c.hue(g), 44.dp) }, colors = Clear)
+            }
+        }
+    }
+    if (naming) NewGroupDialog(m) { naming = false }
 }

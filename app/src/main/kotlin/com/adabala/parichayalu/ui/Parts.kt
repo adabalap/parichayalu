@@ -263,9 +263,6 @@ fun Modifier.zoom(id: String): Modifier {
     return with(shared) { this@zoom.sharedBounds(rememberSharedContentState("face-$id"), seen) }
 }
 
-/** Opens the side menu. */
-val LocalMenu = androidx.compose.runtime.staticCompositionLocalOf<() -> Unit> { {} }
-
 @Composable
 fun Ask(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) = AlertDialog(onDismissRequest = onNo, title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton(onYes) { Text(yes) } }, dismissButton = { TextButton(onNo) { Text("Cancel") } })

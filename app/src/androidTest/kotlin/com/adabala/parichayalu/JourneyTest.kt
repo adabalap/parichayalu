@@ -88,17 +88,37 @@ class JourneyTest {
         if (ops.isNotEmpty()) app.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
     }
 
+    private val wrong = ArrayList<String>()
+    /** One part of the day. If it goes wrong, that is written down, the book is put back as it was, and the day goes on, so one fault can't hide the next. */
+    private fun part(name: String, must: Boolean = false, block: () -> Unit) {
+        val log = File(File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }, "parts.txt"); val was = m.everyone; val began = System.currentTimeMillis()
+        try { block(); log.appendText("ok    $name (${(System.currentTimeMillis() - began) / 1000}s)\n") } catch (e: Throwable) {
+            val line = e.stackTrace.firstOrNull { it.fileName == "JourneyTest.kt" && it.methodName.startsWith("firstDay") }?.lineNumber
+            wrong += "$name, line $line: ${e.message?.take(600)}"; log.appendText("FAIL  ${wrong.last()}\n"); shot("failed-" + name.substringBefore('.').filter { it.isLetterOrDigit() }.take(20)); if (must) throw e
+            runCatching { ui { m.stopAutoBackUp(); m.offered = null; m.home(); m.notice = null; val here = was.map { it.id }.toSet(); m.delete(m.everyone.map { it.id }.filter { it !in here }, "x"); m.saveAll(was.filter { m.person(it.id) != it }, "x"); m.notice = null }; Thread.sleep(2000) }
+        }
+    }
+
+    private fun ring(number: String): String? = app.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.CUSTOM_RINGTONE), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    private fun length(uri: String) = android.media.MediaMetadataRetriever().run { setDataSource(app, Uri.parse(uri)); extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong().also { release() } }
+    private fun song(name: String) = Uri.fromFile(File(app.cacheDir, name).apply { ins.context.assets.open(name).use { i -> outputStream().use { i.copyTo(it) } } })
+
     @Test fun firstDay() {
         ui { m.liveIn(Countries.all[0]) } // the emulator's SIM is American, and the people here are not
+        part("1. Nothing is read from the phone before the person chooses", must = true) {
         // 1. Nothing is read from the phone before the person chooses
         sees("Your book is empty"); assertFalse(m.allowed(android.Manifest.permission.READ_CONTACTS)); shot("01-first-open"); Thread.sleep(4000); shot("01b-first-open")
+        }
 
+        part("2. Add one person by hand", must = true) {
         // 2. Add one person by hand
         tap("Add one person"); sees("Who is it?")
         rule.onNodeWithText("Name").performTextInput("Yadagiri"); rule.onNodeWithText("Number").performTextInput("98480 00077")
         rule.onNodeWithText("What to remember").performScrollTo().performTextInput("Plumber, fixed the terrace line at the Kompally flat")
         shot("02-add"); tap("Save"); sees("Remember"); sees("terrace line"); shot("03-person")
+        }
 
+        part("3. Copy from the phone", must = true) {
         // 3. Copy from the phone
         ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.READ_CONTACTS); ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.WRITE_CONTACTS)
         listOf("లక్ష్మి" to "9848000001", "Ravi Teja" to "9848000002", "Suresh" to "09848000012", "Dr. Prasad" to "04023450000", "Meera Nair" to "9848000005", "Not this one" to "9848000099").forEach { (n, p) -> addToPhone(n, p) }
@@ -106,7 +126,9 @@ class JourneyTest {
         until("6 people") { m.people.size == 6 && m.busy == null }; assertNull(m.people.firstOrNull { it.label == "Not this one" })
         val suresh = m.people.first { it.label == "Suresh" }; assertEquals("mobile", suresh.phones.single().label)
         ui { m.go(Screen.Pick) }; sees("5 are already in your book"); ui { m.home() }
+        }
 
+        part("4. Fill in some lives, as edits would", must = true) {
         // 4. Fill in some lives, as edits would
         val today = LocalDate.now()
         ui {
@@ -121,7 +143,9 @@ class JourneyTest {
         }
         until("the edits") { m.people.size == 8 && m.person("anu")?.relations?.size == 1 && m.duplicates.isNotEmpty() }
         ui { m.notice = null }; sees("Anu turns 40 today"); shot("06-home")
+        }
 
+        part("5. Find across scripts, and by what you remember") {
         // 5. Find across scripts, and by what you remember
         ui { m.go(Screen.People()) }; shot("07-people")
         rule.onNode(hasSetTextAction()).performTextInput("laxmi"); sees("2 found") // herself, then Anu, who is linked to her
@@ -130,9 +154,11 @@ class JourneyTest {
         rule.onNode(hasSetTextAction()).performTextReplacement(""); rule.onNodeWithText("Yadagiri").performTouchInput { longClick() }; tap("Dr. Prasad"); sees("2 selected"); shot("08b-select")
         rule.onNodeWithContentDescription("Add to a group").performClick(); rule.onNodeWithText("Find a group, or name a new one").performTextInput("Useful"); tap("Make \u201cUseful\u201d"); shot("150-groups"); tap("Done"); until("a group of two") { m.groups == listOf("Useful") && m.people.count { "Useful" in it.groups } == 2 }
         ui { m.notice = null }; tap("Everyone"); sees("New group"); shot("08d-groups"); tap("Useful"); sees("2 people"); shot("08c-group"); tap("Useful"); tap("Everyone")
+        }
 
-        // 5b. The side menu, a group from start to finish, and the tiles
-        ui { m.home() }; rule.onNodeWithContentDescription("Menu").performClick(); sees("About and tips"); for (moved in listOf("My contacts and phone app", "Medha", "Colours and font", "Rules", "People on Home")) rule.onAllNodesWithText(moved).assertCountEquals(0); shot("40-menu"); rule.onAllNodesWithText("Groups").onLast().performClick(); sees("New group"); shot("40a-menu-groups"); rule.onAllNodesWithText("New group").onLast().performClick(); sees("Group name"); shot("40b-new-group"); tap("High school")
+        part("5b. No side menu, a group from start to finish, and the tiles") {
+        // 5b. No side menu, a group from start to finish, and the tiles
+        ui { m.home() }; rule.onAllNodesWithContentDescription("Menu").assertCountEquals(0); rule.onNodeWithContentDescription("Settings").performClick(); until("Settings") { m.stack.last() == Screen.Settings }; ui { m.tab(Screen.Organise) }; shot("40-organise"); tap("Groups"); sees("2 people"); shot("40a-groups"); rule.onNodeWithContentDescription("New group").performClick(); sees("Group name"); shot("40b-new-group"); tap("High school")
         tap("Ravi Teja"); tap("Meera Nair"); shot("41-members"); tap("Save 2"); until("two in the group") { m.people.count { "High school" in it.groups } == 2 }; assertEquals(Screen.People(group = "High school"), m.stack.last())
         ui { m.notice = null }; sees("2 people"); shot("41b-group"); rule.onNodeWithContentDescription("Group options").performClick(); tap("Rename group"); rule.onNodeWithText("Group name").performTextReplacement("School"); tap("Rename"); until("the new name") { m.people.count { "School" in it.groups } == 2 && m.groups == listOf("School", "Useful") }
         sees("2 people"); ui { m.notice = null }; rule.onNodeWithContentDescription("Group options").performClick(); tap("Remove group"); tap("Remove"); until("the group gone") { m.groups == listOf("Useful") }; assertEquals("only the group goes", 8, m.people.size); tap("Undo"); until("the group back") { m.people.count { "School" in it.groups } == 2 }
@@ -140,18 +166,25 @@ class JourneyTest {
         ui { m.notice = null; m.layOut(3); m.home() }; shot("42c-tiles"); val were = m.close.map { it.id }; val lead = m.close[0].label
         rule.onNodeWithContentDescription(lead).performScrollTo().performTouchInput { down(center); advanceEventTime(900); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(width * 2.2f / 12, 0f)) }; up() }; until("the tile moved") { m.close[2].id == were[0] }
         assertEquals("the others keep their order", were.drop(1), m.close.map { it.id }.filter { it != were[0] }); assertEquals("a drag is not a tap", listOf<Screen>(Screen.Home), m.stack.toList()); shot("42d-moved")
-        rule.onNodeWithContentDescription("Choose people for Home").performScrollTo().performClick(); sees("People on Home"); shot("42e-choose"); tap("Yadagiri"); tap("Save 7"); until("seven tiles") { m.close.size == 7 && m.close.last().label == "Yadagiri" }; rule.onNodeWithContentDescription(lead).performScrollTo().performClick(); until("a tap opens them") { m.stack.last() is Screen.Person }
+        rule.onAllNodesWithContentDescription("Choose people for Home").assertCountEquals(0); tap("Choose"); sees("People on Home"); shot("42e-choose"); tap("Yadagiri"); tap("Save 7"); until("seven tiles") { m.close.size == 7 && m.close.last().label == "Yadagiri" }; rule.onNodeWithContentDescription(lead).performScrollTo().performClick(); until("a tap opens them") { m.stack.last() is Screen.Person }
         ui { m.home(); m.layOut(4) }; shot("42f-small"); ui { m.save(m.people.first { it.label == "Yadagiri" }.copy(starred = false)); m.seat(null); m.layOut(3); m.notice = null }; until("six again") { m.close.size == 6 }
+        }
 
+        part("val first m close map it id ui m seat listOf first") {
         val first = m.close.map { it.id }; ui { m.seat(listOf(first[2]) + (first - first[2])) }; until("the order given") { m.close.map { it.id } == listOf(first[2]) + (first - first[2]) }
         ui { m.save(m.person(first[1])!!.copy(starred = false)) }; until("their tile is free") { m.close.none { it.id == first[1] } }; ui { m.save(m.person(first[1])!!.copy(starred = true)) }; until("and theirs again") { m.close.last().id == first[1] }
         ui { m.seat(null) }; assertEquals(m.people.filter { it.starred }.map { it.id }, m.close.map { it.id })
         // a phone that had the flower shows tiles now
         app.getSharedPreferences("settings", 0).edit().putInt("across", 0).commit(); assertEquals(3, m.across); ui { m.layOut(3) }
         ui { m.home(); m.go(Screen.Person("anu")) }; sees("Parent"); shot("09-person")
+        }
 
+        part("5c. Family is the first tab, and a search still looks at everyone") {
         // 5c. Family is the first tab, and a search still looks at everyone
         ui { m.setMembers("Family", setOf("anu")); m.notice = null; m.home(); m.go(Screen.People()) }; sees("1 person"); shot("44-family"); rule.onNode(hasSetTextAction()).performTextInput("ravi"); sees("Ravi Teja"); ui { m.home() }
+        }
+
+        part("5d. Crop: the middle of a wide picture, then its left edge") {
         // 5d. Crop: the middle of a wide picture, then its left edge
         val wide = Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888).apply { android.graphics.Canvas(this).run { drawColor(android.graphics.Color.rgb(40, 90, 160)); drawRect(0f, 0f, 400f, 800f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(200, 60, 60) }); drawCircle(800f, 330f, 170f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(240, 200, 170) }); drawOval(560f, 520f, 1040f, 1100f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(250, 190, 60) }) } }
         fun at(p: Photo, x: Int, y: Int) = android.util.Base64.decode(p.base64, 0).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.let { assertEquals(720, it.width); it.getPixel(x, y) }
@@ -168,14 +201,22 @@ class JourneyTest {
         ui { m.home(); m.go(Screen.Edit(m.people.first { it.label == "Meera Nair" }, false, Uri.fromFile(picture))) }; until("the crop screen") { rule.onAllNodesWithText("Use photo").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(1500)
         rule.onNodeWithContentDescription("Photo. Pinch to zoom, drag to move").performTouchInput { pinch(center.copy(x = center.x - 80f), center.copy(x = center.x - 200f), center.copy(x = center.x + 80f), center.copy(x = center.x + 200f)); swipeRight(centerX, centerX + 400f) }; shot("47-crop"); rule.onNodeWithText("Light").performClick(); rule.onNodeWithContentDescription("Light").performTouchInput { swipe(center, center.copy(x = center.x + 160f), 200) }; shot("47b-light"); rule.onNodeWithText("Start again").performClick(); rule.onNodeWithContentDescription("Whole").performClick(); shot("47c-whole"); rule.onNodeWithContentDescription("Whole").performClick(); rule.onNodeWithContentDescription("Flip").performClick(); rule.onNodeWithContentDescription("Flip").performClick(); rule.onNodeWithContentDescription("Photo. Pinch to zoom, drag to move").performTouchInput { pinch(center.copy(x = center.x - 80f), center.copy(x = center.x - 200f), center.copy(x = center.x + 80f), center.copy(x = center.x + 200f)); swipeRight(centerX, centerX + 400f) }; tap("Use photo"); shot("48-cropped"); tap("Save")
         until("Meera's photo") { m.people.first { it.label == "Meera Nair" }.photo != null }; at(m.people.first { it.label == "Meera Nair" }.photo!!, 1, 1); ui { m.save(m.people.first { it.label == "Meera Nair" }.copy(photo = null)) }
+        }
+
+        part("5e. Excel: a changed cell comes back after a look, and one undo takes it away") {
         // 5e. Excel: a changed cell comes back after a look, and one undo takes it away
         val sheet = File(app.cacheDir, "s.xlsx"); ui { m.export(Uri.fromFile(sheet), Export.EXCEL) }; until("an Excel file") { sheet.length() > 1000 && m.busy == null }; ui { m.notice = null; m.openFile(Uri.fromFile(sheet)) }; until("nothing changed") { m.notice?.text == "Nothing was changed in that file" }
         val edited = File(app.cacheDir, "e.xlsx"); java.util.zip.ZipFile(sheet).use { z -> java.util.zip.ZipOutputStream(edited.outputStream()).use { o -> z.entries().toList().forEach { e -> o.putNextEntry(java.util.zip.ZipEntry(e.name)); val b = z.getInputStream(e).readBytes(); o.write(if (e.name.endsWith("sheet1.xml")) String(b).replace("98480 00077", "98480 11177").toByteArray() else b); o.closeEntry() } } }
         ui { m.notice = null; m.openFile(Uri.fromFile(edited)) }; sees("Changes from Excel"); sees("98480 11177"); shot("45-excel"); tap("Apply"); until("the new number") { m.people.any { p -> p.phones.any { it.value == "98480 11177" } } }; tap("Undo"); until("the old number") { m.people.any { p -> p.phones.any { it.value == "98480 00077" } } }
         val page = File(app.cacheDir, "o.html"); ui { m.export(Uri.fromFile(page), Export.OPENER) }; until("the page for computers") { page.exists() && page.length() > 5000 && m.busy == null }; ui { m.notice = null }
+        }
+
+        part("5f. Fonts") {
         // 5f. Fonts
         ui { m.home(); m.go(Screen.Fonts) }; shot("46-fonts"); for (l in com.adabala.parichayalu.ui.Lettering.entries.drop(1)) { ui { com.adabala.parichayalu.ui.Letters.choose(app, l); m.home() }; if (l.name in setOf("ANEK", "LEXEND")) shot("46-${l.name.lowercase()}") }; ui { com.adabala.parichayalu.ui.Letters.choose(app, com.adabala.parichayalu.ui.Lettering.PHONE) }
+        }
 
+        part("5g. One line becomes a person, and a group divides itself") {
         // 5g. One line becomes a person, and a group divides itself
         ins.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS); val earlier = m.people.toList(); ui { m.home(); m.go(Screen.Edit(Contact(), true)) }; rule.onNodeWithText("All in one line").performTextInput("Kiran electrician Miyapur 98480 00088"); sees("98480 00088, Electrician, Miyapur"); shot("60-one-line"); tap("Save")
         until("Kiran") { m.people.any { it.label == "Kiran" && it.jobTitle == "Electrician" && it.area == "Miyapur" && it.groups.isEmpty() } }; shot("61-kiran")
@@ -187,13 +228,17 @@ class JourneyTest {
         ui { m.saveAll(listOf("Ravi" to "Plumber" to "KPHB", "Yadagiri" to "Plumber" to "Kompally", "Kiran" to "Electrician" to "Miyapur").map { (a, area) -> val p = m.people.first { it.label.startsWith(a.first) }; p.copy(jobTitle = a.second, addresses = listOf(Address(extended = area)), groups = p.groups + "Helpers") }, "x"); m.notice = null }
         ui { m.tab(Screen.People(group = "Helpers")) }; sees("Electrician"); shot("64-helpers"); tap("Work"); shot("64b-work"); rule.onAllNodesWithText("Plumber").onLast().performClick(); sees("Kompally"); shot("65-plumbers"); ui { m.home() }; ui { m.delete(m.people.filter { p -> earlier.none { it.id == p.id } }.map { it.id }, "x"); m.saveAll(earlier, "x"); }
         until("as before") { m.people.size == earlier.size && "Helpers" !in m.groups }; ui { m.notice = null }
+        }
 
+        part("6. Join a double, then undo it") {
         // 6. Join a double, then undo it
         ui { m.home(); m.go(Screen.Same) }; tap("Suresh K and Suresh".takeIf { t -> rule.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() } ?: "Suresh and Suresh K")
         sees("They're different people"); shot("10-compare"); tap("Join"); until("one fewer") { m.people.size == 7 }
         val one = m.people.single { it.label.startsWith("Suresh") }; assertEquals(1, one.phones.size); assertEquals("Acme", one.company)
         tap("Undo"); until("both back") { m.people.size == 8 }
+        }
 
+        part("6b. A messy pile, put right a screen at a time") {
         // 6b. A messy pile, put right a screen at a time
         ui { m.notice = null; m.mark("Before tidying") }; until("the mark") { m.history?.firstOrNull()?.action == "Point: Before tidying" }; val calm = m.people.toList()
         ui { m.saveAll((1..4).map { Contact(id = "x$it", name = Name(given = listOf("Kiran", "Latha", "Vamsi", "Sneha")[it - 1], family = "Infotech"), phones = listOf(Entry("984801110$it", "mobile"))) } + Contact(id = "loud", name = Name(given = "BHASKAR", family = "RAO"), phones = listOf(Entry("+91 98480 22200", "mobile"))) +
@@ -325,14 +370,16 @@ class JourneyTest {
             ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, "+919848000777").withValue(Phone.TYPE, Phone.TYPE_MOBILE).build(),
             ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0).withValue(Data.MIMETYPE, "vnd.android.cursor.item/vnd.com.whatsapp.voip.call").withValue(Data.DATA1, "919848000777@s.whatsapp.net").withValue(Data.DATA3, "Voice call +91 98480 00777").build()))
         com.adabala.parichayalu.calls.Ways.direct(app, Way.WHATSAPP, "+919848000777")!!.let { assertEquals("com.whatsapp", it.`package`); assertEquals("vnd.android.cursor.item/vnd.com.whatsapp.voip.call", it.type) }; assertNull(com.adabala.parichayalu.calls.Ways.direct(app, Way.WHATSAPP, "+919848000001")); app.contentResolver.delete(known[0].uri!!, null, null)
+        }
 
+        part("7. Caller ID: off, on, private, off again") {
         // 7. Caller ID: off, on, private, off again
         assertNull(callerId("+919848000006")); ui { m.home(); m.go(Screen.Settings) }; tap("Share names with other apps"); tap("Share")
         until("caller ID") { callerId("+919848000006") == "Anu" }; assertEquals("Yadagiri", callerId("+91 98480 00077")); ui { m.notice = null }; shot("11-settings")
+        }
+
+        part("7b. Ringtones: a cut song for one person, a whole one for a group, and back to t") {
         // 7b. Ringtones: a cut song for one person, a whole one for a group, and back to the usual one
-        fun ring(number: String): String? = app.contentResolver.query(Uri.withAppendedPath(PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(PhoneLookup.CUSTOM_RINGTONE), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-        fun length(uri: String) = android.media.MediaMetadataRetriever().run { setDataSource(app, Uri.parse(uri)); extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong().also { release() } }
-        fun song(name: String) = Uri.fromFile(File(app.cacheDir, name).apply { ins.context.assets.open(name).use { i -> outputStream().use { i.copyTo(it) } } })
         val yad = m.people.first { it.label == "Yadagiri" }; assertNull(ring("+919848000077"))
         for (f in listOf("tone.mp3", "tone.m4a")) {
             ui { m.home(); m.go(Screen.Person(yad.id)); m.go(Screen.Clip(song(f), Whose.Person(yad.id))) }; sees("Starts at 0:00"); if (f == "tone.mp3") shot("70-clip")
@@ -348,14 +395,18 @@ class JourneyTest {
         his("content://settings/system/ringtone"); val r = m.people.first { it.label == "Ravi Teja" }; ui { m.setTone(Whose.Person(r.id), m.tones.groups["Useful"]) }; until("ours on Ravi") { ring("9848000002") == m.tones.groups["Useful"]!!.uri }
         ui { m.shareNames(false) }; until("sharing off puts his own back") { ring("9848000002") == "content://settings/system/ringtone" }; his(null); ui { m.setTone(Whose.Person(r.id), null); m.shareNames(true) }; until("sharing again") { callerId("+919848000006") == "Anu" && ring("+919848000077") != null && m.busy == null }
         ui { m.setTone(Whose.Group("Useful"), null) }; until("silence again") { ring("+919848000077") == null && ring("+914023450000") == null }; ui { m.notice = null }
+        }
 
+        part("no part of a name is hidden in Edit, and every filled field has a minus") {
         // no part of a name is hidden in Edit, and every filled field has a minus
         val doctor = Contact(id = "doc", name = Name("Dr", "Dr Arjun Rao Garu", "Arjun", "Varma"), phones = listOf(Entry("9848066001", "mobile"), Entry("9848066002", "work")), company = "Acme"); ui { m.save(doctor, "saved") }; until("saved twice over") { m.person("doc")?.label == "Dr Dr Arjun Rao Garu Arjun Varma" && m.notice?.text == "saved" }
         fun minus(name: String) { rule.onAllNodesWithContentDescription("Remove $name").onFirst().performScrollTo().performClick(); rule.waitForIdle() }
         ui { m.notice = null; m.go(Screen.Edit(m.person("doc")!!, isNew = false)) }; sees("Middle name"); sees("Title"); shot("150-name-parts"); minus("title"); minus("middle name"); until("as it will look") { rule.onAllNodesWithText("Dr Arjun Rao Garu Varma").fetchSemanticsNodes().isNotEmpty() }; shot("151-name-clean")
         minus("number"); minus("company"); shot("152-minus"); tap("Save"); until("only what was left") { m.person("doc")!!.let { it.label == "Dr Arjun Rao Garu Varma" && it.name == Name(given = "Dr Arjun Rao Garu", family = "Varma") && it.company.isEmpty() && it.phones.map { p -> p.value } == listOf("9848066002") } }
         ui { m.save(doctor.copy(company = ""), "again") }; until("found by Tidy") { m.untidy.any { it.key == "twice" } }; ui { m.home(); m.delete(listOf("doc"), "gone") }; until("gone") { m.person("doc") == null && m.notice?.text == "gone" }; ui { m.notice = null }
+        }
 
+        part("the book leads. Another app has him under an old name, on cards of its own") {
         // the book leads. Another app has him under an old name, on cards of its own
         addToPhone("Acme: Arjun", "+919848077001"); addToPhone("Acme: Arjun (2)", "98480 77001"); assertTrue(callerId("+919848077001")!!.startsWith("Acme"))
         ui { m.save(Contact(id = "arj", name = Name(given = "Arjun", family = "Varma"), phones = listOf(Entry("9848077001", "mobile"), Entry("9848077002", "mobile"))), "saved") }
@@ -370,25 +421,31 @@ class JourneyTest {
         assertEquals("and the number they lacked", "Arjun Varma", callerId("+919848077002")); ui { m.putBack(here) }; until("as they were") { cards().count { it.first.startsWith("Acme") } == 2 && m.busy == null && m.changedIn.isEmpty() && here.key !in m.sendTo }
         ui { m.takeFrom(here, false) }; assertTrue(m.arrivals.isEmpty()); ui { m.loadPhone() }; until("nobody from an account that isn't wanted") { m.phonePeople?.isEmpty() == true && m.busy == null }; ui { m.takeFrom(here, true) }; until("ticked again") { m.busy == null && here.key !in m.notFrom }
         app.contentResolver.delete(ContactsContract.RawContacts.CONTENT_URI, "display_name LIKE 'Acme%'", null); ui { m.home(); m.delete(listOf("arj"), "gone"); m.notice = null }; until("he left") { callerId("+919848077001") == null && m.notice?.text == "gone" }; ui { m.notice = null }
+        }
 
+        part("ui m go Screen Person anu tap Nothing until Anu hi") {
         ui { m.go(Screen.Person("anu")) }; tap("Nothing"); until("Anu hidden") { callerId("+919848000006") == null }; rule.onNodeWithText("Nothing").performScrollTo(); shot("12-visibility")
         assertEquals("a name the app shared must not be offered for copying", 6, com.adabala.parichayalu.data.PhoneContacts(app).list().size)
         ui { m.shareNames(false) }; until("withdrawn") { callerId("+919848000077") == null }
         assertEquals("the phone's own contacts are untouched", "Ravi Teja", callerId("9848000002"))
+        }
 
+        part("8. Backup, wrong passphrase, restore, export. The settings travel with the peopl") {
         // 8. Backup, wrong passphrase, restore, export. The settings travel with the people
         ui { m.setSpeed('7', "+919848000001"); m.layOut(4) }; val home = m.close.map { it.id }
         val file = Uri.fromFile(File(app.cacheDir, "b.prchbk")); ui { m.backUp(file, "correct horse battery") }; until("backup") { m.lastBackup != null }
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; shot("13-restore"); ui { m.restore("wrong passphrase") }; until("refusal") { m.notice?.text?.startsWith("Wrong passphrase") == true }
-        val all = m.people; ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }; ui { m.setSpeed('7', null); m.layOut(3) }
-        ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size && m.busy == null }; assertEquals(all.toSet(), m.people.toSet())
+        val all = m.people; val dates = m.stamps; assertTrue(all.all { (dates[it.id]?.added ?: 0) > 0 }); ui { m.delete(all.map { it.id }, "All deleted") }; until("empty") { m.people.isEmpty() }; ui { m.setSpeed('7', null); m.layOut(3) }
+        ui { m.restore("correct horse battery") }; until("restored") { m.people.size == all.size && m.busy == null }; assertEquals(all.toSet(), m.people.toSet()); until("their dates came too") { all.all { m.stamps[it.id]?.added == dates[it.id]?.added && m.stamps[it.id]?.edited == dates[it.id]?.edited } }; assertTrue("nobody is new after a restore", all.none { m.isNew(it.id) })
         assertEquals("+919848000001", m.speed['7']); assertEquals(4, m.across); assertEquals(home, m.close.map { it.id }); ui { m.layOut(3) }
         val csv = File(app.cacheDir, "g.csv"); ui { m.export(Uri.fromFile(csv), Export.GOOGLE) }; until("export") { csv.exists() && csv.length() > 100 && m.busy == null }
         ui { m.tab(Screen.Organise) }; shot("15-organise"); tap("History and undo"); sees("Deleted"); shot("14-history")
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery"); m.home(); m.go(Screen.People()) } // moving on while it works
         until("second restore") { m.busy == null && m.sealed == null }; assertEquals(Screen.People(), m.stack.last()); assertEquals(all.size, m.people.size)
         sees("Bring back your settings too?"); shot("153-settings-back"); tap("Bring back"); until("tiles again") { m.across == 4 && m.offered == null }; ui { m.layOut(3); m.setSpeed('7', null); m.notice = null }
+        }
 
+        part("8b. Copying hundreds of awkward entries loses nobody") {
         // 8b. Copying hundreds of awkward entries loses nobody
         val had = m.people.size; crowd(400)
         val source = com.adabala.parichayalu.data.PhoneContacts(app); val fresh = source.list().filter { p -> m.people.none { it.id == p.bookId } && p.name != "Not this one" }
@@ -401,19 +458,30 @@ class JourneyTest {
         ui { m.home(); val t = System.nanoTime(); m.save(Contact(id = "quick", name = Name(given = "Quick")), "Saved"); android.util.Log.i("Parichayalu", "SAVE shown after ${(System.nanoTime() - t) / 1_000_000} ms"); assertEquals("Quick", m.person("quick")?.label) }
         until("stored") { com.adabala.parichayalu.data.Vault.shared(app).get("quick") != null }; ui { m.delete(listOf("quick"), "gone"); assertNull(m.person("quick")) }; until("really gone") { com.adabala.parichayalu.data.Vault.shared(app).get("quick") == null }; ui { m.notice = null }
         val log = com.adabala.parichayalu.data.Trail.read(); assertTrue(log, "missed 0" in log); listOf("Crowd", "70000", "Yadagiri", "98480", "example.com").forEach { assertFalse(it, it in log) }
+        }
+
+        part("8c. Letters, arrivals, automatic backup, QR, fuller editing, lock") {
         // 8c. Letters, arrivals, automatic backup, QR, fuller editing, lock
         ui { m.notice = null; m.tab(Screen.People()) }; shot("18-letters")
         ui { m.home(); m.checkPhone() }; until("a starting point") { app.getSharedPreferences("settings", 0).contains("seen") }; assertTrue(m.arrivals.isEmpty())
         addToPhone("New Electrician", "9848000123"); addToPhone("Ravi again", "+91 98480 00002"); ui { m.checkPhone() }
         until("one arrival, as the other number is known") { m.arrivals.map { it.name } == listOf("New Electrician") }; sees("Someone new on your phone"); tap("Look"); shot("19-arrivals"); tap("Add"); until("the electrician") { m.people.any { it.label == "New Electrician" } && m.busy == null }
+        }
 
+        part("val shelf File app cacheDir shelf apply deleteRecu") {
         val shelf = File(app.cacheDir, "shelf").apply { deleteRecursively(); mkdirs() }; repeat(9) { File(shelf, "Parichayalu-auto-2020-01-0$it-000000.prchbk").writeText("old") }; File(shelf, "mine.prchbk").writeText("not ours to delete")
         ui { m.autoBackUp(Uri.fromFile(shelf), "correct horse battery") }; until("automatic backup") { m.busy == null && m.autoLast != null }; assertFalse(m.autoFailing)
-        assertEquals(7, shelf.list()!!.count { it.startsWith("Parichayalu-auto-") }); assertTrue(File(shelf, "mine.prchbk").exists())
+        assertEquals("three are kept unless you say otherwise", 3, shelf.list()!!.count { it.startsWith("Parichayalu-auto-") }); assertTrue(File(shelf, "mine.prchbk").exists())
         val newest = shelf.listFiles()!!.filter { it.name.startsWith("Parichayalu-auto-") }.maxBy { it.name }; assertEquals(m.people.toSet(), Backup.open(newest.readBytes(), "correct horse battery".toCharArray()).toSet())
-        ui { m.notice = null; m.tab(Screen.Organise) }; shot("15b-organise")
+        ui { m.notice = null; m.tab(Screen.Organise) }; rule.onNodeWithText("Copies to keep").performScrollTo(); sees("This folder is on the phone itself"); shot("15b-organise"); tap("Copies to keep"); tap("7"); until("seven") { m.autoKeep == 7 }; tap("How often"); tap("Once a week"); until("weekly") { m.autoOften == com.adabala.parichayalu.data.Often.WEEKLY }; shot("15c-backup-choices")
+        // weekly means a week from the last one, and only when something changed
+        ui { m.save(m.person("anu")!!.copy(nicknames = listOf("Anu akka"))) }; until("the next one is planned") { app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(1)?.let { it.minLatencyMillis > 6 * 86_400_000L } == true }; ui { m.backUpEvery(com.adabala.parichayalu.data.Often.CHANGES); m.save(m.person("anu")!!.copy(nicknames = emptyList())); m.notice = null }; until("soon again") { app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(1)?.let { it.minLatencyMillis <= 15 * 60_000L } == true }
+        // another folder, with the same passphrase
+        val second = File(app.cacheDir, "shelf2").apply { deleteRecursively(); mkdirs() }; ui { m.moveBackups(Uri.fromFile(second)) }; until("a backup there") { m.busy == null && second.list()!!.size == 1 }; assertEquals(m.people.toSet(), Backup.open(second.listFiles()!!.single().readBytes(), "correct horse battery".toCharArray()).toSet()); assertEquals(3, shelf.list()!!.count { it.startsWith("Parichayalu-auto-") }); ui { m.moveBackups(Uri.fromFile(shelf)); m.notice = null }; until("back in the first") { m.busy == null && m.autoPlace?.first == "shelf" }
         File(shelf.path).deleteRecursively(); assertFalse(com.adabala.parichayalu.data.AutoBackup(app).run()); assertTrue(com.adabala.parichayalu.data.AutoBackup(app).failing); ui { m.stopAutoBackUp() }
+        }
 
+        part("the same through Android's own folder picker, the way a person does it") {
         // the same through Android's own folder picker, the way a person does it
         ui { m.notice = null; m.tab(Screen.Organise) }; tap("Back up by itself"); sees("Same again")
         rule.onNodeWithText("Passphrase").performTextInput("correct horse battery"); rule.onNodeWithText("Same again").performTextInput("correct horse battery"); tap("Next")
@@ -424,24 +492,35 @@ class JourneyTest {
         val made = files.filter { it.first.startsWith("Parichayalu-auto-") && it.first.endsWith(".prchbk") }; assertEquals("files: ${files.map { it.first }}", 7, made.size)
         assertEquals(m.people.toSet(), Backup.open(app.contentResolver.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, made.maxBy { it.first }.second))!!.use { it.readBytes() }, "correct horse battery".toCharArray()).toSet())
         shot("27-auto"); ui { m.stopAutoBackUp() }
+        }
 
+        part("val full m person anu copy name Name given అన fami") {
         val full = m.person("anu")!!.copy(name = Name(given = "అను", family = "Rao"), addresses = listOf(Address(street = "12 Lake Road", city = "Pune", postcode = "411001")))
         val code = com.adabala.parichayalu.ui.qrFor(full)!!; val scale = 4; val side = (code.width + 8) * scale
         val pixels = IntArray(side * side) { i -> val x = i % side / scale - 4; val y = i / side / scale - 4; if (x in 0 until code.width && y in 0 until code.height && code[x, y]) -0x1000000 else -1 }
         val scanned = com.google.zxing.qrcode.QRCodeReader().decode(com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(com.google.zxing.RGBLuminanceSource(side, side, pixels)))).text
         VCard.read(scanned).contacts.single().let { assertEquals("అను Rao", it.label); assertEquals("9848000006", it.phones.single().value); assertEquals("Pune", it.addresses.single().city) }; assertFalse("cashews" in scanned)
         ui { m.thisIsMe("anu"); m.home(); m.go(Screen.Qr("anu")) }; sees("My card"); shot("24-qr")
+        }
 
+        part("ui m home m go Screen Edit m person anu false rule") {
         ui { m.home(); m.go(Screen.Edit(m.person("anu")!!, false)) }; rule.onNodeWithText("Address, past companies, other dates").performScrollTo(); shot("24b-edit-notice"); ui { m.notice = null }; tap("Address, past companies, other dates"); sees("City or town"); rule.onNodeWithText("City or town").performScrollTo().performTextInput("Pune"); shot("25-edit"); tap("Date"); shot("26-edit-more"); tap("Save")
         until("the city") { m.person("anu")!!.addresses.singleOrNull()?.city == "Pune" }; assertEquals("nothing else changes", listOf("birthday"), m.person("anu")!!.dates.map { it.label }); assertEquals(1, m.person("anu")!!.relations.size)
         ui { m.setLock(true) }; assertFalse("turning it on must not lock you out at once", m.shut); ui { m.setLock(false) }
+        }
 
+        part("ui m home m go Screen Log shot 16 log ui m home m ") {
         ui { m.home(); m.go(Screen.Log) }; shot("16-log"); ui { m.home(); m.go(Screen.Default) }; shot("17-default"); ui { m.home() }
+        }
 
+        part("9. The file on disk is unreadable without the key, and opens again with it") {
         // 9. The file on disk is unreadable without the key, and opens again with it
         val raw = app.getDatabasePath("book.db").readBytes(); val text = String(raw, Charsets.ISO_8859_1)
         assertFalse(text.startsWith("SQLite format")); assertFalse("Yadagiri" in text); assertFalse("CREATE TABLE" in text)
         assertEquals(m.people.toSet(), Vault.open(app).all().toSet())
+        }
+
+        part("10. Colours: every look, light and dark, stays readable") {
         // 10. Colours: every look, light and dark, stays readable
         val looks = listOf(com.adabala.parichayalu.ui.Look.PHONE to "phone", com.adabala.parichayalu.ui.Look.OWN to "own", com.adabala.parichayalu.ui.Look.MEDHA to "medha")
         for ((look, name) in looks) for (mode in listOf(com.adabala.parichayalu.ui.Mode.LIGHT, com.adabala.parichayalu.ui.Mode.DARK)) {
@@ -455,7 +534,9 @@ class JourneyTest {
                 assertTrue("hue $h dark $dark pair $i ${com.adabala.parichayalu.ui.contrast(a, b)}", com.adabala.parichayalu.ui.contrast(a, b) >= 4.5f) }
         }
         com.adabala.parichayalu.ui.Rainbow.forEach { assertTrue(com.adabala.parichayalu.ui.contrast(it.on, it.fill) >= 3f) }
+        }
 
+        part("10b. The trash: back again, or gone for good") {
         // 10b. The trash: back again, or gone for good
         ui { m.home(); m.save(Contact(id = "bin1", name = Name(given = "Zoya", family = "Test"), phones = listOf(Entry("9848055501", "mobile")), notes = listOf("Tailor"), groups = listOf("Useful"))); m.save(Contact(id = "bin2", name = Name(given = "Zubin", family = "Test"), phones = listOf(Entry("9848055502", "mobile")))) }
         until("both") { m.person("bin1") != null && m.person("bin2") != null }; val zoya = m.person("bin1"); ui { m.delete(listOf("bin1", "bin2"), "2 deleted") }; until("deleted") { m.notice?.text == "2 deleted" }
@@ -474,7 +555,9 @@ class JourneyTest {
         assertTrue("WhatsApp call: did nothing with its own entry" in com.adabala.parichayalu.data.Trail.read()); ui { m.notice = null; m.delete(listOf("bin1"), "gone") }; until("gone") { m.notice?.text == "gone" }
         ui { m.notice = null; listOf("Badminton", "Book club", "Carpool", "Choir", "Clients", "Doctors", "Gym", "Landlords", "School parents", "Suppliers", "Temple", "Trekking").forEach { m.dropGroup(it) }; m.notice = null; m.home() }
         Vault.shared(app).let { v -> val kept = v.all().toSet(); assertTrue(top > 0 && v.lastChangeId() > top); val n = v.prune(System.currentTimeMillis() + 1000); assertEquals("a marked point keeps what came after it, or else only the newest is left", kept, v.all().toSet()); assertTrue("$n", n > 0); assertTrue(v.past().isNotEmpty()) }
+        }
 
+        part("10e. Small trade groups become Services, which can then be filtered by what its ") {
         // 10e. Small trade groups become Services, which can then be filtered by what its people have
         ui { listOf("Plumber" to "KPHB", "Plumber" to "Miyapur", "Electrician" to "KPHB", "Tailor" to "Miyapur", "Carpenter" to "KPHB", "Painter" to "KPHB", "Pest control" to "Nizampet").forEachIndexed { i, (g, a) -> m.save(Contact(id = "tr$i", name = Name(given = listOf("Balu", "Chandu", "Dasu", "Eswar", "Fazal", "Giri", "Hanuma")[i], family = "Naidu"), phones = listOf(Entry("984807000$i", "mobile")), addresses = listOf(com.adabala.parichayalu.core.Address(extended = a)), groups = listOf(g))) } }
         until("the finding") { m.untidy.any { it.key == "trades" && it.edits.size == 7 } }; ui { m.notice = null; m.go(Screen.Tidy) }; val at = m.untidy.single { it.key == "trades" }
@@ -482,23 +565,49 @@ class JourneyTest {
         ui { m.notice = null; m.tab(Screen.People(group = "Services")) }; sees("7 people"); shot("158-services"); rule.onNodeWithContentDescription("Sort and filter").performClick(); sees("Show 7 people"); shot("159-filter")
         tap("1 more"); rule.onNode(hasSetTextAction() and hasText("Find")).performTextInput("tail"); sees("Tailor"); shot("161-filter-more"); tap("Done"); tap("Plumber  2"); sees("Show 2 people"); tap("KPHB  1"); sees("Show 1 person"); shot("160-filter-two"); tap("Show 1 person"); sees("Balu Naidu"); assertTrue(rule.onAllNodesWithText("Chandu Naidu").fetchSemanticsNodes().isEmpty()); shot("162-filtered")
         val gone = m.people.filter { it.id.startsWith("tr") }.map { it.id }; ui { m.notice = null; m.delete(gone, "trades gone") }; until("trades gone") { m.notice?.text == "trades gone" }; ui { m.dropGroup("Services"); m.notice = null; m.home() }
+        }
 
+        part("10f. About, its three parts, and the demo, which really plays") {
         // 10f. About, its three parts, and the demo, which really plays
-        ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.home(); m.go(Screen.About) }; sees("Watch the demo"); shot("170-about"); rule.onNodeWithText("Lets you leave").performScrollTo(); shot("171-about-does")
+        ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.home(); m.go(Screen.About) }; sees("Watch the demo"); shot("170-about"); tap("Finds anyone"); sees("finds లక్ష్మి"); shot("170b-about-open"); rule.onNodeWithText("Where bigger names are ahead").performScrollTo(); shot("171-about-does")
         rule.onNodeWithText("Tips").performScrollTo().performClick(); sees("Add someone in one line"); shot("172-tips"); rule.onNodeWithText("Arrange Home by touch").performScrollTo(); shot("173-tips-end")
-        rule.onNodeWithText("How it's built").performScrollTo().performClick(); sees("Engine"); shot("174-built"); rule.onNodeWithText("AI only advises").performScrollTo(); shot("175-built-end")
+        rule.onNodeWithText("Technical").performScrollTo().performClick(); sees("Engine"); rule.onNodeWithText("No door to the internet").performScrollTo(); shot("174-built"); rule.onNodeWithText("The rest follows by itself").performScrollTo(); shot("174b-steps"); rule.onNodeWithText("The backup file").performScrollTo(); shot("174c-keys"); rule.onNodeWithText("Licence").performScrollTo(); shot("175-built-end")
         rule.onNodeWithText("Watch the demo, 1 minute").performScrollTo().performClick(); sees("Demo"); rule.onNodeWithContentDescription("Turn the music off").performClick(); rule.onNodeWithContentDescription("Turn the music on").performClick(); Thread.sleep(7000); shot("176-demo"); assertNull("it played", m.notice); ui { m.back() }; until("About again") { m.stack.last() == Screen.About }; ui { m.home() }
+        }
 
+        part("10g. Coming back finds the screen as it was left, and People keeps its list") {
         // 10g. Coming back finds the screen as it was left, and People keeps its list
         ui { m.notice = null; m.go(Screen.Settings) }; rule.onNodeWithText("Problem log").performScrollTo().performClick(); until("the log") { m.stack.last() == Screen.Log }; rule.waitForIdle(); ui { m.back() }; rule.waitForIdle()
         rule.onNodeWithText("Problem log").assertIsDisplayed(); shot("178-same-place"); ui { m.back() }; ui { m.go(Screen.Settings) }; rule.onNodeWithText("Colours and font").assertIsDisplayed()
         ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); m.browse.traits = setOf(com.adabala.parichayalu.core.Trait.entries.first()); m.home() }; val asLeft = m.browse; ui { m.openPeople() }; assertSame(asLeft, m.browse); assertEquals(1, m.browse.traits.size)
         ui { m.look("A few", setOf("anu")); m.home(); m.openPeople() }; assertSame(asLeft, m.browse); ui { m.openPeople(again = true) }; assertTrue(m.browse.traits.isEmpty()); ui { m.home() }
+        }
 
+        part("10h. Who is new, who was edited, and what doesn't count as either") {
+        // 10h. Who is new, who was edited, and what doesn't count as either
+        val began = System.currentTimeMillis(); val people = m.people.size
+        ui { m.notice = null; m.home(); m.save(Contact(id = "nw", name = Name(given = "Navya", family = "Test"), phones = listOf(Entry("9848055601", "mobile")))) }; until("she is new") { m.isNew("nw") }; assertTrue(m.stamps.getValue("nw").let { it.added >= began && it.edited == 0L })
+        ui { m.homeList.requestScrollToItem(2) }; val n = m.people.count { m.isNew(it.id) }; sees("$n new"); shot("190-home-new"); tap("$n new"); sees(if (n == 1) "1 person" else "$n people"); sees("Navya Test"); sees("New"); shot("191-only-new")
+        ui { m.go(Screen.Person("nw")) }; sees("Added today"); assertTrue("a look straight after adding doesn't count", m.isNew("nw"))
+        ui { m.save(m.person("nw")!!.copy(starred = true)) }; until("on Home") { m.person("nw")!!.starred }; ui { m.save(m.person("nw")!!.copy(starred = false)); m.notice = null }; Thread.sleep(1500); assertEquals("a star is not an edit", 0L, m.stamps.getValue("nw").edited)
+        ui { m.save(m.person("nw")!!.copy(company = "Acme"), "Changed") }; until("edited") { m.stamps.getValue("nw").edited >= began }; rule.onNodeWithText("Added today, edited today").performScrollTo(); shot("192-person-dates")
+        ui { m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); m.browse.order = com.adabala.parichayalu.core.Order.ADDED }; sees("Added today"); shot("193-recently-added"); ui { m.browse.order = com.adabala.parichayalu.core.Order.EDITED }; sees("Edited today")
+        // the edit is taken back, and so is its date; then she goes and comes back as someone already known
+        ui { m.browse.order = com.adabala.parichayalu.core.Order.NAME; m.undo(Vault.shared(app).past().first().id) }; until("not edited any more") { m.person("nw")!!.company.isEmpty() && m.stamps.getValue("nw").edited == 0L }
+        val added = m.stamps.getValue("nw").added; ui { m.delete(listOf("nw"), "gone") }; until("gone") { m.person("nw") == null }; ui { m.notice?.run?.invoke(); m.notice = null }; until("back, with her date") { m.person("nw") != null && m.stamps["nw"]?.added == added }; assertFalse(m.isNew("nw"))
+        // many at once is moving house, not meeting people
+        ui { m.saveAll((1..8).map { Contact(id = "mv$it", name = Name(given = "Mover$it")) }, "x") }; until("eight more") { (1..8).all { (m.stamps["mv$it"]?.added ?: 0) > 0 } }; assertTrue((1..8).none { m.isNew("mv$it") })
+        ui { m.delete((1..8).map { "mv$it" } + "nw", "x"); m.notice = null; m.home() }; until("as before") { m.people.size == people }
+        }
+
+        part("11. A shared card reaches the other app without the notes") {
         // 11. A shared card reaches the other app without the notes
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }
         val ravi = m.people.first { it.label == "Ravi Teja" }; ui { m.shareNames(true) }; until("sharing") { callerId("+919848000077") == "Yadagiri" && m.busy == null }; ui { m.clip(song("tone.mp3"), com.adabala.parichayalu.data.Ringer.Song("ravi-song", 60_000, true), 5_000, Whose.Person(ravi.id)) }; until("a tone for the call test") { ring("9848000002") != null }
         val card = File(app.cacheDir, "share/Anu.vcf"); val end = System.currentTimeMillis() + 15_000; while (!card.exists() && System.currentTimeMillis() < end) Thread.sleep(200)
         Thread.sleep(1500); assertTrue("9848000006" in card.readText()); assertFalse("cashews" in card.readText())
+        }
+
+        assertTrue(wrong.joinToString("\n", "${wrong.size} parts went wrong:\n"), wrong.isEmpty())
     }
 }

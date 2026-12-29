@@ -11,6 +11,7 @@ import com.adabala.parichayalu.core.ContactStore
 import com.adabala.parichayalu.core.Gone
 import com.adabala.parichayalu.core.Past
 import com.adabala.parichayalu.core.Photo
+import com.adabala.parichayalu.core.Stamp
 import com.adabala.parichayalu.core.VCard
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.io.File
@@ -30,6 +31,7 @@ class VaultLocked(cause: Throwable?) : Exception("The book could not be opened",
  */
 class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
     private val contacts = LinkedHashMap<String, Contact>()
+    private val stamps = HashMap<String, Stamp>()
 
     init {
         db.execSQL("CREATE TABLE IF NOT EXISTS contact (id TEXT PRIMARY KEY NOT NULL, card TEXT NOT NULL)")
@@ -39,6 +41,13 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         db.execSQL("CREATE TABLE IF NOT EXISTS old_photo (hash TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS change_item_contact ON change_item (contact_id, change_id)") // finding who was deleted, and when
         db.version = 1
+        val had = db.rawQuery("SELECT name FROM pragma_table_info('contact')", null).use { val s = HashSet<String>(); while (it.moveToNext()) s += it.getString(0); s }
+        // before 0.26 only the history knew when. What it still remembers is kept; the rest stays unknown
+        if ("added" !in had) inOneGo {
+            for (k in listOf("added", "edited", "fresh")) db.execSQL("ALTER TABLE contact ADD COLUMN $k INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE contact SET added = COALESCE((SELECT MIN(c.at) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = contact.id AND i.before IS NULL), 0), edited = COALESCE((SELECT MAX(c.at) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = contact.id AND i.before IS NOT NULL AND i.after IS NOT NULL), 0)")
+        }
+        db.rawQuery("SELECT id, added, edited, fresh FROM contact WHERE added > 0 OR edited > 0", null).use { while (it.moveToNext()) stamps[it.getString(0)] = Stamp(it.getLong(1), it.getLong(2), it.getInt(3) != 0) }
         val cards = ArrayList<String>()
         db.rawQuery("SELECT card FROM contact", null).use { while (it.moveToNext()) cards += it.getString(0) }
         // reading a card is the slow part, so every core helps
@@ -64,10 +73,16 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
     @Synchronized override fun get(id: String) = contacts[id]
 
     @Synchronized override fun apply(save: List<Contact>, delete: List<String>, change: Change?, dropChange: Long?) {
+        val came = change?.let { c -> save.count { c.before[it.id] == null } } ?: 0
         db.beginTransaction()
         try {
+            val dated = save.associate { x -> x.id to when {
+                change != null -> { val known = if (change.before[x.id] == null) first(x.id) else null; Stamp.after(stamps[x.id], change.before[x.id], x, change.at, came, known, known != null) }
+                dropChange != null -> Stamp(stamps[x.id]?.added?.takeIf { it > 0 } ?: first(x.id) ?: 0, lastEdit(x.id, dropChange))
+                else -> stamps[x.id] ?: Stamp()
+            } }
             delete.forEach { db.execSQL("DELETE FROM contact WHERE id = ?", arrayOf<Any>(it)) }
-            save.forEach { db.execSQL("INSERT OR REPLACE INTO contact (id, card) VALUES (?, ?)", arrayOf<Any>(it.id, write(it))) }
+            save.forEach { val s = dated.getValue(it.id); db.execSQL("INSERT OR REPLACE INTO contact (id, card, added, edited, fresh) VALUES (?, ?, ?, ?, ?)", arrayOf<Any>(it.id, write(it), s.added, s.edited, if (s.fresh) 1 else 0)) }
             change?.let { c ->
                 db.execSQL("INSERT INTO change (id, at, action) VALUES (?, ?, ?)", arrayOf<Any>(c.id, c.at, c.action))
                 (c.before.keys + c.after.keys).forEach { id ->
@@ -80,12 +95,23 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
                 db.execSQL("DELETE FROM change_item WHERE change_id = ?", arrayOf<Any>(it))
             }
             db.setTransactionSuccessful()
+            delete.forEach(stamps::remove); stamps += dated
         } finally {
             db.endTransaction()
         }
         delete.forEach(contacts::remove)
         save.forEach { contacts[it.id] = it }
     }
+
+    private fun first(id: String): Long? = db.rawQuery("SELECT MIN(c.at) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = ? AND i.before IS NULL", arrayOf(id)).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+    /** The last edit that still stands once [without] is taken back. */
+    private fun lastEdit(id: String, without: Long): Long = db.rawQuery("SELECT COALESCE(MAX(c.at), 0) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = ? AND c.id <> ? AND i.before IS NOT NULL AND i.after IS NOT NULL", arrayOf(id, without.toString())).use { it.moveToFirst(); it.getLong(0) }
+
+    /** When each person was added and last changed, for those where it is known. */
+    @Synchronized fun stamps(): Map<String, Stamp> = HashMap(stamps)
+    @Synchronized fun looked(id: String) { val s = stamps[id]?.takeIf { it.fresh } ?: return; db.execSQL("UPDATE contact SET fresh = 0 WHERE id = ?", arrayOf<Any>(id)); stamps[id] = s.copy(fresh = false) }
+    /** Dates that came with a backup. They are truer than the moment it was opened. */
+    @Synchronized fun takeStamps(from: Map<String, Stamp>) = inOneGo { from.forEach { (id, s) -> if (id in contacts) { db.execSQL("UPDATE contact SET added = ?, edited = ?, fresh = 0 WHERE id = ?", arrayOf<Any>(s.added, s.edited, id)); stamps[id] = s.copy(fresh = false) } } }
 
     override fun past(): List<Past> {
         val out = ArrayList<Past>()

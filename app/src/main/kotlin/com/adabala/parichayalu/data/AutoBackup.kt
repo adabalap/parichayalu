@@ -53,6 +53,9 @@ private class ChosenShelf(context: Context, private val tree: Uri) : Shelf {
     override fun remove(name: String) { all()[name]?.let { DocumentsContract.deleteDocument(r, it) } }
 }
 
+/** How often a backup makes itself. It never makes one when nothing has changed. */
+enum class Often(val title: String, val gap: Long) { CHANGES("After changes", 0), DAILY("Once a day", 86_400_000L), WEEKLY("Once a week", 7 * 86_400_000L) }
+
 /** Saves an encrypted copy a while after each round of changes. The passphrase itself is never stored. */
 class AutoBackup(private val context: Context) {
     private val prefs = context.getSharedPreferences("auto-backup", Context.MODE_PRIVATE)
@@ -62,12 +65,42 @@ class AutoBackup(private val context: Context) {
 
     fun turnOn(folder: Uri, key: Backup.Key) {
         if (folder.scheme == "content") context.contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        prefs.edit().clear().putString("folder", folder.toString()).putString("key", Base64.encodeToString(Vault.seal(key.toBytes()), Base64.NO_WRAP)).apply()
+        val n = keep; val o = often
+        prefs.edit().clear().putInt("keep", n).putString("often", o.name).putString("folder", folder.toString()).putString("key", Base64.encodeToString(Vault.seal(key.toBytes()), Base64.NO_WRAP)).apply()
+    }
+
+    /** How many copies stay in the folder. Whoever turned this on before there was a choice keeps the seven they had. */
+    var keep: Int
+        get() = prefs.getInt("keep", if (on) 7 else KEEP)
+        set(n) { prefs.edit().putInt("keep", n).apply() }
+    var often: Often
+        get() = Often.entries.firstOrNull { it.name == prefs.getString("often", null) } ?: Often.CHANGES
+        set(o) { prefs.edit().putString("often", o.name).apply(); context.getSystemService(JobScheduler::class.java).cancel(JOB) }
+
+    /** The folder in words, and whether it is on this phone, where a lost phone takes the backups with it. */
+    fun place(): Pair<String, Boolean>? {
+        val u = Uri.parse(prefs.getString("folder", null) ?: return null)
+        if (u.scheme == "file") return u.lastPathSegment.orEmpty() to true
+        val id = runCatching { DocumentsContract.getTreeDocumentId(u) }.getOrDefault("")
+        if (u.authority == "com.android.externalstorage.documents") { val path = id.substringAfter(':').ifEmpty { "Main folder" }; return if (id.startsWith("primary:")) path to true else "$path, on the memory card" to true }
+        val name = runCatching { context.contentResolver.query(DocumentsContract.buildDocumentUriUsingTree(u, id), arrayOf(Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()
+        val app = runCatching { context.packageManager.run { resolveContentProvider(u.authority!!, 0)?.let { getApplicationLabel(it.applicationInfo).toString() } } }.getOrNull()
+        return listOfNotNull(name, app).distinct().joinToString(", in ").ifEmpty { "The folder you chose" } to (u.authority == "com.android.providers.downloads.documents")
+    }
+
+    private fun letGo(folder: String?) = folder?.let { f -> runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(f), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
+
+    /** Another folder, with the same passphrase. Copies in the old one stay there. */
+    fun move(folder: Uri) {
+        val old = prefs.getString("folder", null); if (old == folder.toString()) return
+        if (folder.scheme == "content") context.contentResolver.takePersistableUriPermission(folder, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        prefs.edit().putString("folder", folder.toString()).remove("most").apply(); letGo(old)
     }
 
     fun turnOff() {
-        prefs.getString("folder", null)?.let { f -> runCatching { context.contentResolver.releasePersistableUriPermission(Uri.parse(f), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) } }
-        prefs.edit().clear().apply()
+        letGo(prefs.getString("folder", null))
+        val n = keep; val o = often
+        prefs.edit().clear().putInt("keep", n).putString("often", o.name).apply()
         context.getSystemService(JobScheduler::class.java).cancel(JOB)
     }
 
@@ -75,8 +108,11 @@ class AutoBackup(private val context: Context) {
     fun changed(changeId: Long) {
         if (!on || changeId == prefs.getLong("change", -1)) return
         val jobs = context.getSystemService(JobScheduler::class.java)
-        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java)).setMinimumLatency(WAIT).setOverrideDeadline(DEADLINE).setBackoffCriteria(AGAIN, JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true).build())
+        if (jobs.getPendingJob(JOB) == null) jobs.schedule(JobInfo.Builder(JOB, ComponentName(context, BackupJob::class.java)).setMinimumLatency(wait()).setOverrideDeadline(wait() + DEADLINE).setBackoffCriteria(AGAIN, JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true).build())
     }
+
+    /** A short while after a change, or when the day or week since the last one is over. */
+    private fun wait() = maxOf(WAIT, prefs.getLong("at", 0) + often.gap - System.currentTimeMillis()).coerceAtMost(often.gap + WAIT)
 
     /** True if a backup was made and read back. Slow; never call it on the main thread. */
     @Synchronized fun run(): Boolean {
@@ -92,8 +128,8 @@ class AutoBackup(private val context: Context) {
             // if the book has suddenly shrunk, keep every older copy until the person has noticed
             val most = prefs.getInt("most", 0)
             val shrunk = people.size * 2 < most
-            if (!shrunk) runCatching { shelf.names().filter { it.startsWith(PREFIX) && it.endsWith(".prchbk") }.sortedDescending().drop(KEEP).forEach(shelf::remove) }
-            prefs.edit().putString("last", LocalDate.now().toString()).putLong("change", change).putInt("most", if (shrunk) most else people.size).putBoolean("failing", false).apply()
+            if (!shrunk) runCatching { shelf.names().filter { it.startsWith(PREFIX) && it.endsWith(".prchbk") }.sortedDescending().drop(keep).forEach(shelf::remove) }
+            prefs.edit().putString("last", LocalDate.now().toString()).putLong("at", System.currentTimeMillis()).putLong("change", change).putInt("most", if (shrunk) most else people.size).putBoolean("failing", false).apply()
             Trail.note("Automatic backup: ${people.size} people" + if (shrunk) ", older copies kept because the book shrank" else "")
             true
         } catch (e: Exception) {
@@ -104,7 +140,8 @@ class AutoBackup(private val context: Context) {
     }
 
     companion object {
-        const val KEEP = 7
+        const val KEEP = 3
+        val CHOICES = listOf(3, 7, 30)
         const val PREFIX = "Parichayalu-auto-"
         private const val JOB = 1
         private const val WAIT = 15 * 60_000L

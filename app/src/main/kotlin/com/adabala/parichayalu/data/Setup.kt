@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.media.RingtoneManager
 import android.net.Uri
+import com.adabala.parichayalu.core.Stamp
 import com.adabala.parichayalu.core.Tone
 import com.adabala.parichayalu.core.Tones
 import org.json.JSONArray
@@ -17,13 +18,23 @@ object Setup {
     private val KEYS = setOf("seats", "rules", "tones", "speed", "replies", "splits", "groups", "me", "look", "hue", "mode", "across", "telugu", "font", "abroad", "country",
         "mornings", "brief", "bringIn", "fine", "notSame", "sharedFine", "refused", "joined")
     private const val NAMES = "shared-names"
+    private const val DATES = "dates"
     private fun prefs(c: Context) = c.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun write(c: Context): String {
         fun JSONObject.fill(p: SharedPreferences, keys: (String) -> Boolean) = apply { p.all.filterKeys(keys).toSortedMap().forEach { (k, v) -> when (v) {
             is Set<*> -> put(k, JSONArray(v.map { it.toString() }.sorted())); is Float -> put(k, JSONObject().put("f", v.toString())); is String, is Boolean, is Int -> put(k, v) } } }
-        return JSONObject().put("version", 1).put("settings", JSONObject().fill(prefs(c)) { it in KEYS }).put(NAMES, JSONObject().fill(c.getSharedPreferences(NAMES, Context.MODE_PRIVATE)) { true }).toString()
+        return JSONObject().put("version", 1).put("settings", JSONObject().fill(prefs(c)) { it in KEYS }).put(NAMES, JSONObject().fill(c.getSharedPreferences(NAMES, Context.MODE_PRIVATE)) { true })
+            .put(DATES, JSONObject().apply { Vault.shared(c).stamps().toSortedMap().forEach { (id, s) -> put(id, JSONArray(listOf(s.added, s.edited))) } }).toString()
     }
+
+    /** When each person was added and last changed, as a backup remembers it. */
+    fun dates(text: String): Map<String, Stamp> = if (text.isEmpty()) emptyMap() else runCatching {
+        val o = JSONObject(text).getJSONObject(DATES); val out = HashMap<String, Stamp>(); for (k in o.keys()) { val a = o.getJSONArray(k); out[k] = Stamp(a.getLong(0), a.getLong(1)) }; out
+    }.getOrDefault(HashMap())
+
+    /** Whether two hold the same settings. The dates are about people, so they don't count. */
+    fun same(a: String, b: String): Boolean = runCatching { listOf(a, b).map { JSONObject(it).apply { remove(DATES) }.toString() }.let { it[0] == it[1] } }.getOrDefault(false)
 
     /** Puts [text] in place. Lists of things already settled are added to, not replaced. Returns how many ringtones this phone doesn't have. */
     fun read(c: Context, text: String): Int {

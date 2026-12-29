@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,7 +85,7 @@ fun PeopleScreen(m: AppModel) {
         val from = if (old) m.findArchived(query) else told?.mapNotNull(m::person) ?: wish?.people ?: m.find(query).filter { p -> query.isNotBlank() || b.only?.let { p.id in it.second } ?: (group == null || group in p.groups) } // a search looks at everyone
         from.filter { m.fits(it, b.traits) }
     }
-    val found = remember(base, b.picks, b.order, m.talks, query) { if (query.isNotBlank()) base else arrange(if (b.picks.isEmpty()) base else Facets(base).fit(b.picks), b.order, m.talks) }
+    val found = remember(base, b.picks, b.order, m.talks, m.stamps, query) { if (query.isNotBlank()) base else arrange(if (b.picks.isEmpty()) base else Facets(base).fit(b.picks), b.order, m.talks, m.stamps) }
     // where we are inside a group that divides itself: Helpers, then Plumber, then KPHB
     val by = group?.takeIf { query.isBlank() && b.only == null && b.order == Order.NAME }?.let(m::splitOf).orEmpty()
     val (inside, parts) = remember(found, by, path) {
@@ -105,8 +106,8 @@ fun PeopleScreen(m: AppModel) {
             IconTap(Glyph.DELETE, "Delete", { deleting = true })
             if (old) Button({ m.bringBack(chosen); b.picked = emptySet() }, Modifier.padding(horizontal = 8.dp)) { Text("Restore") } else Button({ changing = true }, Modifier.padding(horizontal = 8.dp)) { Text("Change") }
         } else Column(Modifier.glow(c.hue(group ?: "everyone"), c.primary, reach = 165.dp).statusBarsPadding()) {
-            TextField(query, { b.query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(box), placeholder = { Text("Name, తెలుగు, or \"no group\"", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = CircleShape,
-                leadingIcon = { IconTap(Glyph.MENU, "Menu", LocalMenu.current) }, trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { b.query = "" }) else Icon(Glyph.SEARCH.icon, null) },
+            TextField(query, { b.query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).focusRequester(box).testTag("search"), placeholder = { Text("Name, తెలుగు, or \"no group\"", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true, shape = CircleShape,
+                leadingIcon = { Icon(Glyph.SEARCH.icon, null) }, trailingIcon = if (query.isNotEmpty()) ({ IconTap(Glyph.CLOSE, "Clear search", { b.query = "" }) }) else null,
                 colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent))
             if (query.isBlank()) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -167,10 +168,11 @@ fun PeopleScreen(m: AppModel) {
                 Swipe(p.label, first?.let { { m.call(ctx, p) } }, first?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(p.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Select", onLongClick = { toggle(p.id) }) { if (picked.isEmpty()) m.go(Screen.Person(p.id)) else toggle(p.id) }.semantics { if (picked.isNotEmpty()) selected = on },
-                    supportingContent = (when (b.order) { Order.COMPANY -> p.company.ifBlank { "No company" }; Order.WORK -> p.jobTitle.ifBlank { "No work" }; Order.AREA -> p.area.ifBlank { "No area" }; Order.LAST, Order.LONGEST -> m.talks.last(p)?.let { "Last call " + whenCalled(it) } ?: "Not in your call list"; Order.MOST -> m.talks.count(p).let { if (it == 1) "1 call" else "$it calls" }; else -> null }.takeIf { query.isBlank() } ?: about(p))?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+                    supportingContent = (when (b.order) { Order.COMPANY -> p.company.ifBlank { "No company" }; Order.WORK -> p.jobTitle.ifBlank { "No work" }; Order.AREA -> p.area.ifBlank { "No area" }; Order.LAST, Order.LONGEST -> m.talks.last(p)?.let { "Last call " + whenCalled(it) } ?: "Not in your call list"; Order.ADDED -> m.stamps[p.id]?.added?.takeIf { it > 0 }?.let { "Added " + dayOf(it) } ?: "Added before this was noted"; Order.EDITED -> m.stamps[p.id]?.edited?.takeIf { it > 0 }?.let { "Edited " + dayOf(it) } ?: "No edits noted"; Order.MOST -> m.talks.count(p).let { if (it == 1) "1 call" else "$it calls" }; else -> null }.takeIf { query.isBlank() } ?: about(p))?.let { t -> { Text(t, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     leadingContent = { if (on) Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.CHECK.icon, null, tint = c.scheme.onPrimary) } else Face(p, 44.dp, m.teluguLetters, if (p.id in lead) Modifier.zoom(p.id) else Modifier) },
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (m.isNew(p.id)) NewMark()
                             if (p.privacy == Privacy.PRIVATE) Icon(Glyph.LOCK.icon, "Private", Modifier.size(16.dp), tint = c.soft)
                             if (p.starred) Icon(Glyph.STAR_ON.icon, "On Home", Modifier.padding(start = 8.dp).size(18.dp), tint = c.primary)
                         }
@@ -356,6 +358,14 @@ fun Context.open(vararg options: Intent): Boolean {
     return false
 }
 
+/** "today", "yesterday" or the date, in a sentence. */
+fun dayOf(at: Long): String { val d = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate(); val now = LocalDate.now()
+    return when (d) { now -> "today"; now.minusDays(1) -> "yesterday"; else -> d.format(DateTimeFormatter.ofPattern(if (d.year == now.year) "d MMMM" else "d MMMM yyyy")) } }
+
+/** Beside someone who came in this week and hasn't been looked at yet. */
+@Composable
+fun NewMark() { val c = LocalPalette.current; Text("New", style = Type.label, color = c.scheme.onPrimaryContainer, modifier = Modifier.clip(CircleShape).background(c.scheme.primaryContainer).padding(horizontal = 10.dp, vertical = 3.dp)) }
+
 fun niceDate(iso: String): String = runCatching {
     if (iso.startsWith("--")) LocalDate.parse("2000-" + iso.drop(2)).format(DateTimeFormatter.ofPattern("d MMMM"))
     else LocalDate.parse(iso).format(DateTimeFormatter.ofPattern("d MMMM yyyy"))
@@ -463,7 +473,9 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
             }
             RingtoneRow(m, p)
             Visibility(m, p)
-            TextButton({ deleting = true }, Modifier.padding(top = 16.dp).heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.error)) { Text("Delete ${p.label}") }
+            LaunchedEffect(p.id) { m.looked(p.id) }
+            m.stamps[p.id]?.let { s -> listOfNotNull(s.added.takeIf { it > 0 }?.let { "Added " + dayOf(it) }, s.edited.takeIf { it > 0 }?.let { "edited " + dayOf(it) }).joinToString(", ").replaceFirstChar(Char::uppercase).takeIf { it.isNotEmpty() } }?.let { Text(it, style = Type.small, color = c.soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 20.dp)) }
+            TextButton({ deleting = true }, Modifier.padding(top = 8.dp).heightIn(min = 48.dp), colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.error)) { Text("Delete ${p.label}") }
         }
     }
     if (noting) NoteDialog(m, p, words) { noting = false }

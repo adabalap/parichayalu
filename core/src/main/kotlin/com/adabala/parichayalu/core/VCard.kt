@@ -303,8 +303,8 @@ object VCard {
      * [complete] adds the app's own fields (privacy, linked relations, expiry, ringtone) for backups.
      * Leave it off for files going to other apps; relations are then written in the common form.
      */
-    fun write(contacts: List<Contact>, complete: Boolean = false): String =
-        buildString { contacts.forEach { writeCard(it, complete) } }
+    fun write(contacts: List<Contact>, complete: Boolean = false, edited: (String) -> Long = { 0 }): String =
+        buildString { contacts.forEach { writeCard(it, complete, edited(it.id)) } }
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\r\n", "\n").replace("\r", "\n")
         .replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")
@@ -326,7 +326,7 @@ object VCard {
         "home fax" to "HOME,FAX", "work fax" to "WORK,FAX", "other fax" to "OTHER,FAX", "work mobile" to "WORK,CELL",
     )
 
-    private fun StringBuilder.writeCard(c: Contact, complete: Boolean) {
+    private fun StringBuilder.writeCard(c: Contact, complete: Boolean, edited: Long) {
         val taken = c.extras.map { it.group.lowercase() }.toSet()
         var item = 0
         fun labelled(name: String, value: String, label: String, primary: Boolean = false) {
@@ -343,6 +343,7 @@ object VCard {
         }
         line("BEGIN:VCARD")
         line("VERSION:3.0")
+        if (edited > 0) line("REV:" + java.time.Instant.ofEpochSecond(edited / 1000)) // the standard's own word for "last changed"
         with(c.name) { line("N:" + listOf(family, given, middle, prefix, suffix).joinToString(";") { esc(it) }) }
         line("FN:" + esc(c.label))
         if (c.nicknames.isNotEmpty()) line("NICKNAME:" + c.nicknames.joinToString(",") { esc(it) })

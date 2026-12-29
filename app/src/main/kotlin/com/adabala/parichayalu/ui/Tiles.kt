@@ -70,7 +70,7 @@ fun Tiles(m: AppModel, across: Int) {
         val gap = 10.dp
         val side = (maxWidth - gap * (across - 1)) / across
         val step = with(LocalDensity.current) { (side + gap).toPx() }
-        val rows = (order.size + across) / across // one more place, for adding
+        val rows = (order.size + across - 1) / across
         fun place(i: Int) = Offset(i % across * step, i / across * step)
         fun slot(p: Offset) = (p.y / step).toInt().coerceAtLeast(0) * across + (p.x / step).toInt().coerceIn(0, across - 1)
         Box(Modifier.fillMaxWidth().height((side + gap) * rows - gap).pointerInput(across, step) {
@@ -97,9 +97,6 @@ fun Tiles(m: AppModel, across: Int) {
                             customActions = listOfNotNull(if (i > 0) CustomAccessibilityAction("Move earlier") { m.seat(moved(order, i, i - 1)); true } else null, if (i < order.lastIndex) CustomAccessibilityAction("Move later") { m.seat(moved(order, i, i + 1)); true } else null)
                         })
                 }
-            }
-            Surface({ m.go(Screen.Members(HOME)) }, Modifier.offset { place(order.size).let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }.size(side).semantics { contentDescription = "Choose people for Home" }, shape = RoundedCornerShape(24.dp), color = Color.Transparent, border = BorderStroke(1.dp, c.line)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Glyph.ADD.icon, null, tint = c.primary) }
             }
         }
     }
