@@ -130,7 +130,8 @@ fun PeopleScreen(m: AppModel) {
         val above = 1 + (if (old) 1 else 0) + if (b.traits.isNotEmpty() || b.picks.isNotEmpty()) 1 else 0
         val starts = remember(inside, letters, above) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { inside.forEachIndexed { i, p -> putIfAbsent(Telugu.section(p.label), i + above) } } }
         val scope = rememberCoroutineScope()
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        KeysAway(state)
+        Box(Modifier.room(pad).fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(end = if (letters) 20.dp else 0.dp), state, contentPadding = PaddingValues(bottom = 88.dp)) {
             if (wish != null && told == null) item(key = "wish") { WishCard(m, wish) { b.picked = wish.people.map { it.id }.toSet() } }
             if (old && query.isBlank()) item(key = "about") { Text("Kept for reference. They stay out of every list, search and suggestion. If they call, you still see their name.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
@@ -257,7 +258,7 @@ private fun NoteDialog(m: AppModel, p: Contact, words: String, close: () -> Unit
         if (more.isEmpty()) day.takeIf { found.isNullOrEmpty() }.let { d -> m.note(p, if (d != null && at != null) When.strip(text) else text.trim(), d, if (d != null && at != null) at.toLocalTime().toString().take(5) else "") } else m.save(more.fold(p.copy(notes = p.notes + text.trim())) { c, f -> f.apply(c) }.tidy(), "Noted, with ${if (more.size == 1) "1 detail" else "${more.size} details"}")
         close()
         if (day != null && android.os.Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }, enabled = text.isNotBlank()) { Text("Save") } }, text = { Column {
+    }, enabled = text.isNotBlank()) { Text("Save") } }, text = { Column(Modifier.verticalScroll(rememberScrollState())) {
         val box = remember { FocusRequester() }; LaunchedEffect(Unit) { runCatching { box.requestFocus() } }
         Field("What to remember", text, { text = it; found = null; off = emptySet() }, Modifier.focusRequester(box), caps = KeyboardCapitalization.Sentences, lines = 3)
         found?.let { l -> if (l.isEmpty()) Text("Medha found no details to pull out. The note is kept as it is.", style = Type.small, color = LocalPalette.current.soft, modifier = Modifier.padding(top = 12.dp, start = 4.dp))
@@ -301,7 +302,7 @@ fun MembersScreen(m: AppModel, group: String) {
     var query by remember { mutableStateOf("") }
     val found = remember(query, m.people) { m.find(query) }
     Scaffold(topBar = { TopBar(if (group == HOME) "People on Home" else group, m::back, close = true) { Button({ if (group == HOME) m.seat(m.close.map { it.id }.filter { it in ids } + m.people.map { it.id }.filter { it in ids && it !in before }) else m.setMembers(group, ids); m.back() }, Modifier.padding(end = 8.dp)) { Text(if (ids.isEmpty()) "Save" else "Save ${ids.size}") } } }) { pad ->
-        Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
+        Column(Modifier.room(pad).fillMaxSize()) {
             Field("Find a name", query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             LazyColumn(Modifier.fillMaxSize()) {
                 items(found, key = { it.id }) { p ->
@@ -511,7 +512,7 @@ private fun LinkDialog(m: AppModel, p: Contact, close: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var other by remember { mutableStateOf<Contact?>(null) }
     AlertDialog(onDismissRequest = close, title = { Text(other?.let { "${it.label} is ${p.name.given.ifEmpty { p.label }}'s" } ?: "Link who?") }, confirmButton = {}, dismissButton = { TextButton(close) { Text("Cancel") } }, text = {
-        if (other == null) Column {
+        if (other == null) Column(Modifier.verticalScroll(rememberScrollState())) {
             Field("Find a name", query, { query = it })
             m.find(query).filter { it.id != p.id }.take(5).forEach { o -> ListItem({ Text(o.label) }, Modifier.clickable(role = Role.Button) { other = o }, leadingContent = { Face(o, 40.dp, m.teluguLetters) }, colors = Clear) }
         } else FlowRow(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

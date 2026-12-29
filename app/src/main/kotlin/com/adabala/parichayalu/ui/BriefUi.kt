@@ -135,7 +135,7 @@ private fun Capture(m: AppModel, said: MutableState<String>, sent: (String) -> U
         m.reconsider(t, q) { r -> if (r.people.size == 1) m.keep(r, r.people[0]) else unsure(r) }
         if (q.on.isNotEmpty() && android.os.Build.VERSION.SDK_INT >= 33 && !m.allowed(Manifest.permission.POST_NOTIFICATIONS)) bell.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    TextField(text, { text = it }, Modifier.fillMaxWidth().semantics { contentDescription = "Tell or ask" }, placeholder = { Text("Call mom in 15 mins", maxLines = 1) }, singleLine = true, shape = RoundedCornerShape(20.dp),
+    TextField(text, { text = it }, Modifier.inView(28.dp).fillMaxWidth().semantics { contentDescription = "Tell or ask" }, placeholder = { Text("Call mom in 15 mins", maxLines = 1) }, singleLine = true, shape = RoundedCornerShape(20.dp),
         trailingIcon = { IconTap(Glyph.SEND, "Remember this", ::send, tint = if (text.isBlank()) Color.White.copy(alpha = 0.6f) else Color.White) }, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
         colors = TextFieldDefaults.colors(focusedContainerColor = Color.White.copy(alpha = 0.24f), unfocusedContainerColor = Color.White.copy(alpha = 0.18f), focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White, focusedPlaceholderColor = Color.White.copy(alpha = 0.8f), unfocusedPlaceholderColor = Color.White.copy(alpha = 0.8f)))
 }

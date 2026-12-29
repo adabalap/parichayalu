@@ -95,7 +95,7 @@ fun PickScreen(m: AppModel) {
     val shown = remember(fresh, query) { if (query.isBlank()) fresh else fresh.filter { it.name.contains(query.trim(), true) } }
     Scaffold(topBar = { TopBar("Copy from this phone", m::back) { if (fresh.isNotEmpty()) Link(if (chosen.isEmpty()) "Select all" else "Select none", { off = if (chosen.isEmpty()) emptySet() else fresh.map { it.key }.toSet() }) } },
         bottomBar = { if (fresh.isNotEmpty()) BottomAppBar { Pill(if (chosen.size == 1) "Copy 1 person" else "Copy ${chosen.size} people", { m.copyFromPhone(chosen) }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), enabled = chosen.isNotEmpty() && m.busy == null) } }) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LazyColumn(Modifier.room(pad).fillMaxSize()) {
             item {
                 Text(when {
                     all == null -> "Reading names"

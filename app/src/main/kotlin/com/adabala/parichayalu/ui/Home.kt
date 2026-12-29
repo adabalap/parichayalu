@@ -35,7 +35,7 @@ fun Tabs(m: AppModel, here: Screen, top: @Composable () -> Unit = {}, content: @
             NavigationBarItem(on, go, { BadgedBox({ if (count > 0) { if (quiet) Badge(containerColor = c.scheme.tertiary) else Badge { Text("$count") } } }) { Icon(glyph.icon, null) } }, label = { Text(name) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = t.on, selectedTextColor = t.on, indicatorColor = t.fill)) }
         NavigationBar(containerColor = c.scheme.surfaceContainerLow) {
             Tab(here == Screen.Home, Glyph.HOME, "Home", c.primary) { if (here == Screen.Home) up.launch { m.homeList.animateScrollToItem(0) } else m.home() }
-            Tab(here is Screen.People, Glyph.CROWD, "People", Rainbow[5].fill) { m.tab(Screen.People()) }
+            Tab(here is Screen.People, Glyph.CROWD, "People", Rainbow[5].fill) { m.openPeople(again = here is Screen.People) }
             if (m.phoneApp) Tab(here == Screen.Calls, Glyph.CALL, "Calls", Rainbow[3].fill, m.missedNew) { m.tab(Screen.Calls) }
             Tab(here == Screen.Organise, Glyph.LIST, "Organise", Rainbow[1].fill, m.doubles + m.untidy.size, quiet = true) { m.tab(Screen.Organise) }
         }
@@ -59,7 +59,7 @@ fun HomeScreen(m: AppModel) {
         val letters = m.people.size > 25; val scope = rememberCoroutineScope(); val state = m.homeList
         val starts = remember(m.people, letters) { if (!letters) emptyMap() else LinkedHashMap<Char, Int>().apply { m.people.forEachIndexed { i, p -> putIfAbsent(com.adabala.parichayalu.core.Telugu.section(p.label), i + 3) } } }
         val low by remember { androidx.compose.runtime.derivedStateOf { state.firstVisibleItemIndex >= 2 } }
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Box(Modifier.room(pad).fillMaxSize()) {
         // one long list, so a book of thousands costs no more than what is on the screen
         LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "yours") { Column(Modifier.padding(horizontal = 16.dp)) {

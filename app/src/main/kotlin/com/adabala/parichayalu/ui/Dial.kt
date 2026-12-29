@@ -93,8 +93,8 @@ private fun phonesSame(a: String, b: String) = phones.same(a, b)
 fun CallsScreen(m: AppModel) {
     val c = LocalPalette.current
     val ctx = LocalContext.current
-    var missed by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var missed by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var removing by remember { mutableStateOf<CallBundle?>(null) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         m.loadCalls()
@@ -111,7 +111,8 @@ fun CallsScreen(m: AppModel) {
     }) { pad ->
         val list = remember(m.calls, missed, query, m.people) { val q = query.trim(); val named = if (q.isEmpty()) emptySet() else (m.find(q) + m.findArchived(q)).map { it.id }.toSet()
             m.calls.orEmpty().filter { e -> (!missed || e.kind == CallKind.MISSED) && (q.isEmpty() || m.who(e.number)?.id?.let { it in named } == true || (q.any { it.isDigit() } && Keypad.diallable(q) in e.number)) }.let { l -> bundle(l, phones) { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() } } }
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp)) {
+        val state = androidx.compose.foundation.lazy.rememberLazyListState(); KeysAway(state)
+        LazyColumn(Modifier.room(pad).fillMaxSize(), state, contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp)) {
             items(list, key = { it.latest.id }) { b ->
                 val who = m.who(b.number)
                 val said = if (who == null) m.callerOf(b.number) else null; val spam = said?.spam == true

@@ -37,7 +37,7 @@ fun AddCallScreen(m: AppModel) {
         some.filter { p -> p.phones.isNotEmpty() && p.phones.none { phones.normalize(it.value) in on } }
     }
     Scaffold(topBar = { TopBar("Add to call", ::leave, close = true) { IconTap(Glyph.KEYS, "Keypad", { m.back(); m.go(Screen.Keypad("")) }) } }) { pad ->
-        Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
+        Column(Modifier.room(pad).fillMaxSize()) {
             TextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), placeholder = { Text("Name or number") }, singleLine = true, shape = CircleShape, leadingIcon = { Icon(Glyph.SEARCH.icon, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconTap(Glyph.CLOSE, "Clear search", { query = "" }) }, colors = TextFieldDefaults.colors(focusedContainerColor = c.panel, unfocusedContainerColor = c.panel, focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent, unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent))
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {

@@ -251,10 +251,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What People is showing. */
     var browse by mutableStateOf(Browse(null)); private set
     /** Opens People on a particular few. */
-    fun look(title: String, ids: Set<String>, pick: Boolean = false) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse = Browse(null, only = title to ids).also { if (pick) it.picked = ids } }
+    fun look(title: String, ids: Set<String>, pick: Boolean = false) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE), stay = false); browse = Browse(null, only = title to ids).also { if (pick) it.picked = ids } }
     fun back() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     /** Top-level screens sit directly on Home, so Back always leads there. */
-    fun tab(s: Screen) { home(); if (s != Screen.Home) go(s) }
+    fun tab(s: Screen, stay: Boolean = true) { home(); if (s != Screen.Home) go(s); if (s is Screen.People && stay && !s.focus) lately = browse }
+    /** The list last chosen in People, as it was left. A search from Home or a passing few don't replace it. */
+    private var lately: Browse? = null
+    /** The People tab: back to where they were. [again] is a tap while already there, which starts afresh. */
+    fun openPeople(again: Boolean = false) {
+        val b = lately?.takeIf { !again && it.only == null && (it.group == null || it.group in groups) } ?: return tab(Screen.People())
+        home(); b.query = ""; b.answer = null; b.picked = emptySet(); browse = b; stack += Screen.People()
+    }
     fun home() { while (stack.size > 1) stack.removeAt(stack.lastIndex) }
     /** Goes home when work started on [from] ends, unless the person has moved on in the meantime. */
     private fun homeFrom(from: Screen) { if (stack.last() == from) home() }
@@ -383,7 +390,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** What to do with a line said to Home: a question is asked, an order to change many people becomes a rule, and anything else is returned to be kept. */
     fun hear(text: String): Cue? {
-        if (Cue.asks(text)) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)); browse.query = text.trimEnd('?', ' '); if (medhaReady && wish(browse.query)?.people.isNullOrEmpty()) askMedha(browse); return null }
+        if (Cue.asks(text)) { tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE), stay = false); browse.query = text.trimEnd('?', ' '); if (medhaReady && wish(browse.query)?.people.isNullOrEmpty()) askMedha(browse); return null }
         if (Cue.orders(text)) { if (medhaReady) writeRule(text) else go(Screen.Rules); return null }
         return Cue.read(text, people, java.time.LocalDateTime.now(), person(me))
     }

@@ -58,7 +58,7 @@ class PickActivity : ComponentActivity() {
                 var query by remember { mutableStateOf("") }
                 val rows = remember(model.people, query) { if (!model.sharing) emptyList() else model.find(query).flatMap { c -> choices(c).map { c to it } } }
                 LockGate(model) { Scaffold(topBar = { TopBar("Choose someone", ::finish, close = true) }) { pad ->
-                    Column(Modifier.padding(pad).fillMaxSize()) {
+                    Column(Modifier.room(pad).fillMaxSize()) {
                         if (model.sharing) Field("Find anyone", query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         LazyColumn(Modifier.weight(1f)) {
                             if (model.ready && rows.isEmpty()) item { Text(if (model.sharing) "Nobody here can be shared with this app." else "Turn on \"Share names with other apps\" in Parichayalu's settings first.", Modifier.padding(16.dp)) }

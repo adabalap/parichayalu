@@ -18,6 +18,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -67,13 +69,23 @@ fun AppUi(m: AppModel) {
     Box(Modifier.fillMaxSize().background(c.ground)) {
         if (m.locked) LockedScreen(m)
         else if (m.ready) androidx.compose.animation.SharedTransitionLayout { val shared = this
-        AnimatedContent(m.stack.last(), contentKey = { s -> when (s) { is Screen.Person -> "p" + s.id; is Screen.Edit -> "e" + s.contact.id + s.line; is Screen.Compare -> "c" + s.pair.ids; else -> s::class } },
-            transitionSpec = { fun top(x: Screen) = x == Screen.Home || x is Screen.People || x == Screen.Organise || x == Screen.Calls
+        // each screen keeps its place (how far it was scrolled, what was searched) until it is left by Back; the tabs always keep theirs
+        fun top(x: Screen) = x == Screen.Home || x is Screen.People || x == Screen.Organise || x == Screen.Calls
+        fun name(s: Screen) = when (s) { is Screen.Person -> "p" + s.id; is Screen.Edit -> "e" + s.contact.id + s.line; is Screen.Compare -> "c" + s.pair.ids; else -> s::class.java.name }
+        fun spot(depth: Int, s: Screen) = if (top(s)) name(s) else "$depth " + name(s)
+        val places = rememberSaveableStateHolder(); val kept = remember { HashSet<String>() }
+        val alive = m.stack.mapIndexed { i, s -> spot(i + 1, s) }
+        LaunchedEffect(alive) { val gone = kept.filter { it[0].isDigit() && it !in alive }; gone.forEach { places.removeState(it); kept -= it } }
+        AnimatedContent(m.stack.size to m.stack.last(), contentKey = { name(it.second) },
+            transitionSpec = { val (was, from) = initialState; val (now, to) = targetState
                 fun zooms(x: Screen, y: Screen) = (x == Screen.Home || x is Screen.People) && y is Screen.Person
-                if (top(initialState) && top(targetState)) fadeIn(tween(150)) togetherWith fadeOut(tween(100))
-                else if (zooms(initialState, targetState) || zooms(targetState, initialState)) fadeIn(tween(280)) togetherWith fadeOut(tween(200))
-                else (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 10 }) togetherWith fadeOut(tween(120)) }, label = "screen") { s ->
-            CompositionLocalProvider(LocalZoom provides (shared to this)) {
+                if (top(from) && top(to)) fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+                else if (zooms(from, to) || zooms(to, from)) fadeIn(tween(280)) togetherWith fadeOut(tween(200))
+                // Back goes the other way, so it feels like going back
+                else if (now < was) (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { -it / 10 }) togetherWith (fadeOut(tween(120)) + slideOutHorizontally(tween(260)) { it / 10 })
+                else (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 10 }) togetherWith fadeOut(tween(120)) }, label = "screen") { (depth, s) ->
+            val spot = spot(depth, s); SideEffect { kept += spot }
+            CompositionLocalProvider(LocalZoom provides (shared to this)) { places.SaveableStateProvider(spot) {
             when (s) {
                 Screen.Home -> if (m.everyone.isEmpty()) BringScreen(m, first = true) else HomeScreen(m)
                 is Screen.People -> PeopleScreen(m)
@@ -111,10 +123,10 @@ fun AppUi(m: AppModel) {
                 is Screen.Keypad -> KeypadScreen(m, s.number, s.asked)
                 is Screen.Members -> MembersScreen(m, s.group)
             }
-            }
+            } }
         }
         }
-        val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = if (tabbed) 92.dp else 12.dp)
+        val low = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(start = 12.dp, end = 12.dp, bottom = if (tabbed && WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) == 0) 92.dp else 12.dp)
         m.busy?.let { b -> Snackbar(low, action = { CircularProgressIndicator(Modifier.padding(end = 16.dp).size(22.dp), color = c.scheme.inversePrimary, strokeWidth = 3.dp) }) { Text(b) } }
         m.notice?.takeIf { m.busy == null }?.let { n ->
             LaunchedEffect(n) { kotlinx.coroutines.delay(if (n.action == null) 5000 else 9000); if (m.notice === n) m.notice = null }
@@ -189,7 +201,7 @@ fun PassphraseDialog(title: String, text: String, confirm: Boolean, action: Stri
     val ok = if (confirm) a.length >= Backup.MIN_PASSPHRASE && a == b else a.isNotEmpty()
     val hide = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation()
     AlertDialog(onDismissRequest = onClose, title = { Text(title) }, confirmButton = { TextButton({ onDone(a) }, enabled = ok) { Text(action) } }, dismissButton = { TextButton(onClose) { Text("Cancel") } }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text)
             OutlinedTextField(a, { a = it }, label = { Text("Passphrase") }, visualTransformation = hide, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             if (confirm) OutlinedTextField(b, { b = it }, label = { Text("Same again") }, visualTransformation = hide, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))

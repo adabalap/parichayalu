@@ -157,7 +157,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
     Scaffold(topBar = {
         TopBar(if (isNew) "Who is it?" else "Edit", ::leave, close = true) { Button({ m.keepDraft(null); if (isNew) m.save(now) { m.back(); m.go(Screen.Person(now.id)) } else m.saveEdit(base, now) { m.back() } }, Modifier.padding(end = 8.dp), enabled = now.hasContent && changed) { Text("Save") } }
     }) { pad ->
-        Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.room(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val choose = { sourcing = true }
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(104.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = Role.Button, onClick = choose).semantics { contentDescription = if (photo == null) "Add a photo" else "Change photo" }) {
@@ -169,7 +169,7 @@ fun EditScreen(m: AppModel, start: Contact, isNew: Boolean, picture: Uri? = null
                 // exactly what their page and every list will show
                 if (now.label.isNotEmpty()) Text(now.label, style = Type.head, color = c.ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp, start = 16.dp, end = 16.dp).semantics { contentDescription = "Shown as ${now.label}" })
             }
-            if (isNew && !start.hasContent || isNew && start.phones.isNotEmpty() && start.label == start.phones[0].value) Panel {
+            if (isNew && !start.hasContent || isNew && start.phones.isNotEmpty() && start.label == start.phones[0].value) Panel(Modifier.inView(12.dp, listOf(reading, better, line.isBlank()))) {
                 Line(Glyph.EDIT, "All in one line", line, ::fill, caps = KeyboardCapitalization.Words, wraps = true)
                 Text(if (line.isBlank()) "Like: Ravi plumber KPHB 98480 00077. You can paste a message or an email signature too." else summary(put).ifEmpty { "Keep going: work, area, company or number" }, style = Type.small, color = if (line.isBlank()) c.soft else c.primary, modifier = Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
                 if (reading) Row(Modifier.padding(start = 20.dp, end = 16.dp, bottom = 14.dp).semantics { liveRegion = LiveRegionMode.Polite }, verticalAlignment = Alignment.CenterVertically) {

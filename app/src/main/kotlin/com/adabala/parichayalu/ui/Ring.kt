@@ -133,7 +133,7 @@ private fun WhoseScreen(m: AppModel, back: () -> Unit, onPick: (Whose) -> Unit) 
     val people = remember(query, m.people) { m.find(query) }
     androidx.activity.compose.BackHandler(onBack = back)
     Scaffold(topBar = { TopBar("Who is it for?", back) }) { pad ->
-        Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
+        Column(Modifier.room(pad).fillMaxSize()) {
             Field("Find a name or group", query, { query = it }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             LazyColumn {
                 items(m.groups.filter { it.contains(query.trim(), true) }, key = { "g$it" }) { g -> ListItem({ Text(g) }, Modifier.clickableRow { onPick(Whose.Group(g)) }, supportingContent = { Text("Everyone in this group") }, leadingContent = { Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Icon(Glyph.TAG.icon, null, tint = LocalPalette.current.soft) } }, colors = Clear) }

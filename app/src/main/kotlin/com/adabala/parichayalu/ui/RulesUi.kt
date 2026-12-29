@@ -40,9 +40,9 @@ private fun <T> Menu(now: String, options: List<T>, name: (T) -> String, modifie
 @Composable
 fun RulesScreen(m: AppModel) {
     val c = LocalPalette.current
-    var words by remember { mutableStateOf("") }
+    var words by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     Scaffold(Modifier.glow(), containerColor = Color.Transparent, topBar = { TopBar("Rules", m::back, clear = true) { Button({ m.go(Screen.Rule(Rule(newId(), listOf(Test(Field.NAME, How.STARTS)), listOf(Step(Do.MOVE, spot = Spot.GROUP))))) }, Modifier.padding(end = 8.dp)) { Text("New rule") } } }) { pad ->
-        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.room(pad).fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { Text("A rule changes everyone it fits. You see each change before it happens.", style = Type.body, color = c.soft, modifier = Modifier.padding(horizontal = 8.dp)) }
             if (m.medhaReady) item { Panel { Column(Modifier.padding(16.dp)) {
                 Field("Say it in your own words", words, { words = it }, caps = KeyboardCapitalization.Sentences, lines = 3)
@@ -76,7 +76,7 @@ fun RuleScreen(m: AppModel, start: Rule) {
     fun step(i: Int, s: Step) { r = r.copy(steps = r.steps.toMutableList().also { it[i] = s }) }
     val n = result?.let { if (r.deletes) it.first else it.second.size } ?: 0
     Scaffold(topBar = { TopBar("Rule", m::back, close = true) { Button({ m.back(); if (keep) m.keepRule(r) else if (m.rules.any { it.id == r.id }) m.dropRule(r.id); if (n > 0) m.runRule(r) else m.notice = Notice("Rule kept. It fits nobody right now") }, Modifier.padding(end = 8.dp), enabled = missing == null && (n > 0 || keep)) { Text(if (n > 0) "Next" else "Keep") } } }) { pad ->
-        Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+        Column(Modifier.room(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Section(if (r.tests.isEmpty()) "Everyone" else "People whose") {
                 r.tests.forEachIndexed { i, t -> Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,7 +198,7 @@ fun MedhaScreen(m: AppModel) {
     LaunchedEffect(Unit) { m.checkMedha() }
     val on = m.medhaState == MedhaState.READY
     Scaffold(Modifier.glow(Rainbow[6].fill), containerColor = Color.Transparent, topBar = { TopBar("Medha", m::back, clear = true) }) { pad ->
-        Column(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
+        Column(Modifier.room(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp)) {
             Panel { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) { Mark(Glyph.SPARK, if (on) Rainbow[3].fill else c.soft, 48.dp); Column(Modifier.padding(start = 14.dp).weight(1f)) { Text(m.medhaState.text, style = Type.strong, color = c.ink); Text("Medha runs on this phone, at ${Medha.HOST}:${m.medhaPort}", style = Type.small, color = c.soft) } }
                 if (m.medhaState != MedhaState.OFF) Row(Modifier.padding(start = 4.dp, bottom = 4.dp)) { Link("Check again", m::checkMedha); Link("Disconnect", { m.forgetMedha() }) } }
             if (!on && invitation != null) Pill("Connect", { ask.launch(invitation) }, Modifier.fillMaxWidth().padding(top = 16.dp))

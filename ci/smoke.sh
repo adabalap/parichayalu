@@ -29,6 +29,7 @@ adb shell am force-stop $PKG; adb shell "run-as $PKG sed -i 's#<boolean name=\"l
 adb shell cmd package query-activities --brief -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2 | tee smoke/pickers.txt
 adb shell am start -W -n $PKG/.PickActivity -a android.intent.action.PICK -t vnd.android.cursor.dir/phone_v2; shot 23-pick
 . ci/calls.sh
+. ci/keys.sh
 adb shell am force-stop $PKG; adb shell cmd uimode night yes; adb shell am start -W -n $PKG/.MainActivity; shot 22-dark-home
 adb exec-out run-as $PKG cat files/trail.txt > smoke/trail.txt
 adb logcat -d > /tmp/logcat.txt

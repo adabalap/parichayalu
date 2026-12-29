@@ -53,8 +53,22 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -184,6 +198,36 @@ fun Section(title: String, modifier: Modifier = Modifier, content: @Composable C
     Panel(content = content)
 }
 
+/** The room a screen has: between its bars, and above the keyboard while that is open. */
+fun Modifier.room(pad: androidx.compose.foundation.layout.PaddingValues): Modifier = padding(pad).consumeWindowInsets(pad).imePadding()
+
+/**
+ * Keeps what is being typed in above the keyboard, with [below] of what follows it, so the next box or an answer can be seen too.
+ * It looks again when the keyboard changes height, and when [again] changes.
+ */
+@Composable
+fun Modifier.inView(below: Dp = 72.dp, again: Any? = null): Modifier {
+    val ask = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var on by remember { mutableStateOf(false) }
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val keys = WindowInsets.ime; val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(on, again) {
+        if (on) snapshotFlow { keys.getBottom(density) }.collectLatest { h ->
+            kotlinx.coroutines.delay(60) // the keyboard slides; the last height is the one that counts
+            if (h > 0) ask.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, size.width.toFloat(), size.height + with(density) { below.toPx() }))
+        }
+    }
+    return bringIntoViewRequester(ask).onSizeChanged { size = it }.onFocusChanged { on = it.hasFocus }
+}
+
+/** Dragging a list means looking, not typing, so the keyboard makes room. */
+@Composable
+fun KeysAway(list: androidx.compose.foundation.lazy.LazyListState) {
+    val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val dragged by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragged) { if (dragged) keys?.hide() }
+}
+
 /** Text fields without boxes or underlines: the panel they sit on is the shape. */
 @Composable
 private fun bare(ground: Color) = androidx.compose.material3.TextFieldDefaults.colors(focusedContainerColor = ground, unfocusedContainerColor = ground, disabledContainerColor = ground,
@@ -191,16 +235,16 @@ private fun bare(ground: Color) = androidx.compose.material3.TextFieldDefaults.c
 
 @Composable
 fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1) =
-    androidx.compose.material3.TextField(value, onChange, modifier.fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, minLines = lines, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+    androidx.compose.material3.TextField(value, onChange, modifier.inView().fillMaxWidth(), label = { Text(label) }, singleLine = lines == 1, minLines = lines, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         colors = bare(LocalPalette.current.panel), keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
 
 /** One line of a form: an icon for the first of its kind, the words, and whatever belongs at the end. [clear] empties it, or takes the line away, by its minus. */
 @Composable
 fun Line(glyph: Glyph?, label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text, caps: KeyboardCapitalization = KeyboardCapitalization.None, lines: Int = 1, wraps: Boolean = false, clear: (() -> Unit)? = null, end: @Composable RowScope.() -> Unit = {}) =
-    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.Row(Modifier.inView(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.padding(start = 20.dp).size(24.dp)) { if (glyph != null) Icon(glyph.icon, null, tint = LocalPalette.current.soft) }
         androidx.compose.material3.TextField(value, onChange, Modifier.weight(1f), label = { Text(label) }, singleLine = !wraps, minLines = lines, colors = bare(Color.Transparent),
-            keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard))
+            keyboardOptions = KeyboardOptions(capitalization = caps, keyboardType = keyboard, imeAction = if (wraps) androidx.compose.ui.text.input.ImeAction.Default else androidx.compose.ui.text.input.ImeAction.Next))
         end()
         if (clear != null) IconTap(Glyph.MINUS, "Remove ${label.lowercase()}", clear, tint = LocalPalette.current.soft)
     }
