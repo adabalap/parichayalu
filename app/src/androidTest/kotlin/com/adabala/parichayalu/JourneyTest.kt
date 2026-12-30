@@ -635,7 +635,7 @@ class JourneyTest {
         val empty = used(); val vault = Vault.shared(app)
         // each one is different, as real ones are
         for (b in 0 until 20) { val some = (0 until 50).map { i -> val n = b * 50 + i; Contact(id = "ph$n", name = Name(given = "Photo", family = "%04d".format(n)), phones = listOf(Entry("97%08d".format(n), "mobile")), photo = Photo(android.util.Base64.encodeToString(looks[n % 12] + byteArrayOf((n shr 8).toByte(), n.toByte()), android.util.Base64.NO_WRAP))) }; ui { m.saveAll(some, "Imported") }; until("batch $b") { vault.get("ph${b * 50 + 49}") != null } }
-        until("all of them") { m.people.count { it.id.startsWith("ph") } == 1000 }; assertTrue("only marks are held", m.people.filter { it.id.startsWith("ph") }.all { it.photo!!.away }); ui { m.clearHistory() }; until("a clean history") { m.busy == null }; ui { m.notice = null }
+        until("all of them") { m.people.count { it.id.startsWith("ph") } == 1000 }; until("only marks are held") { m.people.filter { it.id.startsWith("ph") }.all { it.photo!!.away } }; ui { m.clearHistory() }; until("a clean history") { m.busy == null }; ui { m.notice = null }
         assertNotNull("the pictures outlive the history", m.person("ph999")!!.photo!!.full()); val full = used(); val size = looks[0].size / 1024
         val began = System.nanoTime(); val again = Vault.open(app); val took = (System.nanoTime() - began) / 1_000_000; assertEquals(vault.all().toSet(), again.all().toSet())
         val report = File(app.getExternalFilesDir(null), "shots/photos.txt"); report.appendText("1000 of $size KB: ${full - empty} MB more held, opened in $took ms, heap limit ${Runtime.getRuntime().maxMemory() shr 20} MB\n"); assertTrue("${full - empty} MB for $size KB each", full - empty < 60)
