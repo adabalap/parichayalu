@@ -161,8 +161,8 @@ fun PassphraseDialog(title: String, text: String, confirm: Boolean, action: Stri
     AlertDialog(onDismissRequest = onClose, title = { Text(title) }, confirmButton = { TextButton({ onDone(a) }, enabled = ok) { Text(action) } }, dismissButton = { TextButton(onClose) { Text("Cancel") } }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(text)
-            OutlinedTextField(a, { a = it }, label = { Text("Passphrase") }, visualTransformation = hide, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-            if (confirm) OutlinedTextField(b, { b = it }, label = { Text("Same again") }, visualTransformation = hide, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            OutlinedTextField(a, { a = it }, label = { Text("Passphrase") }, visualTransformation = hide, singleLine = !show, maxLines = 3, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            if (confirm) OutlinedTextField(b, { b = it }, label = { Text("Same again") }, visualTransformation = hide, singleLine = !show, maxLines = 3, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             if (problem != null) Text(problem, style = Type.small)
             Row { TextButton({ show = !show }) { Text(if (show) "Hide" else "Show") }; if (confirm) TextButton({ a = Backup.suggest(words()); b = ""; show = true }) { Text("Suggest six words") } }
             if (confirm && show && a.count { it == ' ' } == 5) Text("Write them down now, then type them again above. Nobody can bring them back for you.", style = Type.small)

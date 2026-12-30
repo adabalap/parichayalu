@@ -1252,7 +1252,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun removeCalls(ids: List<Long>) = work(null) { withContext(Dispatchers.IO) { log.remove(ids) }; loadCalls() }
     fun lastDialled(): String? = calls?.firstOrNull { it.kind == CallKind.OUTGOING }?.number
     private var numbers: Map<String, Contact> = emptyMap()
-    fun who(number: String): Contact? = numbers[phones.normalize(number)]
+    /** The map is made in the background, so the person it names is looked up afresh. */
+    fun who(number: String): Contact? = numbers[phones.normalize(number)]?.let { person(it.id) }
 
     // ---------- you ----------
     var me by mutableStateOf(prefs.getString("me", null)); private set
