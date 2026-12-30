@@ -302,9 +302,10 @@ object VCard {
     /**
      * [complete] adds the app's own fields (privacy, linked relations, expiry, ringtone) for backups.
      * Leave it off for files going to other apps; relations are then written in the common form.
+     * [marks] leaves a photo that is kept elsewhere as its mark. That only means something to our own database.
      */
-    fun write(contacts: List<Contact>, complete: Boolean = false, edited: (String) -> Long = { 0 }): String =
-        buildString { contacts.forEach { writeCard(it, complete, edited(it.id)) } }
+    fun write(contacts: List<Contact>, complete: Boolean = false, marks: Boolean = false, edited: (String) -> Long = { 0 }): String =
+        buildString { contacts.forEach { writeCard(if (marks) it else it.full(), complete, edited(it.id)) } }
 
     private fun esc(s: String) = s.replace("\\", "\\\\").replace("\r\n", "\n").replace("\r", "\n")
         .replace("\n", "\\n").replace(",", "\\,").replace(";", "\\;")

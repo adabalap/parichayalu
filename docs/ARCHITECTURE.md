@@ -153,6 +153,20 @@ A small model is good at reading a question and poor at searching a book, so `Br
 
 The screen shows the clues. Leaving one out searches again without the model. Notes are read by the model only for questions about something that happened, only for people who already fit, and the answer says so. `Wish` handles plain questions first, so most need no model at all.
 
+## Photos
+
+A photo is far heavier than everything else about a person. The book in memory holds only a mark for each, the SHA-256 of the picture, and `Vault` keeps the picture itself in its encrypted database, once, however many versions of a person refer to it. `ContactStore.hold` puts a picture away; `Photo.full()` brings it back. Anything that leaves the app (a vCard, a share, a backup) gets the picture, because `VCard.write` fetches it unless told `marks = true`. The screen reads a picture the first time it shows, and a small cache keeps it at about the size it is drawn at.
+
+A backup fetches one picture at a time, and is checked by opening it and comparing people a few at a time.
+
+## A copy in the cloud
+
+The app has no way onto the internet, and that stays so. "Send a copy to the cloud" makes the usual encrypted backup and hands the file to the app the person picks. Whoever holds a copy can go on guessing at the passphrase, so a new one needs 16 characters, and the app can suggest six words from the 2,048 of the BIP-39 English list (MIT licence).
+
+## Two SIMs
+
+The choice is a slot, 1 or 2, kept with the person as `X-CALL-SIM`. If there is no such SIM in the phone, Android's own setting decides.
+
 ## Notes during a call
 
 `CallNotes` is the choice: closed until tapped (the default), always, or never. `Remember` in `ui/InCall.kt` draws them, and only runs when the phone and the book are unlocked and the number belongs to one person.

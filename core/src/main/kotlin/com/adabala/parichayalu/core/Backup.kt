@@ -25,6 +25,7 @@ object Backup {
     private val MAGIC = "PRCHBK01".toByteArray()
     private const val HEADER = 41
     private const val SETUP = "SETUP:"
+    private const val CHUNK = 1 shl 20
     const val ITERATIONS = 600_000
     const val MIN_PASSPHRASE = 10
 
@@ -36,6 +37,15 @@ object Backup {
         constructor(saved: ByteArray) : this(saved.copyOf(16), saved.copyOfRange(16, 48)) { require(saved.size == 48) }
         fun toBytes() = salt + key
     }
+
+    /** What is wrong with a new passphrase, or null. Whoever has a copy can go on guessing, so a short one is no use. An old backup opens whatever its passphrase. */
+    fun weak(p: String): String? = when {
+        p.length < 16 -> "Use at least 16 characters. Five or six random words are easier to write down than symbols."
+        p.lowercase().filter { !it.isWhitespace() }.toSet().size < 8 -> "That repeats itself too much. Try a few random words."
+        else -> null
+    }
+    /** Six words nobody chose. */
+    fun suggest(words: List<String>): String { val r = SecureRandom(); return List(6) { words[r.nextInt(words.size)] }.joinToString(" ") }
 
     fun keyFor(passphrase: CharArray): Key {
         if (passphrase.size < MIN_PASSPHRASE) throw BackupException("Use a passphrase of at least $MIN_PASSPHRASE characters")
@@ -49,18 +59,28 @@ object Backup {
     fun create(contacts: List<Contact>, passphrase: CharArray, setup: String = ""): ByteArray = create(contacts, keyFor(passphrase), setup)
 
     fun create(contacts: List<Contact>, with: Key, setup: String = ""): ByteArray {
-        val tidy = contacts.map { it.tidy() }
         val salt = with.salt
         val nonce = ByteArray(12).also(SecureRandom()::nextBytes)
         val header = ByteBuffer.allocate(HEADER).put(MAGIC).putInt(ITERATIONS).put(salt).put(nonce).put(0).array()
-        val body = ("COUNT:${contacts.size}\r\n" + (if (setup.isEmpty()) "" else SETUP + java.util.Base64.getEncoder().encodeToString(setup.toByteArray()) + "\r\n") + VCard.write(tidy, complete = true)).toByteArray()
         val key = SecretKeySpec(with.key, "AES")
-        val cipher = cipher(Cipher.ENCRYPT_MODE, key, nonce, header)
-        val file = ByteArrayOutputStream().apply { write(header); write(cipher.doFinal(body)) }.toByteArray()
+        // photos are fetched one person at a time, and nothing big is held longer than it is needed
+        val file = seal(body(contacts, setup), key, nonce, header)
         // A backup nobody has opened is a guess, so open it before saying it worked.
-        val check = read(file, key, nonce, header)
-        if (check.contacts != tidy || check.setup != setup) throw BackupException("The backup did not match your contacts, so it was not saved")
+        var n = 0; var same = true
+        val said = read(file, key, nonce, header) { got -> got.forEach { c -> if (same) same = n < contacts.size && c == contacts[n].tidy().full(); n++ } }
+        if (!same || n != contacts.size || said != setup) throw BackupException("The backup did not match your contacts, so it was not saved")
         return file
+    }
+
+    private fun body(contacts: List<Contact>, setup: String): ByteArray = ByteArrayOutputStream().apply {
+        write(("COUNT:${contacts.size}\r\n" + if (setup.isEmpty()) "" else SETUP + java.util.Base64.getEncoder().encodeToString(setup.toByteArray()) + "\r\n").toByteArray())
+        contacts.forEach { write(VCard.write(listOf(it.tidy()), complete = true).toByteArray()) }
+    }.toByteArray()
+
+    private fun seal(body: ByteArray, key: SecretKeySpec, nonce: ByteArray, header: ByteArray): ByteArray {
+        val cipher = cipher(Cipher.ENCRYPT_MODE, key, nonce, header); val file = header.copyOf(HEADER + cipher.getOutputSize(body.size))
+        val n = cipher.doFinal(body, 0, body.size, file, HEADER)
+        return if (HEADER + n == file.size) file else file.copyOf(HEADER + n)
     }
 
     fun open(file: ByteArray, passphrase: CharArray): List<Contact> = openAll(file, passphrase).contacts
@@ -73,21 +93,30 @@ object Backup {
         if (iterations !in 100_000..10_000_000) throw BackupException("This backup is damaged")
         val salt = ByteArray(16).also { buffer.get(it) }
         val nonce = ByteArray(12).also { buffer.get(it) }
-        return read(file, key(passphrase, salt, iterations), nonce, header)
+        val all = ArrayList<Contact>(); val setup = read(file, key(passphrase, salt, iterations), nonce, header) { all += it }
+        return Opened(all, setup)
     }
 
-    private fun read(file: ByteArray, key: SecretKeySpec, nonce: ByteArray, header: ByteArray): Opened {
+    /** Hands over the people a few at a time, and returns the setup. */
+    private fun read(file: ByteArray, key: SecretKeySpec, nonce: ByteArray, header: ByteArray, onPeople: (List<Contact>) -> Unit): String {
         val body = try {
-            String(cipher(Cipher.DECRYPT_MODE, key, nonce, header).doFinal(file, HEADER, file.size - HEADER))
+            cipher(Cipher.DECRYPT_MODE, key, nonce, header).doFinal(file, HEADER, file.size - HEADER)
         } catch (_: AEADBadTagException) {
             throw BackupException("Wrong passphrase, or the backup is damaged")
         }
-        val expected = body.substringBefore("\r\n").removePrefix("COUNT:").toIntOrNull()
-        var rest = body.substringAfter("\r\n"); var setup = ""
-        if (rest.startsWith(SETUP)) { setup = runCatching { String(java.util.Base64.getDecoder().decode(rest.substringBefore("\r\n").removePrefix(SETUP))) }.getOrDefault(""); rest = rest.substringAfter("\r\n", "") }
-        val result = VCard.read(rest)
-        if (result.contacts.size != expected) throw BackupException("The backup holds $expected contacts but ${result.contacts.size} could be read")
-        return Opened(result.contacts, setup)
+        var at = 0
+        fun line(): String { var e = at; while (e < body.size && body[e] != '\n'.code.toByte()) e++; return String(body, at, e - at).trimEnd('\r').also { at = minOf(e + 1, body.size) } }
+        val expected = line().removePrefix("COUNT:").toIntOrNull(); var setup = ""
+        val mark = SETUP.toByteArray(); if (body.size - at > mark.size && mark.indices.all { body[at + it] == mark[it] }) setup = runCatching { String(java.util.Base64.getDecoder().decode(line().removePrefix(SETUP))) }.getOrDefault("")
+        var n = 0; val end = "\nEND:VCARD\r\n".toByteArray()
+        while (at < body.size) {
+            // up to the end of a card, once there is enough to be worth reading
+            var e = minOf(at + CHUNK, body.size)
+            while (e < body.size && !(e >= end.size && end.indices.all { body[e - end.size + it] == end[it] })) e++
+            val got = VCard.read(String(body, at, e - at)).contacts; n += got.size; onPeople(got); at = e
+        }
+        if (n != expected) throw BackupException("The backup holds $expected contacts but $n could be read")
+        return setup
     }
 
     /** Deliberately slow, so guessing passphrases is expensive. */

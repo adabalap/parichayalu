@@ -114,6 +114,9 @@ class AutoBackup(private val context: Context) {
     /** A short while after a change, or when the day or week since the last one is over. */
     private fun wait() = maxOf(WAIT, prefs.getLong("at", 0) + often.gap - System.currentTimeMillis()).coerceAtMost(often.gap + WAIT)
 
+    /** A backup of [people] that the same passphrase opens. */
+    fun seal(people: List<com.adabala.parichayalu.core.Contact> = Vault.shared(context).all()): ByteArray = Backup.create(people, Backup.Key(Vault.unseal(Base64.decode(prefs.getString("key", null), Base64.DEFAULT))), Setup.write(context))
+
     /** True if a backup was made and read back. Slow; never call it on the main thread. */
     @Synchronized fun run(): Boolean {
         val folder = Uri.parse(prefs.getString("folder", null) ?: return false)
@@ -124,7 +127,7 @@ class AutoBackup(private val context: Context) {
             if (people.isEmpty()) return false // an empty book must never push out good backups
             val shelf = if (folder.scheme == "file") PlainShelf(File(folder.path!!)) else ChosenShelf(context, folder)
             shelf.put(PREFIX + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss")) + ".prchbk",
-                Backup.create(people, Backup.Key(Vault.unseal(Base64.decode(prefs.getString("key", null), Base64.DEFAULT))), Setup.write(context)))
+                seal(people))
             // if the book has suddenly shrunk, keep every older copy until the person has noticed
             val most = prefs.getInt("most", 0)
             val shrunk = people.size * 2 < most

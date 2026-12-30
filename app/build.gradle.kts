@@ -11,8 +11,8 @@ android {
         applicationId = "com.adabala.parichayalu"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.27.0"
+        versionCode = 29
+        versionName = "0.28.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {

@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import com.adabala.parichayalu.core.Change
+import com.adabala.parichayalu.core.Album
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.ContactBook
 import com.adabala.parichayalu.core.ContactStore
@@ -40,33 +41,40 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         // A photo in the history is kept once, however many changes the person was part of. Without this, one change to everyone doubled the book
         db.execSQL("CREATE TABLE IF NOT EXISTS old_photo (hash TEXT PRIMARY KEY NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL)")
         db.execSQL("CREATE INDEX IF NOT EXISTS change_item_contact ON change_item (contact_id, change_id)") // finding who was deleted, and when
-        db.version = 1
+        val was = db.version; db.version = 2
         val had = db.rawQuery("SELECT name FROM pragma_table_info('contact')", null).use { val s = HashSet<String>(); while (it.moveToNext()) s += it.getString(0); s }
         // before 0.26 only the history knew when. What it still remembers is kept; the rest stays unknown
         if ("added" !in had) inOneGo {
             for (k in listOf("added", "edited", "fresh")) db.execSQL("ALTER TABLE contact ADD COLUMN $k INTEGER NOT NULL DEFAULT 0")
             db.execSQL("UPDATE contact SET added = COALESCE((SELECT MIN(c.at) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = contact.id AND i.before IS NULL), 0), edited = COALESCE((SELECT MAX(c.at) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = contact.id AND i.before IS NOT NULL AND i.after IS NOT NULL), 0)")
         }
+        if (was == 1) runCatching { putPhotosAway() }.onFailure { Trail.fault("putting photos away", it) } // if it fails, they simply stay where they were
         db.rawQuery("SELECT id, added, edited, fresh FROM contact WHERE added > 0 OR edited > 0", null).use { while (it.moveToNext()) stamps[it.getString(0)] = Stamp(it.getLong(1), it.getLong(2), it.getInt(3) != 0) }
         val cards = ArrayList<String>()
         db.rawQuery("SELECT card FROM contact", null).use { while (it.moveToNext()) cards += it.getString(0) }
         // reading a card is the slow part, so every core helps
         cards.parallelStream().map { java.util.Optional.ofNullable(read(it)) }.collect(java.util.stream.Collectors.toList()).forEach { o -> o.ifPresent { c -> contacts[c.id] = c } }
+        Album.open = ::photo
     }
 
-    private fun write(c: Contact) = VCard.write(listOf(c), complete = true)
+    /** Before 0.28 each card carried its photo, so opening the book read every picture into memory. */
+    private fun putPhotosAway() = inOneGo {
+        val ids = ArrayList<String>(); db.rawQuery("SELECT id FROM contact WHERE instr(card, 'PHOTO;ENCODING') > 0", null).use { while (it.moveToNext()) ids += it.getString(0) }
+        ids.forEach { id -> db.rawQuery("SELECT card FROM contact WHERE id = ?", arrayOf(id)).use { if (it.moveToFirst()) read(it.getString(0)) else null }?.let { db.execSQL("UPDATE contact SET card = ? WHERE id = ?", arrayOf<Any>(write(hold(it)), id)) } }
+        if (ids.isNotEmpty()) Trail.note("Photos: ${ids.size} put away")
+    }
+
+    private fun photo(hash: String): Photo? = runCatching { db.rawQuery("SELECT data, type FROM old_photo WHERE hash = ?", arrayOf(hash)).use { if (it.moveToFirst()) Photo(it.getString(0), it.getString(1)) else null } }.getOrNull()
+
+    private fun write(c: Contact) = VCard.write(listOf(c), complete = true, marks = true)
     private fun read(card: String?): Contact? = card?.let { VCard.read(it).contacts.singleOrNull().also { c -> if (c == null) Trail.note("A stored record could not be read") } }
 
-    /** A version for the history: its photo is set aside, and the card only points at it. */
-    private fun writePast(c: Contact): String {
-        val p = c.photo; if (p == null || p.base64.isEmpty()) return write(c)
+    /** Puts a photo away and leaves its mark. The same picture is stored once, however many versions of a person have it. */
+    override fun hold(c: Contact): Contact {
+        val p = c.photo; if (p == null || p.base64.isEmpty()) return c
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest((p.type + ":" + p.base64).toByteArray()).joinToString("") { "%02x".format(it) }
         db.execSQL("INSERT OR IGNORE INTO old_photo (hash, type, data) VALUES (?, ?, ?)", arrayOf<Any>(hash, p.type, p.base64))
-        return write(c.copy(photo = Photo(uri = PAST + hash)))
-    }
-    private fun readPast(card: String?): Contact? {
-        val c = read(card) ?: return null; val hash = c.photo?.uri?.takeIf { it.startsWith(PAST) }?.removePrefix(PAST) ?: return c
-        return c.copy(photo = db.rawQuery("SELECT data, type FROM old_photo WHERE hash = ?", arrayOf(hash)).use { if (it.moveToFirst()) Photo(it.getString(0), it.getString(1)) else null })
+        return c.copy(photo = Photo(uri = Album.MARK + hash))
     }
 
     @Synchronized override fun all() = contacts.values.toList()
@@ -82,12 +90,12 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
                 else -> stamps[x.id] ?: Stamp()
             } }
             delete.forEach { db.execSQL("DELETE FROM contact WHERE id = ?", arrayOf<Any>(it)) }
-            save.forEach { val s = dated.getValue(it.id); db.execSQL("INSERT OR REPLACE INTO contact (id, card, added, edited, fresh) VALUES (?, ?, ?, ?, ?)", arrayOf<Any>(it.id, write(it), s.added, s.edited, if (s.fresh) 1 else 0)) }
+            save.forEach { val s = dated.getValue(it.id); db.execSQL("INSERT OR REPLACE INTO contact (id, card, added, edited, fresh) VALUES (?, ?, ?, ?, ?)", arrayOf<Any>(it.id, write(hold(it)), s.added, s.edited, if (s.fresh) 1 else 0)) }
             change?.let { c ->
                 db.execSQL("INSERT INTO change (id, at, action) VALUES (?, ?, ?)", arrayOf<Any>(c.id, c.at, c.action))
                 (c.before.keys + c.after.keys).forEach { id ->
                     db.execSQL("INSERT INTO change_item (change_id, contact_id, before, after) VALUES (?, ?, ?, ?)",
-                        arrayOf<Any?>(c.id, id, c.before[id]?.let(::writePast), c.after[id]?.let(::writePast)))
+                        arrayOf<Any?>(c.id, id, c.before[id]?.let { write(hold(it)) }, c.after[id]?.let { write(hold(it)) }))
                 }
             }
             dropChange?.let {
@@ -100,7 +108,7 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
             db.endTransaction()
         }
         delete.forEach(contacts::remove)
-        save.forEach { contacts[it.id] = it }
+        save.forEach { contacts[it.id] = hold(it) }
     }
 
     private fun first(id: String): Long? = db.rawQuery("SELECT MIN(c.at) FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.contact_id = ? AND i.before IS NULL", arrayOf(id)).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
@@ -136,8 +144,8 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
         val after = LinkedHashMap<String, Contact>()
         db.rawQuery("SELECT contact_id, before, after FROM change_item WHERE change_id = ?", arrayOf(id.toString())).use {
             while (it.moveToNext()) {
-                if (!it.isNull(1)) readPast(it.getString(1))?.let { c -> before[c.id] = c }
-                if (!it.isNull(2)) readPast(it.getString(2))?.let { c -> after[c.id] = c }
+                if (!it.isNull(1)) read(it.getString(1))?.let { c -> before[c.id] = c }
+                if (!it.isNull(2)) read(it.getString(2))?.let { c -> after[c.id] = c }
             }
         }
         return db.rawQuery("SELECT at, action FROM change WHERE id = ?", arrayOf(id.toString())).use {
@@ -152,7 +160,7 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
     @Synchronized override fun gone(since: Long): List<Gone> {
         val out = ArrayList<Gone>()
         db.rawQuery("SELECT i.before, c.at FROM change_item i JOIN change c ON c.id = i.change_id WHERE i.after IS NULL AND i.before IS NOT NULL AND c.at >= ? AND c.action <> 'Merged' AND i.change_id = (SELECT MAX(change_id) FROM change_item WHERE contact_id = i.contact_id) ORDER BY c.at DESC", arrayOf(since.toString()))
-            .use { while (it.moveToNext()) readPast(it.getString(0))?.takeIf { c -> c.id !in contacts }?.let { c -> out += Gone(c, it.getLong(1)) } }
+            .use { while (it.moveToNext()) read(it.getString(0))?.takeIf { c -> c.id !in contacts }?.let { c -> out += Gone(c, it.getLong(1)) } }
         return out
     }
 
@@ -178,20 +186,20 @@ class Vault private constructor(private val db: SQLiteDatabase) : ContactStore {
     /** Photos no version points at any more. A card folds long lines, so they are joined up before looking. */
     private fun dropPhotos() {
         val all = HashSet<String>(); db.rawQuery("SELECT hash FROM old_photo", null).use { while (it.moveToNext()) all += it.getString(0) }; if (all.isEmpty()) return
-        val mark = Regex(Regex.escape(PAST) + "([0-9a-f]{64})"); val used = HashSet<String>()
+        val mark = Regex(Regex.escape(Album.MARK) + "([0-9a-f]{64})"); val used = HashSet<String>()
         db.rawQuery("SELECT before, after FROM change_item", null).use { while (it.moveToNext()) for (i in 0..1) if (!it.isNull(i)) mark.find(it.getString(i).replace("\r\n ", "").replace("\r\n\t", ""))?.let { m -> used += m.groupValues[1] } }
+        db.rawQuery("SELECT card FROM contact", null).use { while (it.moveToNext()) mark.find(it.getString(0).replace("\r\n ", "").replace("\r\n\t", ""))?.let { m -> used += m.groupValues[1] } } // the pictures people have now
         (all - used).forEach { db.execSQL("DELETE FROM old_photo WHERE hash = ?", arrayOf<Any>(it)) }
     }
 
     /** Deleted people and old versions live on in the history until it is cleared. */
     fun clearHistory() {
-        db.execSQL("DELETE FROM change_item"); db.execSQL("DELETE FROM change"); db.execSQL("DELETE FROM old_photo"); db.execSQL("VACUUM")
+        inOneGo { db.execSQL("DELETE FROM change_item"); db.execSQL("DELETE FROM change"); dropPhotos() }; db.execSQL("VACUUM")
     }
 
     companion object {
         private const val ALIAS = "parichayalu-book"
         private const val DB = "book.db"
-        private const val PAST = "past-photo:"
 
         @Volatile private var live: Vault? = null
 

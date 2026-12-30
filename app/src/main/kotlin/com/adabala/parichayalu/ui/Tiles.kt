@@ -106,7 +106,7 @@ fun Tiles(m: AppModel, across: Int) {
 private fun Tile(p: Contact, telugu: Boolean, across: Int, modifier: Modifier) {
     val palette = LocalPalette.current
     val tint = remember(p.id, palette) { palette.calm(p.id) }
-    val photo = rememberPhoto(p)
+    val photo = rememberPhoto(p, 360)
     Box(modifier.background(tint.fill)) {
         if (photo != null) {
             Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

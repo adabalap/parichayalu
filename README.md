@@ -23,6 +23,8 @@ A private contacts app for Android. Your people live in an encrypted book on you
 - **Goes back to any point.** Undo one change, or return the whole book to a moment you marked. Going back can be undone too.
 - **Calls people their own way.** WhatsApp for those abroad, or a choice for each person, with the time where they are.
 - **Finds by asking.** "Who can fix a leaking tap in Miyapur" becomes Work: Plumber, Area: Miyapur. Medha only reads the question; the book finds who fits, so nobody is made up. Each part can be left out with a tap.
+- **Two SIMs, handled.** Choose a SIM for each person, or for one call. With several numbers, choose the main one.
+- **A safe copy anywhere.** An encrypted backup can go to Dropbox, Drive or any other app, and the app itself never goes online.
 - **Notes during a call, on your terms.** Who they are in a line, a reminder with a Done button, and your notes one tap away. Never on a locked phone.
 - **Birthdays and wedding anniversaries.** One line for a couple, with the years, and a message ready to send.
 - **One line is enough.** "Ravi plumber KPHB 98480 00077" becomes a person.

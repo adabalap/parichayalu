@@ -71,7 +71,7 @@ fun BriefPanel(m: AppModel) {
                     act.title, { when (act) { Deed.CALL -> m.call(ctx, i.contact); Deed.WRITE -> writing = i.contact; else -> m.go(Screen.Person(i.contact.id)) } }, done = { m.done(i.contact, i.what) }, open = { m.go(Screen.Person(i.contact.id)) }))
             }
             is Insight.Missed -> { val who = i.contact?.let(::name) ?: m.nameOf(i.number); val n = if (i.times == 1) "Missed call" else "${i.times} missed calls"
-                add(Item(who, "$n, ${whenCalled(i.at)}", i.contact, "$n from $who, ${whenCalled(i.at)}", Glyph.MISSED, Red, "Call back", { Line.call(ctx, i.number) }, aside = aside)) }
+                add(Item(who, "$n, ${whenCalled(i.at)}", i.contact, "$n from $who, ${whenCalled(i.at)}", Glyph.MISSED, Red, "Call back", { m.dial(ctx, i.number) }, aside = aside)) }
             is Insight.Quiet -> add(Item("You haven't spoken to ${name(i.contact)} for ${i.days} days", if (i.usually <= 1) "You usually talk every day" else "You usually talk every ${i.usually} days", i.contact, "Hasn't spoken to ${name(i.contact)} for ${i.days} days, usually every ${i.usually}", Glyph.CALL, Green, "Call", { m.call(ctx, i.contact) }, aside = aside))
             is Insight.Unsaved -> add(Item(m.nameOf(i.number), "${i.times} calls this month, not in your book", null, null, Glyph.ADD, Violet, "Save", { m.go(Screen.Edit(m.stranger(i.number), isNew = true)) }, aside = aside))
         } }

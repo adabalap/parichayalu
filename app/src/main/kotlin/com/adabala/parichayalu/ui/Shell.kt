@@ -130,7 +130,7 @@ fun AppUi(m: AppModel) {
             Snackbar(low.semantics { liveRegion = LiveRegionMode.Polite }, action = n.action?.let { a -> { TextButton({ m.notice = null; n.run() }, colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.inversePrimary)) { Text(a) } } },
                 dismissAction = { IconTap(Glyph.CLOSE, "Dismiss", { m.notice = null }) }) { Text(n.text) }
         }
-        m.sealed?.let { PassphraseDialog("Open your backup", "Type the passphrase you chose when you made it.", confirm = false, action = "Restore", { m.restore(it) }) { m.sealed = null } }
+        m.sealed?.let { PassphraseDialog("Open your backup", "Type the passphrase you chose when you made it.", confirm = false, action = "Restore", onDone = { m.restore(it) }) { m.sealed = null } }
         if (m.offered != null) Ask("Bring back your settings too?", "This backup also remembers who is on Home, your rules, ringtones, speed dial, replies and colours. They replace the ones you have now.", "Bring back", m::takeOffered) { m.offered = null }
     }
 }
@@ -151,12 +151,12 @@ private fun LockedScreen(m: AppModel) {
 }
 
 @Composable
-fun PassphraseDialog(title: String, text: String, confirm: Boolean, action: String, onDone: (String) -> Unit, onClose: () -> Unit) {
+fun PassphraseDialog(title: String, text: String, confirm: Boolean, action: String, words: () -> List<String> = { emptyList() }, onDone: (String) -> Unit, onClose: () -> Unit) {
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
     var show by remember { mutableStateOf(false) }
-    val problem = when { a.isEmpty() || !confirm -> null; a.length < Backup.MIN_PASSPHRASE -> "Use at least ${Backup.MIN_PASSPHRASE} characters. A few random words work well."; b.isNotEmpty() && a != b -> "The two don't match yet"; else -> null }
-    val ok = if (confirm) a.length >= Backup.MIN_PASSPHRASE && a == b else a.isNotEmpty()
+    val problem = when { a.isEmpty() || !confirm -> null; Backup.weak(a) != null -> Backup.weak(a); b.isNotEmpty() && a != b -> "The two don't match yet"; else -> null }
+    val ok = if (confirm) Backup.weak(a) == null && a == b else a.isNotEmpty()
     val hide = if (show) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation()
     AlertDialog(onDismissRequest = onClose, title = { Text(title) }, confirmButton = { TextButton({ onDone(a) }, enabled = ok) { Text(action) } }, dismissButton = { TextButton(onClose) { Text("Cancel") } }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,7 +164,8 @@ fun PassphraseDialog(title: String, text: String, confirm: Boolean, action: Stri
             OutlinedTextField(a, { a = it }, label = { Text("Passphrase") }, visualTransformation = hide, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             if (confirm) OutlinedTextField(b, { b = it }, label = { Text("Same again") }, visualTransformation = hide, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             if (problem != null) Text(problem, style = Type.small)
-            TextButton({ show = !show }) { Text(if (show) "Hide" else "Show") }
+            Row { TextButton({ show = !show }) { Text(if (show) "Hide" else "Show") }; if (confirm) TextButton({ a = Backup.suggest(words()); b = ""; show = true }) { Text("Suggest six words") } }
+            if (confirm && show && a.count { it == ' ' } == 5) Text("Write them down now, then type them again above. Nobody can bring them back for you.", style = Type.small)
         }
     })
 }
@@ -187,6 +188,7 @@ private fun OrganiseScreen(m: AppModel) {
     var passphrase by remember { mutableStateOf<String?>(null) }
     var asking by remember { mutableStateOf(false) }
     var autoAsking by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val p = m.folderPass; m.folderPass = null
         if (uri != null) { if (p != null) m.autoBackUp(uri, p) else m.notice = Notice("Android closed the app while you were choosing. Please try again.") }
@@ -232,6 +234,7 @@ private fun OrganiseScreen(m: AppModel) {
                     if (m.autoPlace?.second == true) Text("This folder is on the phone itself, so a lost phone takes the backups with it. Choose a folder that syncs elsewhere, or copy a backup off the phone now and then.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 }
                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Back up now", { asking = true }, Modifier.weight(1.3f), enabled = m.people.isNotEmpty()); Pill("Restore", { open.launch(arrayOf("*/*")) }, Modifier.weight(1f), solid = false) }
+                if (m.people.isNotEmpty()) { val at = LocalContext.current; Go("Send a copy to the cloud", if (m.autoOn) "Dropbox, Drive or any other app. It's encrypted with your automatic backup passphrase." else "Dropbox, Drive or any other app. It's encrypted first.", Glyph.OUT, { if (m.autoOn) m.sendBackup(at, null) else sending = true }) }
             }
             Section("Edit in Excel") {
                 Go("Save an Excel file", "Everyone, one row each. Edit it on a computer or here.", Glyph.GRID, { exports.getValue(Export.EXCEL).launch(Export.EXCEL.file) })
@@ -248,8 +251,10 @@ private fun OrganiseScreen(m: AppModel) {
             }
         }
     }
-    if (autoAsking) PassphraseDialog("Choose a passphrase", "It opens every automatic backup. Write it down somewhere safe, away from this phone. Next, choose a folder. One that syncs elsewhere protects you if the phone is lost.", confirm = true, action = "Next", { p -> autoAsking = false; m.folderPass = p; folder.launch(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")) }) { autoAsking = false }
-    if (asking) PassphraseDialog("Choose a passphrase", "You'll need it to open this backup. Write it down somewhere safe.", confirm = true, action = "Next", { p -> asking = false; passphrase = p; saveBackup.launch("Parichayalu-${LocalDate.now()}.prchbk") }) { asking = false }
+    val ctx = LocalContext.current
+    if (sending) PassphraseDialog("Choose a passphrase", "You'll need it to open this copy. Write it down somewhere other than where the copy goes.", confirm = true, action = "Next", { m.words }, { p -> sending = false; m.sendBackup(ctx, p) }) { sending = false }
+    if (autoAsking) PassphraseDialog("Choose a passphrase", "It opens every automatic backup. Write it down somewhere safe, away from this phone. Next, choose a folder. One that syncs elsewhere protects you if the phone is lost.", confirm = true, action = "Next", { m.words }, { p -> autoAsking = false; m.folderPass = p; folder.launch(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents")) }) { autoAsking = false }
+    if (asking) PassphraseDialog("Choose a passphrase", "You'll need it to open this backup. Write it down somewhere safe.", confirm = true, action = "Next", { m.words }, { p -> asking = false; passphrase = p; saveBackup.launch("Parichayalu-${LocalDate.now()}.prchbk") }) { asking = false }
 }
 
 @Composable

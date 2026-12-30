@@ -79,6 +79,17 @@ object Hub {
         if (other != null) t.call.conference(other) else if (t.can(Call.Details.CAPABILITY_MERGE_CONFERENCE)) t.call.mergeConference()
     }
 
+    /** A SIM in its slot, 1 or 2. */
+    class Card(val slot: Int, val name: String, val handle: PhoneAccountHandle?)
+    /** Tests on a phone with one SIM put two here. */
+    internal var pretend: List<Card>? = null
+    fun cards(context: Context): List<Card> = pretend ?: runCatching {
+        val t = context.getSystemService(TelecomManager::class.java); val radio = context.getSystemService(android.telephony.TelephonyManager::class.java)
+        t.callCapablePhoneAccounts.mapNotNull { h -> t.getPhoneAccount(h)?.takeIf { it.hasCapabilities(android.telecom.PhoneAccount.CAPABILITY_SIM_SUBSCRIPTION) }?.let { a ->
+            val slot = if (android.os.Build.VERSION.SDK_INT >= 30) runCatching { android.telephony.SubscriptionManager.getSlotIndex(radio.getSubscriptionId(h)) }.getOrDefault(-1) else -1
+            Triple(slot, a.label?.toString().orEmpty(), h) } }.sortedBy { it.first }.mapIndexed { i, (slot, name, h) -> Card(if (slot >= 0) slot + 1 else i + 1, name, h) }
+    }.getOrDefault(emptyList())
+
     fun sims(context: Context): List<Pair<PhoneAccountHandle, String>> = runCatching {
         val t = context.getSystemService(TelecomManager::class.java)
         t.callCapablePhoneAccounts.map { h -> h to (t.getPhoneAccount(h)?.label?.toString()?.ifBlank { null } ?: "SIM") }

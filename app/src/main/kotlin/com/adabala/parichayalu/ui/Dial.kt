@@ -62,7 +62,8 @@ fun KeypadScreen(m: AppModel, start: String, asked: Long = 0, names: Boolean = t
     var typed by remember(start, asked) { mutableStateOf(Keypad.diallable(start)) }
     val pad = remember(m.people, names) { if (names) Keypad(m.people) else null }
     val found = remember(pad, typed) { pad?.find(typed).orEmpty() }
-    fun call(n: String) { if (n.isNotEmpty()) { if (Line.call(ctx, n)) typed = "" else m.notice = Notice("This device can't make calls") } }
+    var sim by remember { mutableStateOf<Int?>(null) }; LaunchedEffect(Unit) { m.readSims() } // for this call only
+    fun call(n: String) { if (n.isNotEmpty()) { if (m.dial(ctx, n, sim)) { typed = ""; sim = null } else m.notice = Notice("This device can't make calls") } }
     Scaffold(topBar = { TopBar("", onBack, close = true) { if (names && typed.length > 2 && found.none { phonesSame(it.number, typed) }) Link("Save number", { m.go(Screen.Edit(Contact(phones = listOf(Entry(typed, "mobile"))), isNew = true)) }) } }) { area ->
         Column(Modifier.padding(area).fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
@@ -76,6 +77,11 @@ fun KeypadScreen(m: AppModel, start: String, asked: Long = 0, names: Boolean = t
                 if (typed.isNotEmpty()) Box(Modifier.size(48.dp).clip(CircleShape).combinedClickable(role = Role.Button, onLongClickLabel = "Clear", onLongClick = { typed = "" }) { typed = typed.dropLast(1) }.semantics { contentDescription = "Delete digit" }, contentAlignment = Alignment.Center) { Icon(Glyph.BACKSPACE.icon, null, tint = c.soft) }
                 else Spacer(Modifier.width(48.dp))
             }
+            if (m.sims.isNotEmpty()) Box {
+                var open by remember { mutableStateOf(false) }; val now = sim ?: if (names) m.who(typed)?.sim else null
+                AssistChip({ open = true }, { Text(simName(m, now)) }, trailingIcon = { Icon(Glyph.DOWN.icon, null, Modifier.size(18.dp)) }, modifier = Modifier.semantics { contentDescription = "Call from ${simName(m, now)}" })
+                DropdownMenu(open, { open = false }) { m.sims.forEach { s -> DropdownMenuItem({ Text(simName(m, s.slot)) }, { sim = s.slot; open = false }) } }
+            }
             Keys(Modifier.widthIn(max = 340.dp), onLong = { k ->
                 val fast = if (typed.isEmpty()) m.speed[k] else null
                 when { k == '0' && typed.isEmpty() -> typed = "+"; fast != null -> call(fast); k in '2'..'9' && typed.isEmpty() && names -> m.go(Screen.Speed(k)); else -> typed += k }
@@ -84,6 +90,9 @@ fun KeypadScreen(m: AppModel, start: String, asked: Long = 0, names: Boolean = t
         }
     }
 }
+
+/** "SIM 1, Airtel". Without a choice, Android's own setting decides. */
+fun simName(m: AppModel, slot: Int?): String = m.sims.firstOrNull { it.slot == slot }?.let { "SIM ${it.slot}" + if (it.name.isBlank()) "" else ", ${it.name}" } ?: "Phone's usual SIM"
 
 private val phones get() = Phones() // home can change
 private fun phonesSame(a: String, b: String) = phones.same(a, b)
@@ -119,12 +128,12 @@ fun CallsScreen(m: AppModel) {
                 val name = who?.label ?: m.nameOf(b.number)
                 val bad = b.latest.kind == CallKind.MISSED
                 val number = b.number.ifEmpty { null }
-                Swipe(name, number?.let { n -> { Line.call(ctx, n); Unit } }, number?.let { n -> { ctx.write(n); Unit } }) {
+                Swipe(name, number?.let { n -> { m.dial(ctx, n); Unit } }, number?.let { n -> { ctx.write(n); Unit } }) {
                 ListItem({ Text(name + if (b.entries.size > 1) " (${b.entries.size})" else "", maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (bad || spam) c.scheme.error else c.ink) },
                     Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Remove", onLongClick = { removing = b }) { if (who != null) m.go(Screen.Person(who.id)) else if (spam || b.number.isEmpty()) removing = b else m.go(Screen.Edit(m.stranger(b.number), isNew = true)) },
                     supportingContent = { Row(verticalAlignment = Alignment.CenterVertically) { Arrow(b.latest.kind); Text(listOfNotNull(whenCalled(b.latest.at), if (who?.archived == true) "archived" else null, b.latest.seconds.takeIf { it > 0 }?.let(::clock), if (said != null && !spam && said.name.isNotEmpty()) "tap to save" else null).joinToString(", "), Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
                     leadingContent = { if (who != null) Face(who, 44.dp, m.teluguLetters) else Surface(Modifier.size(44.dp), CircleShape, if (spam) Color(0xFFD93025) else c.panel) { Box(contentAlignment = Alignment.Center) { Icon((if (spam) Glyph.BLOCK else Glyph.PERSON).icon, null, tint = if (spam) Color.White else c.soft) } } },
-                    trailingContent = { if (b.number.isNotEmpty()) IconTap(Glyph.CALL, "Call $name", { if (!Line.call(ctx, b.number)) m.notice = Notice("This device can't make calls") }, tint = c.primary) }, colors = Clear)
+                    trailingContent = { if (b.number.isNotEmpty()) IconTap(Glyph.CALL, "Call $name", { if (!m.dial(ctx, b.number)) m.notice = Notice("This device can't make calls") }, tint = c.primary) }, colors = Clear)
                 }
             }
             if (m.calls != null && list.isEmpty()) item { Text(if (query.isNotBlank()) "No calls match." else if (missed) "No missed calls." else "No calls yet.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }

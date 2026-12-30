@@ -196,7 +196,7 @@ object ContactsCsv {
         val rows = list.map { c ->
             val birthday = c.dates.firstOrNull()?.takeIf { it.label == "birthday" }?.value.orEmpty()
             listOf(c.name.given, c.name.middle, c.name.family, c.name.prefix, c.name.suffix, c.nicknames.joinToString(", "), c.displayName,
-                c.company, c.jobTitle, c.departments.firstOrNull().orEmpty(), birthday, c.notes.joinToString("\n"), c.photo?.uri.orEmpty(),
+                c.company, c.jobTitle, c.departments.firstOrNull().orEmpty(), birthday, c.notes.joinToString("\n"), c.photo?.takeIf { !it.away }?.uri.orEmpty(),
                 (c.groups + "* myContacts" + (if (c.starred) listOf("* starred") else emptyList())).joinToString(MULTI)) +
                 pairs(c.emails, emails) + pairs(c.phones, phones) +
                 (0 until addresses).flatMap { i -> (c.addresses.getOrNull(i) ?: Address()).let {

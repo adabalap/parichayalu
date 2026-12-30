@@ -168,6 +168,7 @@ fun AskCard(m: AppModel, b: Browse, nobody: Boolean) {
                 a.read && n > 0 -> "From your notes. Medha can misread them."
                 since != null -> "Your phone's call list only goes back to ${niceDate(java.time.Instant.ofEpochMilli(since).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())}."
                 a.text.isNotEmpty() -> a.text
+                n == 0 -> "Tap a part to leave it out, and the book looks again."
                 else -> "Medha read the question, and your book found the people. Tap a part to leave it out."
             }, style = Type.small, color = c.soft, modifier = Modifier.padding(top = 6.dp))
         }

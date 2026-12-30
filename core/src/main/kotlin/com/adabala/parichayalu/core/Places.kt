@@ -58,6 +58,12 @@ private const val BY = "X-CALL-BY"
 /** Null when nobody chose, so the rule for their country decides. */
 val Contact.callBy: Way? get() = extras.firstOrNull { it.name == BY }?.let { e -> Way.entries.firstOrNull { it.name == e.value } }
 fun Contact.withCallBy(w: Way?) = copy(extras = extras.filter { it.name != BY } + listOfNotNull(w?.let { RawProperty(BY, emptyList(), it.name) }))
+private const val SIM = "X-CALL-SIM"
+/** The SIM slot to call them from, 1 or 2. Null leaves it to the phone. */
+val Contact.sim: Int? get() = extras.firstOrNull { it.name == SIM }?.value?.toIntOrNull()
+fun Contact.withSim(n: Int?) = copy(extras = extras.filter { it.name != SIM } + listOfNotNull(n?.let { RawProperty(SIM, emptyList(), "$it") }))
+/** Makes [number] the one to use first. */
+fun Contact.withMain(number: String) = copy(phones = phones.map { it.copy(primary = it.value == number) })
 /** The number to use first. */
 val Contact.main: String? get() = (phones.firstOrNull { it.primary } ?: phones.firstOrNull())?.value
 

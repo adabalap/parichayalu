@@ -28,6 +28,8 @@ interface ContactStore {
     /** Lets go of changes older than [before], but never of anything after a marked point, or going back to it would stop working. */
     fun prune(before: Long): Int
     fun lastChangeId(): Long
+    /** [c] as this store would keep it, so it can be compared with what is here. A photo may be put away and leave its mark. */
+    fun hold(c: Contact): Contact = c
 }
 
 class MemoryStore : ContactStore {
@@ -68,7 +70,7 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
     fun history(): List<Past> = store.past()
 
     private fun commit(action: String, save: List<Contact>, delete: List<String> = emptyList()): Long? {
-        val tidy = save.map { it.tidy() }.filter { it.hasContent && store.get(it.id) != it }
+        val tidy = save.map { store.hold(it.tidy()) }.filter { it.hasContent && store.get(it.id) != it }
         val ids = tidy.map { it.id } + delete
         val before = ids.mapNotNull { store.get(it) }.associateBy { it.id }
         if (tidy.isEmpty() && delete.none { it in before }) return null
@@ -100,7 +102,7 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
         val renamed = HashMap<String, String>()
         val fresh = contacts.mapNotNull { c ->
             when {
-                store.get(c.id) == c.tidy() -> null
+                store.get(c.id) == store.hold(c.tidy()) -> null
                 store.get(c.id) != null || !seen.add(c.id) -> c.copy(id = Contact().id).also { n -> if (seen.add(c.id)) renamed[c.id] = n.id }
                 else -> c
             }

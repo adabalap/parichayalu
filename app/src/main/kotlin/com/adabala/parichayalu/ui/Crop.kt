@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.adabala.parichayalu.core.Photo
+import com.adabala.parichayalu.core.full
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,7 +95,7 @@ fun faceIn(b: Bitmap): Triple<Float, Float, Float>? = runCatching {
 private fun turned(b: Bitmap) = Bitmap.createBitmap(b, 0, 0, b.width, b.height, Matrix().apply { postRotate(90f) }, true)
 
 /** A photo already on someone, for another go at it. */
-fun opened(p: Photo): Bitmap? = runCatching { Base64.decode(p.base64, Base64.DEFAULT).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+fun opened(p: Photo): Bitmap? = runCatching { Base64.decode(p.full()!!.base64, Base64.DEFAULT).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
 
 @Suppress("DEPRECATION")
 fun load(context: android.content.Context, uri: Uri): Bitmap = if (Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->

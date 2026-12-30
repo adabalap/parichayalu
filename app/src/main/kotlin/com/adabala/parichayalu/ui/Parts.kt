@@ -87,6 +87,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.adabala.parichayalu.core.Contact
+import com.adabala.parichayalu.core.away
+import com.adabala.parichayalu.core.full
 import com.adabala.parichayalu.core.Telugu
 
 /** Material shapes the core icon set doesn't have. */
@@ -140,23 +142,33 @@ enum class Glyph(val icon: ImageVector) {
     HANGUP(HangUp), MIC_OFF(MicOff), KEYS(Dots), SPEAKER(Loud), HEADSET(Headset), PAUSE(Bars), MERGE(Fork), BACKSPACE(Rub), NOTE(Note), TURN(Turn), GRID(Grid), PLAY(Icons.Outlined.PlayArrow), PAINT(Paint), SPARK(Spark), FILTER(Funnel), FLAG(Pennant), TICKS(Ticks), VIDEO(Camera), IN(CameIn), OUT(WentOut), MISSED(NotTaken), BLOCK(Barred), FLIP(Mirror), WHOLE(Frame), PHOTO(Lens), PICTURE(Gallery), MINUS(Minus), INFO(Icons.Outlined.Info), QR(Code), MUTED(Hush), BELL(Bell)
 }
 
-private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24 * 1024 * 1024) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
+private val Photos = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>((Runtime.getRuntime().maxMemory() / 8).coerceIn(16L shl 20, 64L shl 20).toInt()) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
 
-/** Their photo, or null while it is being read. Kept in memory so lists scroll without a hitch. */
+/**
+ * Their photo, or null while it is being read. It is read from the book the first time it shows, and kept at about the size it is
+ * drawn at, so a long list scrolls without a hitch and without holding every picture. [px] is that size; 0 is the whole picture.
+ */
 @Composable
-fun rememberPhoto(c: Contact): androidx.compose.ui.graphics.ImageBitmap? {
-    val code = c.photo?.base64?.takeIf { it.isNotEmpty() } ?: return null
-    return androidx.compose.runtime.produceState(Photos.get(code), code) {
-        if (value == null || Photos.get(code) == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { Base64.decode(code, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap() } }.getOrNull() }?.also { Photos.put(code, it) }
-    }.value
+fun rememberPhoto(c: Contact, px: Int = 0): androidx.compose.ui.graphics.ImageBitmap? {
+    val photo = c.photo?.takeIf { it.base64.isNotEmpty() || it.away } ?: return null
+    val near = when { px == 0 -> 0; px <= 160 -> 160; px <= 360 -> 360; else -> 0 } // a few sizes, so the same picture isn't kept many times over
+    val key = photo.uri + photo.base64 + "@" + near
+    val shown = androidx.compose.runtime.produceState(Photos.get(key), key) { value = Photos.get(key) ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { picture(photo, near) }?.also { Photos.put(key, it) } }
+    return shown.value
 }
+
+private fun picture(p: com.adabala.parichayalu.core.Photo, px: Int): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+    val bytes = Base64.decode(p.full()!!.base64, Base64.DEFAULT); val how = BitmapFactory.Options()
+    if (px > 0) { how.inJustDecodeBounds = true; BitmapFactory.decodeByteArray(bytes, 0, bytes.size, how); how.inJustDecodeBounds = false; var n = 1; while (minOf(how.outWidth, how.outHeight) / (n * 2) >= px) n *= 2; how.inSampleSize = n }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, how).asImageBitmap()
+}.getOrNull()
 
 /** A person's circle: their photo, or their first letter on their own colour. */
 @Composable
 fun Face(c: Contact, size: Dp, telugu: Boolean, modifier: Modifier = Modifier, bright: Boolean = false) {
     val palette = LocalPalette.current
     val p = remember(c.id, palette, bright) { if (bright) palette.of(c.id) else palette.calm(c.id) }
-    val photo = rememberPhoto(c)
+    val photo = rememberPhoto(c, with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() })
     Box(modifier.size(size).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(p.fill, Color.White, if (palette.dark) 0.06f else 0.22f), p.fill))).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
         if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text(Telugu.initial(c.label, telugu), color = p.on, style = Type.strong, fontWeight = FontWeight.Medium, fontSize = (size.value * 0.4f).sp, lineHeight = size.value.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)

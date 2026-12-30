@@ -196,7 +196,7 @@ class JourneyTest {
         part("5d. Crop: the middle of a wide picture, then its left edge") {
         // 5d. Crop: the middle of a wide picture, then its left edge
         val wide = Bitmap.createBitmap(1600, 800, Bitmap.Config.ARGB_8888).apply { android.graphics.Canvas(this).run { drawColor(android.graphics.Color.rgb(40, 90, 160)); drawRect(0f, 0f, 400f, 800f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(200, 60, 60) }); drawCircle(800f, 330f, 170f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(240, 200, 170) }); drawOval(560f, 520f, 1040f, 1100f, android.graphics.Paint().apply { color = android.graphics.Color.rgb(250, 190, 60) }) } }
-        fun at(p: Photo, x: Int, y: Int) = android.util.Base64.decode(p.base64, 0).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.let { assertEquals(720, it.width); it.getPixel(x, y) }
+        fun at(p: Photo, x: Int, y: Int) = android.util.Base64.decode(p.full()!!.base64, 0).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }.let { assertEquals(720, it.width); it.getPixel(x, y) }
         assertTrue(android.graphics.Color.blue(at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f), 20, 20)) > 120); assertTrue(android.graphics.Color.red(at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 500f, 0f), 20, 20)) > 150)
         // straightened, it still covers the square; whole, both ends are there; and no colour is no colour
         fun px(t: com.adabala.parichayalu.ui.Touch, x: Int, y: Int): Int = at(com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f, t), x, y)
@@ -206,7 +206,7 @@ class JourneyTest {
         px(T.copy(colour = -1f), 20, 20).let { assertTrue("grey", kotlin.math.abs(android.graphics.Color.red(it) - android.graphics.Color.blue(it)) < 12) }; assertTrue("lighter", android.graphics.Color.green(px(T.copy(light = 1f), 20, 20)) > android.graphics.Color.green(px(T, 20, 20)) + 20)
         val picture = File(app.cacheDir, "wide.png").also { f -> f.outputStream().use { wide.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         var cropped: Photo? = null; val old = m.person("anu")!!
-        ui { m.save(old.copy(photo = com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f).also { cropped = it })) }; until("a photo") { com.adabala.parichayalu.data.Vault.shared(app).get("anu")?.photo == cropped }
+        ui { m.save(old.copy(photo = com.adabala.parichayalu.ui.crop(wide, 1000f, 1f, 0f, 0f).also { cropped = it })) }; until("a photo") { com.adabala.parichayalu.data.Vault.shared(app).get("anu")?.photo?.full() == cropped }
         ui { m.home(); m.go(Screen.Edit(m.people.first { it.label == "Meera Nair" }, false, Uri.fromFile(picture))) }; until("the crop screen") { rule.onAllNodesWithText("Use photo").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(1500)
         rule.onNodeWithContentDescription("Photo. Pinch to zoom, drag to move").performTouchInput { pinch(center.copy(x = center.x - 80f), center.copy(x = center.x - 200f), center.copy(x = center.x + 80f), center.copy(x = center.x + 200f)); swipeRight(centerX, centerX + 400f) }; shot("47-crop"); rule.onNodeWithText("Light").performClick(); rule.onNodeWithContentDescription("Light").performTouchInput { swipe(center, center.copy(x = center.x + 160f), 200) }; shot("47b-light"); rule.onNodeWithText("Start again").performClick(); rule.onNodeWithContentDescription("Whole").performClick(); shot("47c-whole"); rule.onNodeWithContentDescription("Whole").performClick(); rule.onNodeWithContentDescription("Flip").performClick(); rule.onNodeWithContentDescription("Flip").performClick(); rule.onNodeWithContentDescription("Photo. Pinch to zoom, drag to move").performTouchInput { pinch(center.copy(x = center.x - 80f), center.copy(x = center.x - 200f), center.copy(x = center.x + 80f), center.copy(x = center.x + 200f)); swipeRight(centerX, centerX + 400f) }; tap("Use photo"); shot("48-cropped"); tap("Save")
         until("Meera's photo") { m.people.first { it.label == "Meera Nair" }.photo != null }; at(m.people.first { it.label == "Meera Nair" }.photo!!, 1, 1); ui { m.save(m.people.first { it.label == "Meera Nair" }.copy(photo = null)) }
@@ -359,7 +359,7 @@ class JourneyTest {
         ui { m.goBack(mark) }; until("as it was") { m.people.map { it.id }.toSet() == calm.map { it.id }.toSet() && calm.all { m.person(it.id) == it } }; ui { m.dropGroup("Colleagues"); m.dropGroup("Nagaram HC"); m.notice = null; m.home() }
         // faults found in review stay fixed. A photo in the history comes back whole
         val face = com.adabala.parichayalu.core.Photo(android.util.Base64.encodeToString(ByteArray(30_000) { (it * 7).toByte() }, android.util.Base64.NO_WRAP)); val pic = Contact(id = "pic", name = Name(given = "Zed"), phones = listOf(Entry("9848055001", "mobile")), photo = face)
-        ui { m.save(pic); m.save(pic.copy(notes = listOf("One"))); m.delete(listOf("pic"), "Zed deleted") }; until("nobody") { m.person("pic") == null && m.notice?.action == "Undo" }; ui { m.notice!!.run() }; until("the photo back") { m.person("pic")?.photo == face && m.person("pic")!!.notes == listOf("One") }
+        ui { m.save(pic); m.save(pic.copy(notes = listOf("One"))); m.delete(listOf("pic"), "Zed deleted") }; until("nobody") { m.person("pic") == null && m.notice?.action == "Undo" }; ui { m.notice!!.run() }; until("the photo back") { m.person("pic")?.photo?.full() == face && m.person("pic")!!.notes == listOf("One") }
         ui { m.loadHistory() }; until("a light history") { m.history!!.first().let { it.action == "Edited" && it.names == listOf("Zed") && it.count == 1 } }
         // a rule follows its group's new name, and a group can't be given the archive's name
         ui { m.saveAll(listOf(m.person("pic")!!.copy(groups = listOf("Zoo"))), "x"); m.keepRule(com.adabala.parichayalu.core.Rule("zr", listOf(com.adabala.parichayalu.core.Test(com.adabala.parichayalu.core.Field.GROUP, com.adabala.parichayalu.core.How.IS, "Zoo")), listOf(com.adabala.parichayalu.core.Step(com.adabala.parichayalu.core.Do.CAPITALS)))); m.renameGroup("Zoo", "Archived"); m.renameGroup("Zoo", "Park") }
@@ -485,12 +485,12 @@ class JourneyTest {
         val shelf = File(app.cacheDir, "shelf").apply { deleteRecursively(); mkdirs() }; repeat(9) { File(shelf, "Parichayalu-auto-2020-01-0$it-000000.prchbk").writeText("old") }; File(shelf, "mine.prchbk").writeText("not ours to delete")
         ui { m.autoBackUp(Uri.fromFile(shelf), "correct horse battery") }; until("automatic backup") { m.busy == null && m.autoLast != null }; assertFalse(m.autoFailing)
         assertEquals("three are kept unless you say otherwise", 3, shelf.list()!!.count { it.startsWith("Parichayalu-auto-") }); assertTrue(File(shelf, "mine.prchbk").exists())
-        val newest = shelf.listFiles()!!.filter { it.name.startsWith("Parichayalu-auto-") }.maxBy { it.name }; assertEquals(m.people.toSet(), Backup.open(newest.readBytes(), "correct horse battery".toCharArray()).toSet())
+        val newest = shelf.listFiles()!!.filter { it.name.startsWith("Parichayalu-auto-") }.maxBy { it.name }; assertEquals(m.people.map { it.full() }.toSet(), Backup.open(newest.readBytes(), "correct horse battery".toCharArray()).toSet())
         ui { m.notice = null; m.tab(Screen.Organise) }; rule.onNodeWithText("Copies to keep").performScrollTo(); sees("This folder is on the phone itself"); shot("15b-organise"); tap("Copies to keep"); tap("7"); until("seven") { m.autoKeep == 7 }; tap("How often"); tap("Once a week"); until("weekly") { m.autoOften == com.adabala.parichayalu.data.Often.WEEKLY }; shot("15c-backup-choices")
         // weekly means a week from the last one, and only when something changed
         ui { m.save(m.person("anu")!!.copy(nicknames = listOf("Anu akka"))) }; until("the next one is planned") { app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(1)?.let { it.minLatencyMillis > 6 * 86_400_000L } == true }; ui { m.backUpEvery(com.adabala.parichayalu.data.Often.CHANGES); m.save(m.person("anu")!!.copy(nicknames = emptyList())); m.notice = null }; until("soon again") { app.getSystemService(android.app.job.JobScheduler::class.java).getPendingJob(1)?.let { it.minLatencyMillis <= 15 * 60_000L } == true }
         // another folder, with the same passphrase
-        val second = File(app.cacheDir, "shelf2").apply { deleteRecursively(); mkdirs() }; ui { m.moveBackups(Uri.fromFile(second)) }; until("a backup there") { m.busy == null && second.list()!!.size == 1 }; assertEquals(m.people.toSet(), Backup.open(second.listFiles()!!.single().readBytes(), "correct horse battery".toCharArray()).toSet()); assertEquals(3, shelf.list()!!.count { it.startsWith("Parichayalu-auto-") }); ui { m.moveBackups(Uri.fromFile(shelf)); m.notice = null }; until("back in the first") { m.busy == null && m.autoPlace?.first == "shelf" }
+        val second = File(app.cacheDir, "shelf2").apply { deleteRecursively(); mkdirs() }; ui { m.moveBackups(Uri.fromFile(second)) }; until("a backup there") { m.busy == null && second.list()!!.size == 1 }; assertEquals(m.people.map { it.full() }.toSet(), Backup.open(second.listFiles()!!.single().readBytes(), "correct horse battery".toCharArray()).toSet()); assertEquals(3, shelf.list()!!.count { it.startsWith("Parichayalu-auto-") }); ui { m.moveBackups(Uri.fromFile(shelf)); m.notice = null }; until("back in the first") { m.busy == null && m.autoPlace?.first == "shelf" }
         File(shelf.path).deleteRecursively(); assertFalse(com.adabala.parichayalu.data.AutoBackup(app).run()); assertTrue(com.adabala.parichayalu.data.AutoBackup(app).failing); ui { m.stopAutoBackUp() }
         }
 
@@ -503,7 +503,7 @@ class JourneyTest {
         val tree = Uri.parse(app.getSharedPreferences("auto-backup", 0).getString("folder", null)); val files = ArrayList<Pair<String, String>>()
         app.contentResolver.query(android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree)), arrayOf("document_id", "_display_name"), null, null, null)!!.use { while (it.moveToNext()) files += it.getString(1) to it.getString(0) }
         val made = files.filter { it.first.startsWith("Parichayalu-auto-") && it.first.endsWith(".prchbk") }; assertEquals("files: ${files.map { it.first }}", 7, made.size)
-        assertEquals(m.people.toSet(), Backup.open(app.contentResolver.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, made.maxBy { it.first }.second))!!.use { it.readBytes() }, "correct horse battery".toCharArray()).toSet())
+        assertEquals(m.people.map { it.full() }.toSet(), Backup.open(app.contentResolver.openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, made.maxBy { it.first }.second))!!.use { it.readBytes() }, "correct horse battery".toCharArray()).toSet())
         shot("27-auto"); ui { m.stopAutoBackUp() }
         }
 
@@ -611,6 +611,44 @@ class JourneyTest {
         // many at once is moving house, not meeting people
         ui { m.saveAll((1..8).map { Contact(id = "mv$it", name = Name(given = "Mover$it")) }, "x") }; until("eight more") { (1..8).all { (m.stamps["mv$it"]?.added ?: 0) > 0 } }; assertTrue((1..8).none { m.isNew("mv$it") })
         ui { m.delete((1..8).map { "mv$it" } + "nw", "x"); m.notice = null; m.home() }; until("as before") { m.people.size == people }
+        }
+
+        part("10i. The main number, and which SIM") {
+        ui { m.save(Contact(id = "two", name = Name(given = "Tara"), phones = listOf(Entry("9848055701", "mobile"), Entry("9848055702", "work")))) }; until("Tara") { m.person("two") != null }
+        val hub = com.adabala.parichayalu.calls.Hub; hub.pretend = listOf(hub.Card(1, "Airtel", null), hub.Card(2, "Jio", null)); ui { m.readSims(); m.notice = null; m.home(); m.go(Screen.Person("two")) }
+        rule.onNodeWithText("Main number").performScrollTo(); shot("180-calling"); tap("Main number"); shot("181-main"); rule.onAllNodesWithText("9848055702").let { it[it.fetchSemanticsNodes().size - 1] }.performClick(); until("the work number first") { m.person("two")!!.main == "9848055702" }
+        ui { m.notice = null }; tap("Call from"); sees("SIM 1, Airtel"); shot("182-sims"); tap("SIM 2, Jio"); until("SIM 2 for Tara") { m.person("two")!!.sim == 2 }; sees("Whenever you phone them")
+        ui { m.notice = null; m.go(Screen.Keypad("9848055701")) }; sees("SIM 2, Jio"); shot("183-keypad-sim"); tap("SIM 2, Jio"); tap("SIM 1, Airtel"); sees("SIM 1, Airtel"); ui { m.go(Screen.Keypad("9848000002")) }
+        hub.pretend = null; ui { m.readSims(); m.home() }; assertTrue(m.sims.isEmpty()); ui { m.go(Screen.Person("two")) }; sees("Main number"); assertTrue("one SIM, no question", rule.onAllNodesWithText("Call from").fetchSemanticsNodes().isEmpty())
+        ui { m.home(); m.delete(listOf("two"), "x"); m.notice = null }; until("gone") { m.person("two") == null }
+        }
+
+        part("10j. A backup for the cloud asks for a passphrase worth having") {
+        ui { m.notice = null; m.tab(Screen.Organise) }; rule.onNodeWithText("Send a copy to the cloud").performScrollTo(); shot("184-cloud"); tap("Send a copy to the cloud"); rule.onNodeWithText("Passphrase").performTextInput("hyderabad1"); sees("at least 16 characters"); shot("185-weak")
+        tap("Suggest six words"); sees("Write them down now"); shot("186-words"); rule.onNodeWithText("Next").assertIsNotEnabled(); tap("Cancel"); assertEquals(2048, m.words.size); assertEquals(6, Backup.suggest(m.words).split(' ').size)
+        }
+
+        part("10k. A thousand photos: light to hold, quick to open, and all in the backup") {
+        val had = m.everyone.map { it.id }.toSet(); val rnd = java.util.Random(7); val paint = android.graphics.Paint()
+        val looks = List(12) { Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).run { val k = android.graphics.Canvas(this); for (x in 0 until 128) for (y in 0 until 128) { paint.color = android.graphics.Color.rgb(rnd.nextInt(90) + 120, rnd.nextInt(90) + 90, rnd.nextInt(90) + 60); k.drawRect(x * 4f, y * 4f, x * 4f + 4, y * 4f + 4, paint) }; java.io.ByteArrayOutputStream().also { compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray() } }
+        fun used(): Long { repeat(3) { System.gc(); System.runFinalization(); Thread.sleep(150) }; return Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() } shr 20 }
+        val empty = used(); val vault = Vault.shared(app)
+        // each one is different, as real ones are
+        for (b in 0 until 20) { val some = (0 until 50).map { i -> val n = b * 50 + i; Contact(id = "ph$n", name = Name(given = "Photo", family = "%04d".format(n)), phones = listOf(Entry("97%08d".format(n), "mobile")), photo = Photo(android.util.Base64.encodeToString(looks[n % 12] + byteArrayOf((n shr 8).toByte(), n.toByte()), android.util.Base64.NO_WRAP))) }; ui { m.saveAll(some, "Imported") }; until("batch $b") { vault.get("ph${b * 50 + 49}") != null } }
+        until("all of them") { m.people.count { it.id.startsWith("ph") } == 1000 }; assertTrue("only marks are held", m.people.filter { it.id.startsWith("ph") }.all { it.photo!!.away }); ui { m.clearHistory() }; until("a clean history") { m.busy == null }; ui { m.notice = null }
+        assertNotNull("the pictures outlive the history", m.person("ph999")!!.photo!!.full()); val full = used(); val size = looks[0].size / 1024
+        val began = System.nanoTime(); val again = Vault.open(app); val took = (System.nanoTime() - began) / 1_000_000; assertEquals(vault.all().toSet(), again.all().toSet())
+        android.util.Log.i("Parichayalu", "PHOTOS 1000 of $size KB: ${full - empty} MB more held, opened in $took ms, heap limit ${Runtime.getRuntime().maxMemory() shr 20} MB"); assertTrue("${full - empty} MB for $size KB each", full - empty < 60)
+        ui { m.home(); m.tab(Screen.People(group = com.adabala.parichayalu.ui.EVERYONE)) }; sees("Photo 0000"); shot("187-photos"); rule.onNode(hasScrollToNodeAction()).performTouchInput { repeat(4) { swipeUp(durationMillis = 120) } }; Thread.sleep(1500); shot("188-photos-scrolled")
+        val t = System.nanoTime(); val file = Backup.create(vault.all(), "correct horse battery".toCharArray()); android.util.Log.i("Parichayalu", "PHOTOS backup ${file.size shr 20} MB in ${(System.nanoTime() - t) / 1_000_000} ms")
+        assertEquals(m.person("ph7")!!.photo!!.full(), Backup.open(file, "correct horse battery".toCharArray()).first { it.id == "ph7" }.photo)
+        ui { m.home(); m.delete(m.everyone.map { it.id }.filter { it !in had }, "x"); m.notice = null }; until("as before") { m.everyone.size == had.size }
+        // a book from before 0.28 carries its pictures inside the cards. They are put away on the first opening
+        ui { m.save(Contact(id = "oldpic", name = Name(given = "Oldie"), photo = Photo(android.util.Base64.encodeToString(looks[3], android.util.Base64.NO_WRAP)))) }; until("Oldie") { vault.get("oldpic") != null }; val oldie = vault.get("oldpic")!!
+        val db = Vault::class.java.getDeclaredField("db").run { isAccessible = true; get(vault) as net.zetetic.database.sqlcipher.SQLiteDatabase }; db.execSQL("UPDATE contact SET card = ? WHERE id = 'oldpic'", arrayOf<Any>(VCard.write(listOf(oldie), complete = true))); db.version = 1
+        fun card(): String { db.rawQuery("SELECT card FROM contact WHERE id = 'oldpic'", null).use { r -> r.moveToFirst(); return r.getString(0) } }
+        assertTrue("ENCODING" in card()); assertEquals(oldie, Vault.open(app).get("oldpic")); assertFalse("ENCODING" in card()); assertEquals(2, db.version)
+        ui { m.delete(listOf("oldpic"), "x"); m.notice = null }; until("done") { m.person("oldpic") == null }
         }
 
         part("11. A shared card reaches the other app without the notes") {

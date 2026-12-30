@@ -70,14 +70,14 @@ private fun Does() = Column {
         One(Glyph.SEARCH, 3, "Finds anyone", "In Telugu or English spelling, or by a word in a note", "\"laxmi\" finds లక్ష్మి.", "Ask in plain words: \"plumbers near KPHB\", \"not called in 3 months\", \"anniversary this month\".", "With Medha connected, looser questions work too. It turns yours into parts, such as Work: Plumber and Area: Miyapur, and your book finds who fits. Tap a part to leave it out.", "Sort and filter offers only what the people in front of you have, with counts.")
     }
     Section("Calls") {
-        One(Glyph.CALL, 4, "Makes and takes calls", "Once you make it your phone app", "Keypad with speed dial, recent calls, group calls, decline messages, and the network's own spam warning.", "If anything goes wrong, Android's built-in dialer takes over. Emergency calls always go there.")
+        One(Glyph.CALL, 4, "Makes and takes calls", "Once you make it your phone app", "Keypad with speed dial, recent calls, group calls, decline messages, and the network's own spam warning.", "With two SIMs, choose one for each person, or for a single call. Block someone from their own page.", "If anything goes wrong, Android's built-in dialer takes over. Emergency calls always go there.")
         One(Glyph.CHAT, 5, "Calls people abroad your way", "WhatsApp, Telegram, Signal or the phone", "Choose once for everyone abroad, or for one person. It also shows the time where they are.")
         One(Glyph.DATE, 6, "Reminds you", "Of birthdays, anniversaries, and calls you said you'd make", "\"Call mom in 15 mins\" rings on time. Days without a time come in one note in the morning.", "A couple who are linked get one line for their anniversary, with the years, and a Wish button on the day.")
     }
     Section("Looking after your book") {
         One(Glyph.SPARK, 7, "Tidies up", "You see each change before it happens", "Joins doubles, moves companies out of names, adds country codes, and sorts out numbers that several people share.", "Rules do the same for people you add later.")
         One(Glyph.HISTORY, 8, "Forgives mistakes", "Undo, go back to a point, or restore from Trash", "One undo takes back a change to hundreds of people. Deleted people stay in Trash for a year.")
-        One(Glyph.LOCK, 9, "Keeps a copy", "Encrypted backups, as often as you like", "They carry your people and your settings to a new phone. A page that comes with the app opens them on a computer.")
+        One(Glyph.LOCK, 9, "Keeps a copy", "Encrypted backups, as often as you like", "Send a copy to Dropbox, Drive or any other app. It is encrypted before it leaves this one.", "They carry your people and your settings to a new phone. A page that comes with the app opens them on a computer.")
         One(Glyph.TURN, 10, "Works with your other apps", "WhatsApp, Google, Outlook and the phone", "This book leads. You choose which accounts take part, and see what will change in them.")
         One(Glyph.GRID, 11, "Lets you leave", "vCard, Google, Outlook or Excel files, at any time", "Edit everyone in Excel and bring the file back. You see every change first.")
     }
@@ -112,6 +112,7 @@ private fun Tips(m: AppModel) = Panel(Modifier.padding(top = 16.dp)) {
     Tip("Give people their own ringtone", "Use one of the phone's sounds or part of a song. It works for a whole group too.")
     if (m.phoneApp) Tip("Hold a number on the keypad", "It calls the person you gave that number to.", "Open the keypad") { m.go(Screen.Keypad()) }
     Tip("Let backups make themselves", "Choose the folder, how often, and how many to keep. A folder that syncs elsewhere protects you if the phone is lost.", "Open Organise") { m.tab(Screen.Organise) }
+    Tip("Keep a copy away from the phone", "Organise can send an encrypted backup to Dropbox or Drive. Let it suggest six random words for the passphrase, and write them down somewhere else.", "Open Organise") { m.tab(Screen.Organise) }
     Tip("Find who came in lately", "Someone new says \"New\" for a week, or until you look at them. Sort and filter in People also has Recently added and Recently edited.", "Open People") { m.tab(Screen.People(group = EVERYONE)) }
     Tip("Arrange Home by touch", "Star someone to give them a tile. Hold a tile and drag it where you want.")
 }

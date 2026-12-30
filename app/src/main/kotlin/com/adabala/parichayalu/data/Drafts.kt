@@ -15,7 +15,7 @@ class Drafts(context: Context) {
 
     fun write(d: Draft?) {
         if (d == null) { file.delete(); return }
-        val text = (if (d.isNew) "new" else "old") + "\n" + VCard.write(listOf(d.now) + if (d.was.hasContent) listOf(d.was) else emptyList(), complete = true)
+        val text = (if (d.isNew) "new" else "old") + "\n" + VCard.write(listOf(d.now) + if (d.was.hasContent) listOf(d.was) else emptyList(), complete = true, marks = true)
         val out = file.startWrite(); try { out.write(Vault.seal(text.toByteArray())); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
     }
 

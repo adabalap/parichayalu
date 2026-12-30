@@ -14,6 +14,7 @@ import android.graphics.drawable.Icon
 import android.util.Base64
 import com.adabala.parichayalu.MainActivity
 import com.adabala.parichayalu.core.Contact
+import com.adabala.parichayalu.core.full
 import com.adabala.parichayalu.core.Telugu
 
 /** One tap from the phone's home screen to a person. */
@@ -38,7 +39,7 @@ object HomeScreen {
     private fun picture(c: Contact, fill: Int, ink: Int, telugu: Boolean): Bitmap {
         val out = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out).apply { drawColor(fill) }
-        val photo = c.photo?.base64?.takeIf { it.isNotEmpty() }?.let { runCatching { Base64.decode(it, Base64.DEFAULT).let { b -> BitmapFactory.decodeByteArray(b, 0, b.size) } }.getOrNull() }
+        val photo = c.full().photo?.base64?.takeIf { it.isNotEmpty() }?.let { runCatching { Base64.decode(it, Base64.DEFAULT).let { b -> BitmapFactory.decodeByteArray(b, 0, b.size) } }.getOrNull() }
         if (photo != null) canvas.drawBitmap(photo, null, Rect(0, 0, SIDE, SIDE), Paint(Paint.FILTER_BITMAP_FLAG))
         else {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; textSize = SIDE * 0.3f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }

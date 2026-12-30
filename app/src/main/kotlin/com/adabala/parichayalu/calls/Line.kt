@@ -28,14 +28,16 @@ object Line {
 
     /**
      * Calls at once when this is the phone app. Otherwise opens the phone's own dialer with the number filled in.
+     * [sim] is a slot, 1 or 2; without it Android uses its own setting, or asks.
      * Emergency numbers go through placeCall like any other: Android always hands those to the dialer that came with the phone.
      */
-    fun call(c: Context, number: String): Boolean {
+    fun call(c: Context, number: String, sim: Int? = null): Boolean {
+        val card = sim?.let { n -> Hub.cards(c).takeIf { it.size > 1 }?.firstOrNull { it.slot == n }?.handle } // a SIM that has been taken out can't be used
         val to = Uri.fromParts("tel", number, null)
         if (holds(c) && c.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED && number != "*#06#") {
             // short codes that never become a call, such as *123# on some networks
-            if (number.endsWith("#") && runCatching { telecom(c).handleMmi(number) }.getOrDefault(false)) return true
-            try { telecom(c).placeCall(to, Bundle()); return true } catch (e: Exception) { Trail.fault("placing a call", e) }
+            if (number.endsWith("#") && runCatching { if (card != null) telecom(c).handleMmi(number, card) else telecom(c).handleMmi(number) }.getOrDefault(false)) return true
+            try { telecom(c).placeCall(to, Bundle().apply { if (card != null) putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, card) }); return true } catch (e: Exception) { Trail.fault("placing a call", e) }
         }
         val dial = Intent(Intent.ACTION_DIAL, to).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val other = runCatching { if (!holds(c)) telecom(c).defaultDialerPackage else if (Build.VERSION.SDK_INT >= 29) telecom(c).systemDialerPackage else null }.getOrNull()

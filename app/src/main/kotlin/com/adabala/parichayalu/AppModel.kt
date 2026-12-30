@@ -27,6 +27,7 @@ import com.adabala.parichayalu.core.Trait
 import com.adabala.parichayalu.core.Way
 import com.adabala.parichayalu.core.anniversary
 import com.adabala.parichayalu.core.partner
+import com.adabala.parichayalu.core.sim
 import com.adabala.parichayalu.core.Wish
 import com.adabala.parichayalu.core.Wishes
 import com.adabala.parichayalu.core.has
@@ -520,10 +521,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** An app that isn't on this phone can't be anyone's way. */
     fun wayFor(c: Contact): Way = com.adabala.parichayalu.core.wayFor(c, whenAbroad, phones).takeIf(::hasApp) ?: Way.PHONE
 
+    /** The SIMs in this phone, when there is a choice. */
+    var sims by mutableStateOf<List<com.adabala.parichayalu.calls.Hub.Card>>(emptyList()); private set
+    fun readSims() { sims = com.adabala.parichayalu.calls.Hub.cards(context).takeIf { it.size > 1 }.orEmpty() }
+    /** Dials from [sim], or from the one chosen for whoever has this number. */
+    fun dial(from: Context, number: String, sim: Int? = null): Boolean = Line.call(from, number, sim ?: who(number)?.sim)
     /** Calls someone their own way. */
     fun call(from: Context, c: Contact, way: Way = wayFor(c), number: String? = c.main) {
         if (number == null) return
-        if (way == Way.PHONE) { if (!Line.call(from, number)) notice = Notice("This device can't make calls"); return }
+        if (way == Way.PHONE) { if (!dial(from, number, c.sim)) notice = Notice("This device can't make calls"); return }
         work(null) {
             val full = phones.normalize(number)
             val i = withContext(Dispatchers.IO) { runCatching { Ways.direct(context, way, full) }.onFailure { Trail.fault("looking for ${way.title}", it) }.getOrNull() }
@@ -1132,6 +1138,18 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         notice = Notice("Backup saved and checked: ${everyone.size} people")
     }
 
+    /** Hands an encrypted copy to another app, such as Dropbox. Nothing here can tell whether it arrived. */
+    fun sendBackup(from: Context, passphrase: String?) = work("Making the backup") {
+        val uri = withContext(Dispatchers.IO) {
+            val file = if (passphrase == null) auto.seal() else Backup.create(everyone, passphrase.toCharArray(), com.adabala.parichayalu.data.Setup.write(context))
+            val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", java.io.File(dir, "Parichayalu-${LocalDate.now()}.prchbk").apply { writeBytes(file) })
+        }
+        Trail.note("Backup handed to another app")
+        from.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+    }
+    val words: List<String> by lazy { context.assets.open("words.txt").bufferedReader().readLines().filter { it.isNotBlank() } }
+
     fun export(to: Uri, kind: Export) = work("Saving the file") {
         val bytes = withContext(Dispatchers.Default) {
             when (kind) { Export.VCARD -> VCard.write(everyone, edited = { stamps[it]?.edited ?: 0 }).toByteArray(); Export.GOOGLE -> ContactsCsv.writeGoogle(everyone).toByteArray(); Export.OUTLOOK -> ("\uFEFF" + ContactsCsv.writeOutlook(everyone)).toByteArray()
@@ -1204,17 +1222,24 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var replies by mutableStateOf(replies(app)); private set
     fun keepReplies(list: List<String>) { prefs.edit().putString("replies", list.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")).apply(); replies = replies(context) }
 
-    fun block(number: String) = work(null) {
-        withContext(Dispatchers.IO) { context.contentResolver.insert(android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI, android.content.ContentValues().apply { put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number) }) }
-        notice = Notice("$number can't call you now")
+    fun block(number: String) = block(listOf(number), number)
+    /** [who] can't call or text from any of [numbers]. Android keeps the list, so it holds in other apps too. */
+    fun block(numbers: List<String>, who: String) = work(null) {
+        withContext(Dispatchers.IO) { numbers.forEach { n -> context.contentResolver.insert(android.provider.BlockedNumberContract.BlockedNumbers.CONTENT_URI, android.content.ContentValues().apply { put(android.provider.BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, n) }) } }
+        barred++; notice = Notice("$who can't call you now", "Undo") { unblock(numbers, who) }
     }
+    fun unblock(numbers: List<String>, who: String) = work(null) { withContext(Dispatchers.IO) { numbers.forEach { android.provider.BlockedNumberContract.unblock(context, it) } }; barred++; notice = Notice("$who can call you again") }
+    /** Goes up when someone is blocked or let back, so the screen looks again. */
+    var barred by mutableStateOf(0); private set
+    /** Only the phone app may ask Android this. */
+    suspend fun isBlocked(c: Contact): Boolean = phoneApp && withContext(Dispatchers.IO) { runCatching { c.phones.any { android.provider.BlockedNumberContract.isBlocked(context, it.value) } }.getOrDefault(false) }
     fun callsWith(c: Contact): List<CallEntry> { val his = c.phones.map { phones.normalize(it.value) }.toSet(); return calls.orEmpty().filter { phones.normalize(it.number) in his } }
 
     /** True while this is the phone's phone app. */
     var phoneApp by mutableStateOf(Line.holds(app)); private set
     var calls by mutableStateOf<List<CallEntry>?>(null); private set
     private val log = CallHistory(app)
-    fun checkPhoneApp() { val now = Line.holds(context); if (now != phoneApp) Trail.note(if (now) "Now the phone app" else "No longer the phone app"); phoneApp = now; if (!now && stack.last() == Screen.Calls) home() }
+    fun checkPhoneApp() { val now = Line.holds(context); if (now != phoneApp) Trail.note(if (now) "Now the phone app" else "No longer the phone app"); phoneApp = now; readSims(); if (!now && stack.last() == Screen.Calls) home() }
     fun loadCalls() = work(null) { if (allowed(Manifest.permission.READ_CALL_LOG)) { val (l, s) = withContext(Dispatchers.IO) { if (phoneApp) runCatching { log.seen() }; log.read() to Callers.all(context) }; calls = l; callers = s; if (phoneApp) missedNew = 0 }; if (ready) think() }
     /** Missed calls not looked at yet. */
     var missedNew by mutableStateOf(0); private set

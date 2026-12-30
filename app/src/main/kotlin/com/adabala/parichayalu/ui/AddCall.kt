@@ -29,7 +29,7 @@ fun AddCallScreen(m: AppModel) {
     /** Back to the call, which is where they came from. */
     fun leave() { m.back(); if (on.isNotEmpty()) ctx.startActivity(android.content.Intent(ctx, com.adabala.parichayalu.calls.CallActivity::class.java)) }
     androidx.activity.compose.BackHandler { leave() }
-    fun dial(n: String) { m.back(); if (!Line.call(ctx, n)) m.notice = Notice("This device can't make calls") }
+    fun dial(n: String) { m.back(); if (!m.dial(ctx, n)) m.notice = Notice("This device can't make calls") }
     fun pick(p: Contact) { if (p.phones.size == 1) dial(p.phones[0].value) else which = p }
     val typed = query.trim().takeIf { q -> q.count { it.isDigit() } >= 3 && q.all { it.isDigit() || it in "+ -()#*" } }
     val list = remember(query, m.people, m.calls, on) {

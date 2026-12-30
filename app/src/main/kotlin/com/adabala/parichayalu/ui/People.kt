@@ -190,7 +190,7 @@ fun PeopleScreen(m: AppModel) {
             else if (found.isEmpty() && query.isBlank() && group != null) item { Text("Nobody is in this group yet. Tap Choose people to add them.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             else if (found.isEmpty() && wish == null && b.answer?.first != query) item { Text("Nobody matches. Try a place, a job or something from your notes.", style = Type.body, color = c.soft, modifier = Modifier.padding(16.dp)) }
             if (!old && found.isEmpty() && wish == null && query.trim().length > 2) item { Column(Modifier.padding(horizontal = 16.dp)) { Text("You can also ask for", style = Type.small, color = c.soft); FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Wishes.IDEAS.forEach { i -> SuggestionChip({ b.query = i }, { Text(i) }) } } } }
-            if (!old && found.isEmpty() && wish == null && query.trim().length > 2) item { val new = remember(query) { m.read(query) }; if (new.hasContent) ListItem({ Text("Add ${new.label.ifEmpty { "this number" }}") }, Modifier.clickable(role = Role.Button) { m.go(Screen.Edit(Contact(), isNew = true, line = query.trim())) }, supportingContent = summary(new).takeIf { it.isNotEmpty() }?.let { t -> { Text(t) } },
+            if (!old && found.isEmpty() && wish == null && query.trim().length > 2 && b.answer?.first != query && !Cue.asks(query)) item { val new = remember(query) { m.read(query) }; if (new.hasContent) ListItem({ Text("Add ${new.label.ifEmpty { "this number" }}") }, Modifier.clickable(role = Role.Button) { m.go(Screen.Edit(Contact(), isNew = true, line = query.trim())) }, supportingContent = summary(new).takeIf { it.isNotEmpty() }?.let { t -> { Text(t) } },
                 leadingContent = { Box(Modifier.size(44.dp).clip(CircleShape).background(c.primary), contentAlignment = Alignment.Center) { Icon(Glyph.ADD.icon, null, tint = c.scheme.onPrimary) } }, colors = Clear) }
         }
         if (letters) LetterRail(starts.keys.toList(), Modifier.align(Alignment.TopEnd).padding(bottom = 88.dp)) { l -> scope.launch { state.scrollToItem(starts.getValue(l)) } }
@@ -386,6 +386,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
     var grouping by remember { mutableStateOf(false) }
     fun missing() { m.notice = Notice("No app on this phone can do that") }
     val who = p.name.given.ifEmpty { p.label }
+    var blocking by remember { mutableStateOf(false) }; var blocked by remember(p.id) { mutableStateOf(false) }; LaunchedEffect(p.phones, m.barred, m.phoneApp) { blocked = m.isBlocked(p) }
     val own = c.of(p.id).fill
     Scaffold(Modifier.glow(own, own, c.primary, reach = 300.dp), containerColor = Color.Transparent, topBar = {
         TopAppBar({}, navigationIcon = { IconTap(Glyph.BACK, "Back", m::back) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent), actions = {
@@ -397,6 +398,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
                 IconTap(Glyph.MORE, "More", { open = true })
                 DropdownMenu(open, { open = false }) {
                     DropdownMenuItem({ Text(if (p.archived) "Restore" else "Archive") }, { open = false; if (p.archived) m.bringBack(listOf(p)) else { m.back(); m.putAway(listOf(p)) } })
+                    if (m.phoneApp && p.phones.isNotEmpty()) DropdownMenuItem({ Text(if (blocked) "Unblock" else "Block") }, { open = false; if (blocked) m.unblock(p.phones.map { it.value }, who) else blocking = true })
                     DropdownMenuItem({ Text("Show QR code") }, { open = false; m.go(Screen.Qr(p.id)) })
                     DropdownMenuItem({ Text("Add to home screen") }, { open = false; if (!com.adabala.parichayalu.data.HomeScreen.pin(ctx, p, tint.fill.toArgb(), tint.on.toArgb(), m.teluguLetters)) m.notice = Notice("This phone's home screen doesn't take shortcuts") })
                     DropdownMenuItem({ Text(if (m.me == p.id) "This isn't me" else "This is me") }, { open = false; m.thisIsMe(if (m.me == p.id) null else p.id) })
@@ -410,13 +412,14 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
             val line = m.upcoming.firstOrNull { it.contact.id == p.id }?.let(::describe) ?: listOf(p.jobTitle, p.company).filter { it.isNotEmpty() }.joinToString(", ")
             if (line.isNotEmpty()) Text(line, style = Type.body, color = c.soft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
             m.abroad(p)?.let { thereNow(it) }?.let { (t, night) -> Text(if (night) "$t. They may be asleep." else t, style = Type.label, color = if (night) c.scheme.tertiary else c.primary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)) }
+            if (blocked) Card(Modifier.fillMaxWidth().padding(top = 16.dp), colors = CardDefaults.cardColors(c.scheme.errorContainer, c.scheme.onErrorContainer)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Blocked. Their calls don't reach you.", style = Type.body, modifier = Modifier.weight(1f)); TextButton({ m.unblock(p.phones.map { it.value }, who) }, colors = ButtonDefaults.textButtonColors(contentColor = c.scheme.onErrorContainer)) { Text("Unblock") } } }
             if (p.archived) Card(Modifier.fillMaxWidth().padding(top = 16.dp), colors = CardDefaults.cardColors(c.panel, c.ink)) { Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text("Archived. Kept for reference only.", style = Type.body, modifier = Modifier.weight(1f)); Link("Restore", { m.bringBack(listOf(p)) }) } }
             if (m.lapsed.any { it.id == p.id }) Card(Modifier.fillMaxWidth().padding(top = 16.dp), colors = CardDefaults.cardColors(c.scheme.tertiaryContainer, c.scheme.onTertiaryContainer)) {
                 Text("Temporary until ${niceDate(p.expiresOn)}. Still need them?", style = Type.strong, modifier = Modifier.padding(16.dp))
                 Row(Modifier.padding(start = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pill("Keep", { m.save(p.copy(expiresOn = ""), "Kept") }); Pill("Delete", { m.back(); m.delete(listOf(p.id), "${p.label} deleted") }, solid = false) }
             }
             val number = (p.phones.firstOrNull { it.primary } ?: p.phones.firstOrNull())?.value
-            fun dial(n: String) { if (!com.adabala.parichayalu.calls.Line.call(ctx, n)) missing() }
+            fun dial(n: String) { if (!m.dial(ctx, n)) missing() }
             fun mail(a: String) { if (!ctx.open(Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", a, null)))) missing() }
             if (number != null || p.emails.isNotEmpty()) Row(Modifier.padding(top = 20.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally)) {
                 if (number != null) { val w = m.wayFor(p); Quick(glyphOf(w), if (w == Way.PHONE) "Call" else w.title, colourOf(w)) { m.call(ctx, p) }; Quick(Glyph.CHAT, "Message", Color(0xFF1A73E8)) { writing = true } }
@@ -447,7 +450,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
                 Link("Link someone", { linking = true }, Modifier.padding(start = 4.dp), Glyph.ADD)
             }
             if (number != null) Section("Calling") { Calling(m, p) }
-            val facts = p.phones.map { e -> Fact(Glyph.CALL, e.label.ifEmpty { "Phone" } + if (m.usesWhatsApp(e.value)) ", on WhatsApp" else "", e.value) { dial(e.value) } } + p.emails.map { e -> Fact(Glyph.MAIL, e.label.ifEmpty { "Email" }, e.value) { mail(e.value) } } +
+            val facts = p.phones.map { e -> Fact(Glyph.CALL, e.label.ifEmpty { "Phone" } + (if (p.phones.size > 1 && e.value == p.main) ", main" else "") + if (m.usesWhatsApp(e.value)) ", on WhatsApp" else "", e.value) { dial(e.value) } } + p.emails.map { e -> Fact(Glyph.MAIL, e.label.ifEmpty { "Email" }, e.value) { mail(e.value) } } +
                 p.addresses.map { a -> listOf(a.poBox, a.extended, a.street, a.city, a.region, a.postcode, a.country).filter { it.isNotEmpty() }.joinToString(", ").let { t -> Fact(Glyph.PLACE, a.label.ifEmpty { if (t == a.extended) "Area" else "Address" }, t) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(t))))) missing() } } } +
                 p.dates.map { Fact(Glyph.DATE, it.label.ifEmpty { "Date" }.replaceFirstChar(Char::uppercase), niceDate(it.value)) } + p.websites.map { w -> Fact(Glyph.LINK, "Website", w.value) { if (!ctx.open(Intent(Intent.ACTION_VIEW, Uri.parse(if (w.value.startsWith("http://", true) || w.value.startsWith("https://", true)) w.value else "https://" + w.value)))) missing() } } +
                 p.ims.map { Fact(Glyph.CHAT, it.label.ifEmpty { "Chat" }, it.value) } + p.nicknames.map { Fact(Glyph.PERSON, "Also known as", it) } + p.departments.map { Fact(Glyph.WORK, "Department", it) } + p.pastCompanies.map { Fact(Glyph.WORK, "Was at", it) } +
@@ -485,6 +488,7 @@ fun PersonScreen(m: AppModel, p: Contact, note: Boolean = false, words: String =
     if (writing) MessageDialog(m, p) { writing = false }
     if (linking) LinkDialog(m, p) { linking = false }
     if (grouping) p.groups.filterNot(::isArchive).let { had -> GroupSheet(m, had, { grouping = false }) { l -> m.save(p.copy(groups = p.groups.filter(::isArchive) + l), (l - had.toSet()).let { new -> if (new.isEmpty() || (had - l.toSet()).isNotEmpty()) "Groups changed" else addedTo(new) }) } }
+    if (blocking) Ask("Block $who?", (if (p.phones.size == 1) "Calls and texts from their number" else "Calls and texts from their ${p.phones.size} numbers") + " won't reach you. They aren't told. They stay in your book, and you can unblock them here.", "Block", { blocking = false; m.block(p.phones.map { it.value }, who) }) { blocking = false }
     if (deleting) Ask("Delete ${p.label}?", "They leave your book" + (if (m.sharing) ", caller ID and WhatsApp" else "") + ". You can bring them back from Trash.", "Delete", { deleting = false; m.back(); m.delete(listOf(p.id), "${p.label} deleted") }) { deleting = false }
 }
 
