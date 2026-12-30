@@ -210,7 +210,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var busy by mutableStateOf<String?>(null); private set
     var notice by mutableStateOf<Notice?>(null)
     /** A backup waiting for its passphrase. */
-    var sealed by mutableStateOf<ByteArray?>(null)
+    var sealed by mutableStateOf<java.io.File?>(null)
     var teluguLetters by mutableStateOf(prefs.getBoolean("telugu", true)); private set
     var sharing by mutableStateOf(prefs.getBoolean("sharing", false)); private set
     var sharedCount by mutableStateOf<Int?>(null); private set
@@ -577,7 +577,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         if (label != null) { running += label; showBusy() }
         try { block() } catch (e: BackupException) {
             notice = Notice(e.message!!)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) {
             Trail.fault(label ?: "saving", e)
             notice = Notice("That didn't work. Nothing was changed.", "Details") { go(Screen.Log) }
         } finally { if (label != null) { running -= label; showBusy() } }
@@ -925,8 +925,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun openFile(uri: Uri) = work("Opening the file") {
         val from = stack.last()
+        // a backup may be too big to hold, so it is copied, still encrypted, and read from there
+        val backup = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { i -> if (Backup.isOne(ByteArray(8).also { i.read(it) })) java.io.File(context.cacheDir, "opening.prchbk") else null }?.also { f -> context.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } } } }
+        if (backup != null) { sealed = backup; return@work }
         val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
-        if (bytes.size > 8 && String(bytes, 0, 8, Charsets.ISO_8859_1) == "PRCHBK01") { sealed = bytes; return@work }
         if (com.adabala.parichayalu.core.Sheet.isSheet(bytes)) {
             val now = withContext(io) { book!!.all() }
             val plan = try { withContext(Dispatchers.Default) { com.adabala.parichayalu.core.Sheet.plan(bytes, now) } } catch (e: com.adabala.parichayalu.core.SheetException) { notice = Notice(e.message!!); return@work }
@@ -964,8 +966,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun restore(passphrase: String) = work("Unlocking the backup") {
         val file = sealed ?: return@work
         val from = stack.last()
-        val b = withContext(Dispatchers.Default) { Backup.openAll(file, passphrase.toCharArray()) }
-        sealed = null
+        val b = withContext(Dispatchers.Default) { Backup.openAll(file, passphrase.toCharArray(), vault!!::hold) }
+        sealed = null; file.delete()
         val fresh = everyone.isEmpty() && b.setup.isNotEmpty()
         val lost = if (fresh) arrange(b.setup, b.contacts.map { it.id }) else 0
         val here = everyone.mapTo(HashSet()) { it.id }
@@ -1131,8 +1133,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun stopAutoBackUp() { auto.turnOff(); readAuto() }
 
     fun backUp(to: Uri, passphrase: String) = work("Making the backup") {
-        val file = withContext(Dispatchers.Default) { Backup.create(everyone, passphrase.toCharArray(), com.adabala.parichayalu.data.Setup.write(context)) }
-        writeChecked(to, file)
+        val file = java.io.File(context.cacheDir, "making.prchbk")
+        try { withContext(Dispatchers.Default) { Backup.create(everyone, Backup.keyFor(passphrase.toCharArray()), com.adabala.parichayalu.data.Setup.write(context), file) }; writeChecked(to) { out -> file.inputStream().use { it.copyTo(out) } } } finally { file.delete() }
         lastBackup = LocalDate.now().toString()
         prefs.edit().putString("backup", lastBackup).apply()
         notice = Notice("Backup saved and checked: ${everyone.size} people")
@@ -1141,9 +1143,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Hands an encrypted copy to another app, such as Dropbox. Nothing here can tell whether it arrived. */
     fun sendBackup(from: Context, passphrase: String?) = work("Making the backup") {
         val uri = withContext(Dispatchers.IO) {
-            val file = if (passphrase == null) auto.seal() else Backup.create(everyone, passphrase.toCharArray(), com.adabala.parichayalu.data.Setup.write(context))
             val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
-            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", java.io.File(dir, "Parichayalu-${LocalDate.now()}.prchbk").apply { writeBytes(file) })
+            androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", java.io.File(dir, "Parichayalu-${LocalDate.now()}.prchbk").also { f -> if (passphrase == null) auto.seal(f) else Backup.create(everyone, Backup.keyFor(passphrase.toCharArray()), com.adabala.parichayalu.data.Setup.write(context), f) })
         }
         Trail.note("Backup handed to another app")
         from.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
@@ -1151,18 +1152,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val words: List<String> by lazy { context.assets.open("words.txt").bufferedReader().readLines().filter { it.isNotBlank() } }
 
     fun export(to: Uri, kind: Export) = work("Saving the file") {
-        val bytes = withContext(Dispatchers.Default) {
-            when (kind) { Export.VCARD -> VCard.write(everyone, edited = { stamps[it]?.edited ?: 0 }).toByteArray(); Export.GOOGLE -> ContactsCsv.writeGoogle(everyone).toByteArray(); Export.OUTLOOK -> ("\uFEFF" + ContactsCsv.writeOutlook(everyone)).toByteArray()
-                Export.EXCEL -> com.adabala.parichayalu.core.Sheet.write(everyone); Export.OPENER -> context.assets.open("open-backup.html").use { it.readBytes() } }
+        if (kind == Export.VCARD) writeChecked(to) { out -> everyone.forEach { p -> out.write(VCard.write(listOf(p), edited = { stamps[it]?.edited ?: 0 }).toByteArray()) } } // with photos, all at once could be too much
+        else {
+            val bytes = withContext(Dispatchers.Default) { when (kind) { Export.VCARD -> ByteArray(0); Export.GOOGLE -> ContactsCsv.writeGoogle(everyone).toByteArray(); Export.OUTLOOK -> ("\uFEFF" + ContactsCsv.writeOutlook(everyone)).toByteArray()
+                Export.EXCEL -> com.adabala.parichayalu.core.Sheet.write(everyone); Export.OPENER -> context.assets.open("open-backup.html").use { it.readBytes() } } }
+            writeChecked(to) { it.write(bytes) }
         }
-        writeChecked(to, bytes)
         notice = Notice(if (kind == Export.OPENER) "Saved. Copy it to your computer with a backup, and open it in a browser." else "Saved ${everyone.size} people")
     }
 
-    private suspend fun writeChecked(to: Uri, bytes: ByteArray) = withContext(Dispatchers.IO) {
-        context.contentResolver.openOutputStream(to, "wt")!!.use { it.write(bytes) }
-        val back = context.contentResolver.openInputStream(to)!!.use { it.readBytes() }
-        if (!back.contentEquals(bytes)) throw BackupException("The file did not save correctly. Try another place.")
+    /** Writes a file a piece at a time, then reads it back to be sure. */
+    private suspend fun writeChecked(to: Uri, write: (java.io.OutputStream) -> Unit) = withContext(Dispatchers.IO) {
+        val sent = java.security.MessageDigest.getInstance("SHA-256"); val back = java.security.MessageDigest.getInstance("SHA-256")
+        java.security.DigestOutputStream(context.contentResolver.openOutputStream(to, "wt")!!, sent).buffered().use(write)
+        java.security.DigestInputStream(context.contentResolver.openInputStream(to)!!, back).use { i -> val b = ByteArray(1 shl 16); while (i.read(b) >= 0) Unit }
+        if (!sent.digest().contentEquals(back.digest())) throw BackupException("The file did not save correctly. Try another place.")
     }
 
     // ---------- settings ----------

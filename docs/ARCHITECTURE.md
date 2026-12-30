@@ -157,7 +157,7 @@ The screen shows the clues. Leaving one out searches again without the model. No
 
 A photo is far heavier than everything else about a person. The book in memory holds only a mark for each, the SHA-256 of the picture, and `Vault` keeps the picture itself in its encrypted database, once, however many versions of a person refer to it. `ContactStore.hold` puts a picture away; `Photo.full()` brings it back. Anything that leaves the app (a vCard, a share, a backup) gets the picture, because `VCard.write` fetches it unless told `marks = true`. The screen reads a picture the first time it shows, and a small cache keeps it at about the size it is drawn at.
 
-A backup fetches one picture at a time, and is checked by opening it and comparing people a few at a time.
+A backup is written, checked and opened one person at a time, through files, so its size is not limited by memory. Android's AES-GCM holds a whole message until the end, so `Gcm` pairs Android's AES in counter mode with our own GHASH. The bytes are the same as before, which the tests check against the JDK, and the whole file is authenticated before anyone in it is read.
 
 ## A copy in the cloud
 

@@ -38,4 +38,23 @@ class AlbumTest {
         assertNotNull(Backup.weak("hyderabad1")); assertNotNull(Backup.weak("aaaaaaaaaaaaaaaaaaaa")); assertNotNull(Backup.weak("1212121212121212")); assertNull(Backup.weak("correct horse battery"))
         val words = listOf("river", "stone", "mango", "cloud", "tiger", "paper", "lemon", "engine"); val s = Backup.suggest(words); assertEquals(6, s.split(' ').size); assertTrue(s.split(' ').all { it in words })
     }
+    /** Android's own way of doing it, which every backup before 0.28 was made with, and which the page for computers uses. */
+    @Test fun ourPiecesMakeTheSameAsTheWhole() {
+        val r = java.util.Random(5); fun some(n: Int) = ByteArray(n).also(r::nextBytes)
+        for (size in listOf(0, 1, 15, 16, 17, 255, 4096, 70_001, 300_000)) for (extra in listOf(0, 13, 16, 41)) {
+            val key = javax.crypto.spec.SecretKeySpec(some(32), "AES"); val nonce = some(12); val aad = some(extra); val text = some(size)
+            val whole = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").run { init(1, key, javax.crypto.spec.GCMParameterSpec(128, nonce)); updateAAD(aad); doFinal(text) }
+            val g = Gcm(key, nonce, aad); val b = text.copyOf(); var at = 0; while (at < size) { val n = minOf(1 + r.nextInt(5000), size - at); g.seal(b, at, n); at += n }
+            assertArrayEquals("$size with $extra", whole, b + g.tag())
+            val o = Gcm(key, nonce, aad); o.seen(b, 0, size); assertTrue(o.matches(whole.copyOfRange(size, size + 16))); Gcm(key, nonce, aad).opened(b, 0, size); assertArrayEquals(text, b)
+        }
+    }
+    @Test fun aBackupIsStillTheOldKindAndAnyDamageIsCaught() {
+        val list = (1..9).map { p(it, away(it)) }; val key = Backup.keyFor(pass); val file = java.io.File.createTempFile("backup", ".prchbk"); Backup.create(list, key, "s", file); val b = file.readBytes()
+        val body = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding").run { init(2, javax.crypto.spec.SecretKeySpec(key.toBytes().copyOfRange(16, 48), "AES"), javax.crypto.spec.GCMParameterSpec(128, b.copyOfRange(28, 40))); updateAAD(b, 0, 41); String(doFinal(b, 41, b.size - 41)) }
+        assertTrue(body.startsWith("COUNT:9\r\nSETUP:")); assertEquals(9, VCard.read(body).contacts.size)
+        assertEquals(list.map { it.full() }, Backup.openAll(file, pass) { it }.contacts); assertEquals("s", Backup.openAll(file, pass) { it }.setup)
+        for (i in listOf(5, 9, 20, 35, 40, 41, 5000, b.size - 17, b.size - 1)) { file.writeBytes(b.copyOf().also { it[i] = (it[i] + 1).toByte() }); var got = 0; assertThrows("byte $i", BackupException::class.java) { Backup.openAll(file, pass) { got++; it } }; assertEquals(0, got) }
+        file.writeBytes(b.copyOf(b.size - 100)); assertThrows(BackupException::class.java) { Backup.openAll(file, pass) { it } }; file.delete()
+    }
 }

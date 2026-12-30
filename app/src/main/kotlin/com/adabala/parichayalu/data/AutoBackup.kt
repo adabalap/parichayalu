@@ -19,14 +19,17 @@ import java.time.format.DateTimeFormatter
 
 /** A folder the person chose. Any app that offers folders works: phone storage, Nextcloud, Syncthing. */
 private interface Shelf {
-    fun put(name: String, bytes: ByteArray)
+    fun put(name: String, file: File)
     fun names(): List<String>
     fun remove(name: String)
 }
 
+/** Compared a piece at a time, as a backup with photos can be bigger than the memory there is. */
+private fun same(a: java.io.InputStream, b: java.io.InputStream): Boolean = a.buffered(1 shl 16).use { x -> b.buffered(1 shl 16).use { y -> var c: Int; do { c = x.read(); if (c != y.read()) return false } while (c >= 0); true } }
+
 private class PlainShelf(private val dir: File) : Shelf {
-    override fun put(name: String, bytes: ByteArray) { val f = File(dir, name)
-        try { f.writeBytes(bytes); check(f.readBytes().contentEquals(bytes)) { "changed" } } catch (e: Exception) { f.delete(); throw e } // half a backup must never pass for one
+    override fun put(name: String, file: File) { val f = File(dir, name)
+        try { file.copyTo(f, overwrite = true); check(same(file.inputStream(), f.inputStream())) { "changed" } } catch (e: Exception) { f.delete(); throw e } // half a backup must never pass for one
     }
     override fun names() = dir.list().orEmpty().toList()
     override fun remove(name: String) { File(dir, name).delete() }
@@ -42,11 +45,11 @@ private class ChosenShelf(context: Context, private val tree: Uri) : Shelf {
         }
         return out
     }
-    override fun put(name: String, bytes: ByteArray) {
+    override fun put(name: String, file: File) {
         val doc = DocumentsContract.createDocument(r, DocumentsContract.buildDocumentUriUsingTree(tree, top), "application/octet-stream", name)!!
         try {
-            r.openOutputStream(doc, "wt")!!.use { it.write(bytes) }
-            check(r.openInputStream(doc)!!.use { it.readBytes() }.contentEquals(bytes)) { "changed" }
+            r.openOutputStream(doc, "wt")!!.use { o -> file.inputStream().use { it.copyTo(o) } }
+            check(same(file.inputStream(), r.openInputStream(doc)!!)) { "changed" }
         } catch (e: Exception) { runCatching { DocumentsContract.deleteDocument(r, doc) }; throw e } // half a backup must never pass for one
     }
     override fun names() = all().keys.toList()
@@ -114,8 +117,8 @@ class AutoBackup(private val context: Context) {
     /** A short while after a change, or when the day or week since the last one is over. */
     private fun wait() = maxOf(WAIT, prefs.getLong("at", 0) + often.gap - System.currentTimeMillis()).coerceAtMost(often.gap + WAIT)
 
-    /** A backup of [people] that the same passphrase opens. */
-    fun seal(people: List<com.adabala.parichayalu.core.Contact> = Vault.shared(context).all()): ByteArray = Backup.create(people, Backup.Key(Vault.unseal(Base64.decode(prefs.getString("key", null), Base64.DEFAULT))), Setup.write(context))
+    /** Makes a backup of [people] in [to], for the same passphrase. */
+    fun seal(to: File, people: List<com.adabala.parichayalu.core.Contact> = Vault.shared(context).all()) = Backup.create(people, Backup.Key(Vault.unseal(Base64.decode(prefs.getString("key", null), Base64.DEFAULT))), Setup.write(context), to)
 
     /** True if a backup was made and read back. Slow; never call it on the main thread. */
     @Synchronized fun run(): Boolean {
@@ -126,8 +129,8 @@ class AutoBackup(private val context: Context) {
             val people = vault.all()
             if (people.isEmpty()) return false // an empty book must never push out good backups
             val shelf = if (folder.scheme == "file") PlainShelf(File(folder.path!!)) else ChosenShelf(context, folder)
-            shelf.put(PREFIX + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss")) + ".prchbk",
-                seal(people))
+            val made = File(context.cacheDir, "auto.prchbk")
+            try { seal(made, people); shelf.put(PREFIX + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss")) + ".prchbk", made) } finally { made.delete() }
             // if the book has suddenly shrunk, keep every older copy until the person has noticed
             val most = prefs.getInt("most", 0)
             val shrunk = people.size * 2 < most
@@ -135,7 +138,7 @@ class AutoBackup(private val context: Context) {
             prefs.edit().putString("last", LocalDate.now().toString()).putLong("at", System.currentTimeMillis()).putLong("change", change).putInt("most", if (shrunk) most else people.size).putBoolean("failing", false).apply()
             Trail.note("Automatic backup: ${people.size} people" + if (shrunk) ", older copies kept because the book shrank" else "")
             true
-        } catch (e: Exception) {
+        } catch (e: Throwable) { // running out of memory is a failure to report too, not a reason to fall over
             Trail.fault("backing up by itself", e)
             prefs.edit().putBoolean("failing", true).apply()
             false
