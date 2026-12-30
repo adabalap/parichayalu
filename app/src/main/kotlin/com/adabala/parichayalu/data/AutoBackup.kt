@@ -29,7 +29,7 @@ private fun same(a: java.io.InputStream, b: java.io.InputStream): Boolean = a.bu
 
 private class PlainShelf(private val dir: File) : Shelf {
     override fun put(name: String, file: File) { val f = File(dir, name)
-        try { file.copyTo(f, overwrite = true); check(same(file.inputStream(), f.inputStream())) { "changed" } } catch (e: Exception) { f.delete(); throw e } // half a backup must never pass for one
+        try { file.inputStream().use { i -> f.outputStream().use { i.copyTo(it) } }; check(same(file.inputStream(), f.inputStream())) { "changed" } } catch (e: Exception) { f.delete(); throw e } // half a backup must never pass for one
     }
     override fun names() = dir.list().orEmpty().toList()
     override fun remove(name: String) { File(dir, name).delete() }
