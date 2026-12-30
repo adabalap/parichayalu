@@ -615,7 +615,7 @@ class JourneyTest {
 
         part("10i. The main number, and which SIM") {
         ui { m.save(Contact(id = "two", name = Name(given = "Tara"), phones = listOf(Entry("9848055701", "mobile"), Entry("9848055702", "work")))) }; until("Tara") { m.person("two") != null }
-        val hub = com.adabala.parichayalu.calls.Hub; hub.pretend = listOf(hub.Card(1, "Airtel", null), hub.Card(2, "Jio", null)); ui { m.readSims(); m.notice = null; m.home(); m.go(Screen.Person("two")) }
+        val hub = com.adabala.parichayalu.calls.Hub; hub.pretend = listOf(com.adabala.parichayalu.calls.Hub.Card(1, "Airtel", null), com.adabala.parichayalu.calls.Hub.Card(2, "Jio", null)); ui { m.readSims(); m.notice = null; m.home(); m.go(Screen.Person("two")) }
         rule.onNodeWithText("Main number").performScrollTo(); shot("180-calling"); tap("Main number"); shot("181-main"); rule.onAllNodesWithText("9848055702").let { it[it.fetchSemanticsNodes().size - 1] }.performClick(); until("the work number first") { m.person("two")!!.main == "9848055702" }
         ui { m.notice = null }; tap("Call from"); sees("SIM 1, Airtel"); shot("182-sims"); tap("SIM 2, Jio"); until("SIM 2 for Tara") { m.person("two")!!.sim == 2 }; sees("Whenever you phone them")
         ui { m.notice = null; m.go(Screen.Keypad("9848055701")) }; sees("SIM 2, Jio"); shot("183-keypad-sim"); tap("SIM 2, Jio"); tap("SIM 1, Airtel"); sees("SIM 1, Airtel"); ui { m.go(Screen.Keypad("9848000002")) }
