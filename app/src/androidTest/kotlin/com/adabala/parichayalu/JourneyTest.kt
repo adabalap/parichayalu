@@ -426,7 +426,7 @@ class JourneyTest {
         assertTrue(reason, "has the same number" in reason)
         // the phone's own list of sounds, answered as it answers, and by a tap that changes nothing
         fun picks(code: Int, uri: Uri?) = ins.addMonitor(android.content.IntentFilter(android.media.RingtoneManager.ACTION_RINGTONE_PICKER), android.app.Instrumentation.ActivityResult(code, android.content.Intent().putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, uri)), true)
-        val other = Uri.parse("content://settings/system/alarm_alert"); ui { m.home(); m.go(Screen.Person("t3")) }
+        val other = Uri.parse("content://media/internal/audio/media/7?title=Bells&canonical=1"); ui { m.home(); m.go(Screen.Person("t3")) }
         for ((code, uri) in listOf(android.app.Activity.RESULT_OK to other, android.app.Activity.RESULT_CANCELED to null)) {
             val asked = picks(code, uri); rule.onNodeWithText("Change").performScrollTo().performClick(); tap("Phone's sounds"); until("the phone's list was asked") { asked.hits == 1 }; ins.removeMonitor(asked)
             until("the sound chosen rings") { ring("+919848066003") == other.toString() && m.choosingFor == null && m.busy == null }; ui { m.notice = null }
