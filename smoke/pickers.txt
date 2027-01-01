@@ -1,0 +1,7 @@
+2 activities found:
+  Activity #0:
+    priority=0 preferredOrder=0 match=0x608000 specificIndex=-1 isDefault=true
+    com.google.android.contacts/com.google.android.apps.contacts.activities.ContactSelectionActivity
+  Activity #1:
+    priority=0 preferredOrder=0 match=0x608000 specificIndex=-1 isDefault=true
+    com.adabala.parichayalu/.PickActivity

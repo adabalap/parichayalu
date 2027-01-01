@@ -1,0 +1,8 @@
+
+com.adabala.parichayalu.JourneyTest:.
+
+Time: 677.849
+
+OK (1 test)
+
+

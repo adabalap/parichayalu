@@ -1,0 +1,123 @@
+ok    is the phone app
+      android.permission.USE_FULL_SCREEN_INTENT: granted=true
+        android.permission.POST_NOTIFICATIONS: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]
+        android.permission.READ_CALL_LOG: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|RESTRICTION_INSTALLER_EXEMPT|RESTRICTION_SYSTEM_EXEMPT]
+        android.permission.READ_PHONE_STATE: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|GRANTED_BY_ROLE]
+        android.permission.CALL_PHONE: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED|GRANTED_BY_ROLE]
+ok    the banner names the caller
+ok    answering opens the call screen
+ok    a reminder shows during the call
+ok    Done takes it away
+ok    a note stays closed until you ask
+ok    one tap opens it
+ok    and closes it
+  mic mute FromSwitch=false FromRestrictions=false FromApi=true from system=true
+ok    a tone key is typed
+OK
+??    this emulator has no call waiting
+ok    adding to a call offers your people
+ok    leaving it returns to the call
+ok    the second call goes out
+ok    the first call waits on hold
+ok    swapped
+enabled="true"
+ok    ending one leaves the other
+ok    both calls ended
+ok    a first caller for the group
+ok    a group call names everyone on it
+ok    a call while another app is open
+ok    a banner shows over another app
+ok    tapping it opens the call screen
+ok    the banner goes when the call screen opens
+ok    it returns when you leave a ringing call
+ok    the lock screen names the caller
+ok    the call fills the lock screen
+ok    with no banner over it
+ok    the note stays hidden on the lock screen
+ok    answered without unlocking
+ok    the note stays hidden during a locked call
+ok    the phone is still locked afterwards
+ok    the next caller shows
+ok    his own ringtone was opened to ring
+ok    declining ends the call
+ok    a missed call leaves its notice, for the number on the icon
+ok    the keypad knows the number
+ok    calling out
+ok    connected
+ok    put on hold
+ok    a note is offered after a call
+ok    and opens ready to type
+ok    a stranger calls
+ok    answered
+ok    saving a stranger is offered after the call
+ok    and asks who they are
+ok    the keypad fills again for the same number
+ok    Home points out the missed call
+ok    the missed call is listed
+ok    the outgoing call is listed
+ok    swiping right calls
+ok    holding a free key sets up speed dial
+ok    holding it again calls
+ok    blocking asks first
+ok    the page says they are blocked
+ok    a blocked caller stays silent
+ok    unblocked again
+ok    and can call again
+ok    the built-in dialer takes over, after about 2s
+      song id: 1000000035
+ok    a shared song opens
+ok    and asks who it is for
+ok    switching off removes the calls tab
+ok    typing on Home (box ends 1443, keyboard from 1517)
+ok    searching People (box ends 296, keyboard from 1517)
+ok    dragging the list puts the keyboard away
+ok    one line, and what was made of it (box ends 865, keyboard from 1517)
+      01-01 22:43:47.975  1327  1327 W InputContextProxy: InputContextProxy.applyClientDiffInternal():940 Ignore [FetchSuggestions] diff due to stale request: 241<243, inputStateId=40, l
+      01-01 22:43:47.979  1327  1327 W InputContextProxy: InputContextProxy.applyClientDiffInternal():940 Ignore [FetchSuggestions] diff due to stale request: 242<243, inputStateId=41, l
+      01-01 22:43:48.538  1327  1327 W InputContextProxy: InputContextProxy.applyClientDiffInternal():940 Ignore [FetchSuggestions] diff due to stale request: 249<250, inputStateId=46, l
+      01-01 22:43:51.205  1327  1789 I native  : I0000 00:00:1798843431.205389    1789 input-context-store.cc:186] Ignoring stale client request for OverrideDecodedCandidates
+      01-01 22:43:51.263  1327  1327 W InputContextProxy: InputContextProxy.applyClientDiffInternal():940 Ignore [FetchSuggestions] diff due to stale request: 262<264, inputStateId=0, la
+ok    form box 1 (box ends 1301, keyboard from 1517)
+ok    form box 2 (box ends 1328, keyboard from 1633)
+ok    form box 3 (box ends 1328, keyboard from 1517)
+ok    form box 4 (box ends 1328, keyboard from 1517)
+ok    form box 5 (box ends 1391, keyboard from 1517)
+ok    form box 6 (box ends 1454, keyboard from 1517)
+ok    form box 7 (box ends 1517, keyboard from 1517)
+ok    a note (box ends 839, keyboard from 1517)
+ok    linking someone (box ends 497, keyboard from 1517)
+Performing Streamed Install
+Success
+      first open: TotalTime: 1747
+ok    release build opens
+ok    release build copies and stores people
+      opening again: TotalTime: 1708
+ok    release build opens its book again
+ok    release build names a caller
+ok    release build answers
+01-01 22:45:36.838  9666  9666 I Parichayalu: Started 0.29.0 on Google sdk_gphone64_x86_64, Android 15 (35)
+01-01 22:45:38.067  9666  9666 I Parichayalu: Opened 0 people in 860 ms
+01-01 22:45:58.217  9666  9696 I Parichayalu: Copy: asked 407, read 407, missed 0 {}, photos failed 0, unused row types {vnd.android.cursor.item/vnd.com.whatsapp.profile=50}
+01-01 22:45:58.930  9666  9666 I Parichayalu: Copy saved: book now has 407
+01-01 22:46:11.351  9805  9805 I Parichayalu: Started 0.29.0 on Google sdk_gphone64_x86_64, Android 15 (35)
+01-01 22:46:12.629  9805  9805 I Parichayalu: Opened 407 people in 986 ms
+ok    fast typing loses nothing
+    topResumedActivity=ActivityRecord{be445f1 u0 com.google.android.dialer/com.android.dialer.incall.activity.ui.InCallActivity t31}
+    topResumedActivity=ActivityRecord{be445f1 u0 com.google.android.dialer/com.android.dialer.incall.activity.ui.InCallActivity t31}
+    topResumedActivity=ActivityRecord{be445f1 u0 com.google.android.dialer/com.android.dialer.incall.activity.ui.InCallActivity t31}
+    topResumedActivity=ActivityRecord{be445f1 u0 com.google.android.dialer/com.android.dialer.incall.activity.ui.InCallActivity t31}
+                  inCallServices: [
+                  name: com.google.android.dialer/com.android.incallui.InCallServiceImpl type: 2 is crashed: false service last time in ms: 8799
+                  name: com.google.android.bluetooth/com.android.bluetooth.telephony.BluetoothInCallService type: 4 is crashed: false service last time in ms: 14980
+                  inCallServices: [
+                  name: com.google.android.bluetooth/com.android.bluetooth.telephony.BluetoothInCallService type: 4 is crashed: false service last time in ms: 17261
+                  inCallServices: [
+              	[✅]: earlyBindingToIncallService                         early_binding_to_incall_service
+              	[❌]: separatelyBindToBtIncallService                     separately_bind_to_bt_incall_service
+                22:37:11.671 - CS_BOUND (ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}):SBC.oSC(cap)@BA0
+                22:38:24.855 - CS_BOUND (ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}):SBC.oSC(cap)@BOE
+                22:41:29.218 - CS_BOUND (ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}):SBC.oSC(cap)@Bi0
+                22:41:53.324 - CS_BOUND (ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}):SBC.oSC(cap)@BkU
+                22:42:01.473 - CS_BOUND (ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}):SBC.oSC(cap)@BoI
+                22:46:26.450 - CS_BOUND (ComponentInfo{com.android.phone/com.android.services.telephony.TelephonyConnectionService}):SBC.oSC(cap)@B0s
+ok    911 went to the dialer that came with the phone
