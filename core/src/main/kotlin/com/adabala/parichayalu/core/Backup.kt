@@ -82,9 +82,10 @@ object Backup {
 
     /** A backup nobody has opened is a guess, so open it before saying it worked. */
     private fun verify(contacts: List<Contact>, with: Key, setup: String, size: Long, open: () -> InputStream) {
-        var n = 0; var same = true
-        val said = read(size, open, { _, _ -> SecretKeySpec(with.key, "AES") }) { c -> if (same) same = n < contacts.size && c == contacts[n].tidy().full(); n++ }
-        if (!same || n != contacts.size || said != setup) throw BackupException("The backup did not match your contacts, so it was not saved")
+        var n = 0; var wrong: String? = null
+        val said = read(size, open, { _, _ -> SecretKeySpec(with.key, "AES") }) { c -> if (wrong == null && (n >= contacts.size || c != contacts[n].tidy().full())) wrong = c.label; n++ }
+        if (wrong != null) throw BackupException("The backup was not saved, because $wrong did not come back the same. Open them, tap Edit and Save, then try again")
+        if (n != contacts.size || said != setup) throw BackupException("The backup did not match your contacts, so it was not saved")
     }
 
     fun open(file: ByteArray, passphrase: CharArray): List<Contact> = openAll(file, passphrase).contacts

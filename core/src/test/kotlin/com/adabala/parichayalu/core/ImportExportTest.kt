@@ -102,7 +102,7 @@ class ImportExportTest {
     private fun random() = Contact(
         name = Name(s(), s(), s(), s(), s()), displayName = if (rnd.nextBoolean()) s() else "", nicknames = many(::s), phones = many { Entry(s(), label(), rnd.nextBoolean()) },
         emails = many { Entry(s(), label()) }, addresses = many { Address(s(), s(), s(), s(), s(), s(), s(), label()) }, company = s(), departments = many(::s), jobTitle = s(),
-        websites = many { Entry(s(), label()) }, dates = many { Entry(date(), listOf("birthday", "anniversary", "Shop; opening")[rnd.nextInt(3)]) }, ims = many { Entry(s(), label()) },
+        websites = many { Entry(s(), label()) }, dates = many { Entry(date(), listOf("birthday", "anniversary", "Shop; opening", "")[rnd.nextInt(4)]) }, ims = many { Entry(s(), label()) },
         notes = many(::s), groups = many(::s), relations = many { Relation(s(), label(), if (rnd.nextBoolean()) "id-1" else null) }, photo = if (rnd.nextBoolean()) Photo("aGVsbG8=") else null,
         starred = rnd.nextBoolean(), ringtone = s(), privacy = Privacy.values()[rnd.nextInt(3)], expiresOn = if (rnd.nextBoolean()) "2027-01-01" else "",
         extras = many { RawProperty("X-OTHER", listOf("A" to "b:c"), "raw\\;value", if (rnd.nextBoolean()) "item1" else "") },

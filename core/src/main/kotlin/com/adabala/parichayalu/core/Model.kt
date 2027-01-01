@@ -85,7 +85,7 @@ fun Contact.tidy(): Contact {
     fun List<String>.t() = map { it.t() }.filter { it.isNotEmpty() }
     fun List<Entry>.e() = map { it.copy(value = it.value.t(), label = it.label.t()) }.filter { it.value.isNotEmpty() }
     val (goodDates, badDates) = dates.e().map { if (it.value.startsWith("1604-")) it.copy(value = "-" + it.value.drop(4)) else it }
-        .map { it.copy(primary = false) }.partition { ISO_DATE.matches(it.value) }
+        .map { it.copy(primary = false, label = it.label.ifEmpty { "other" }) }.partition { ISO_DATE.matches(it.value) }
     return copy(
         name = with(name) { Name(prefix.t(), given.t(), middle.t(), family.t(), suffix.t()) },
         displayName = displayName.t(),
@@ -98,7 +98,7 @@ fun Contact.tidy(): Contact {
         company = company.t(), departments = departments.t(), jobTitle = jobTitle.t(),
         // the first birthday leads; a date we cannot store as a date is kept as a note
         dates = goodDates.sortedBy { if (it.label == "birthday") 0 else 1 },
-        notes = notes.t() + badDates.map { "${it.label.ifEmpty { "date" }}: ${it.value}" },
+        notes = notes.t() + badDates.map { "${if (it.label == "other") "date" else it.label}: ${it.value}" },
         groups = groups.t().filter { !it.equals("starred", true) && !it.equals("myContacts", true) }.distinct(),
         relations = relations.map { it.copy(name = it.name.t(), type = it.type.t(), targetId = it.targetId?.ifBlank { null }) }
             .filter { it.name.isNotEmpty() },

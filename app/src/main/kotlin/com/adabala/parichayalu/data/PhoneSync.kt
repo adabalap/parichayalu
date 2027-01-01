@@ -83,6 +83,13 @@ class PhoneSync(private val context: Context) {
         return now.size + plan.insert.size - plan.delete.size
     }
 
+    /** Sets everyone's tone again, after cards were joined. */
+    fun tones(contacts: List<Contact>, ringtone: (Contact) -> String) = ring(contacts.associate { it.id to ringtone(it) })
+
+    /** The tone and the name Android finds for a number when it calls. It takes the first match, whoever's entry that is. */
+    fun heard(number: String): Pair<String, String>? = resolver.query(Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)), arrayOf(ContactsContract.PhoneLookup.CUSTOM_RINGTONE, ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)
+        ?.use { if (it.moveToFirst()) it.getString(0).orEmpty() to it.getString(1).orEmpty() else null }
+
     private class Rung(val raw: Long, val contact: Long, val id: String, val ours: String, val before: String)
 
     /**

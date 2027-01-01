@@ -131,7 +131,10 @@ fun AppUi(m: AppModel) {
                 dismissAction = { IconTap(Glyph.CLOSE, "Dismiss", { m.notice = null }) }) { Text(n.text) }
         }
         m.sealed?.let { PassphraseDialog("Open your backup", "Type the passphrase you chose when you made it.", confirm = false, action = "Restore", onDone = { m.restore(it) }) { m.sealed = null } }
-        if (m.offered != null) Ask("Bring back your settings too?", "This backup also remembers who is on Home, your rules, ringtones, speed dial, replies and colours. They replace the ones you have now.", "Bring back", m::takeOffered) { m.offered = null }
+        m.differing?.let { d -> AlertDialog({ m.differing = null }, title = { Text(if (d.count == 1) "1 person is different in this backup" else "${d.count} people are different in this backup") },
+            text = { Text(d.names.joinToString(", ") + (if (d.count > d.names.size) " and ${d.count - d.names.size} more" else "") + (if (d.count == 1) " has" else " have") + " changed since it was made. Keep them as they are now, or go back to the backup's version? Anyone missing from your book is added either way.") },
+            confirmButton = { TextButton({ d.answer(false) }) { Text("Keep mine") } }, dismissButton = { TextButton({ d.answer(true) }) { Text("Use the backup's") } }) }
+        if (m.offered != null && m.differing == null) Ask("Bring back your settings too?", "This backup also remembers who is on Home, your rules, ringtones, speed dial, replies and colours. They replace the ones you have now.", "Bring back", m::takeOffered) { m.offered = null }
     }
 }
 

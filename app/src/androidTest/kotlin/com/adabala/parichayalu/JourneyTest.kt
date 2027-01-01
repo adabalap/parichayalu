@@ -410,6 +410,26 @@ class JourneyTest {
         ui { m.setTone(Whose.Group("Useful"), null) }; until("silence again") { ring("+919848000077") == null && ring("+914023450000") == null }; ui { m.notice = null }
         }
 
+        part("7c. A ringtone that would not be heard says so, and one chosen twice finds later cards") {
+        // 7c. A ringtone that would not be heard says so, and one chosen twice finds later cards
+        val t = com.adabala.parichayalu.core.Tone("content://settings/system/ringtone", "Bell")
+        fun one(id: String, name: String, n: String) = Contact(id = id, name = Name(given = name), phones = listOf(Entry(n, "mobile")))
+        ui { m.save(one("t1", "Twinone", "9848066001")); m.save(one("t2", "Othertwo", "9848066001")); m.save(one("t3", "Latecomer", "9848066003")) }; until("on the phone") { callerId("+919848066001") != null && callerId("+919848066003") == "Latecomer" && m.busy == null }
+        // another app adds the same number under its own name after we have shared ours
+        addToPhone("Aaa Late Card", "9848066003"); ui { m.setTone(Whose.Person("t3"), t) }; until("set for Latecomer") { m.notice?.text?.startsWith("Bell is set") == true }
+        assertEquals("the late card is joined", "Bell is set", m.notice!!.text); assertEquals(t.uri, ring("+919848066003")); assertNull(m.unheard(m.person("t3")!!, t)); ui { m.notice = null }
+        // two people with one number: Android finds only one of them
+        val silent = listOf("t1", "t2").filter { id -> ui { m.setTone(Whose.Person(id), t) }; until("set for $id") { m.notice?.text?.startsWith("Bell is set") == true }; val said = m.notice!!.text; ui { m.notice = null }
+            val rings = ring("+919848066001") == t.uri; assertEquals("$id: $said", rings, said == "Bell is set"); ui { m.setTone(Whose.Person(id), null) }; until("off again") { ring("+919848066001").isNullOrEmpty() }; !rings }
+        assertEquals("one of the two", 1, silent.size); ui { m.setTone(Whose.Person(silent[0]), t); m.go(Screen.Person(silent[0])) }; until("set") { m.notice != null }; ui { m.notice = null }
+        val reason = "It won't ring. ${m.unheard(m.person(silent[0])!!, t)}"; until("the page says why") { rule.onAllNodesWithContentDescription(reason).fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription(reason).performScrollTo(); shot("160-wont-ring")
+        assertTrue(reason, "has the same number" in reason)
+        // the answer of another app still counts when this one was closed meanwhile
+        ui { m.choosingFor = Whose.Person("t3"); m.soundChosen(null) }; until("the usual one") { ring("+919848066003").isNullOrEmpty() && m.toneOf(Whose.Person("t3")) == null }; assertNull(m.choosingFor)
+        ui { m.choosingFor = Whose.Group("Useful"); m.songChosen(song("tone.mp3")) }; until("the clip") { m.stack.last() is Screen.Clip }; assertEquals(Whose.Group("Useful"), (m.stack.last() as Screen.Clip).whose)
+        app.contentResolver.delete(ContactsContract.RawContacts.CONTENT_URI, "display_name = 'Aaa Late Card'", null); ui { m.home(); m.setTone(Whose.Person(silent[0]), null); m.delete(listOf("t1", "t2", "t3"), "gone") }; until("they left") { callerId("+919848066001") == null && callerId("+919848066003") == null && m.busy == null }; ui { m.notice = null }
+        }
+
         part("no part of a name is hidden in Edit, and every filled field has a minus") {
         // no part of a name is hidden in Edit, and every filled field has a minus
         val doctor = Contact(id = "doc", name = Name("Dr", "Dr Arjun Rao Garu", "Arjun", "Varma"), phones = listOf(Entry("9848066001", "mobile"), Entry("9848066002", "work")), company = "Acme"); ui { m.save(doctor, "saved") }; until("saved twice over") { m.person("doc")?.label == "Dr Dr Arjun Rao Garu Arjun Varma" && m.notice?.text == "saved" }
@@ -456,6 +476,15 @@ class JourneyTest {
         ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery"); m.home(); m.go(Screen.People()) } // moving on while it works
         until("second restore") { m.busy == null && m.sealed == null }; assertEquals(Screen.People(), m.stack.last()); assertEquals(all.size, m.people.size)
         sees("Bring back your settings too?"); shot("153-settings-back"); tap("Bring back"); until("tiles again") { m.across == 4 && m.offered == null }; ui { m.layOut(3); m.setSpeed('7', null); m.notice = null }
+        // someone changed since the backup: asked, never doubled
+        val him = all.first { it.label == "Ravi Teja" }; ui { m.save(him.copy(jobTitle = "Changed since")) }; until("changed") { m.person(him.id)?.jobTitle == "Changed since" && m.busy == null }
+        ui { m.openFile(file) }; until("passphrase request") { m.sealed != null }; ui { m.restore("correct horse battery") }; until("asked") { m.differing != null }; sees("1 person is different in this backup"); shot("161-differs"); assertEquals(1, m.differing!!.count)
+        tap("Keep mine"); until("kept") { m.busy == null && m.notice != null }; assertEquals("Changed since", m.person(him.id)!!.jobTitle); assertEquals(all.size, m.people.size); ui { m.offered = null; m.notice = null; m.openFile(file) }; until("passphrase request") { m.sealed != null }
+        ui { m.restore("correct horse battery") }; until("asked") { m.differing != null }; tap("Use the backup's"); until("put back") { m.person(him.id)?.jobTitle == him.jobTitle && m.busy == null }; assertEquals(all.size, m.people.size); ui { m.offered = null; m.notice = null }
+        // what was shared a moment ago is still there when something else is shared
+        val box = File(app.cacheDir, "share"); val first = File(box, "sending").apply { mkdirs() }.resolve("backup.prchbk").apply { writeText("still going") }; val old = File(box, "old").apply { mkdirs(); setLastModified(System.currentTimeMillis() - 2 * 86_400_000L) }
+        ui { m.sendBackup(app.applicationContext.let { c -> object : android.content.ContextWrapper(c) { override fun startActivity(i: android.content.Intent) {} } }, "correct horse battery staple") }; until("sent") { box.listFiles()!!.any { d -> d.list().orEmpty().any { it.startsWith("Parichayalu-") } } && m.busy == null }
+        assertTrue(first.exists()); assertFalse(old.exists()); first.delete()
         }
 
         part("8b. Copying hundreds of awkward entries loses nobody") {

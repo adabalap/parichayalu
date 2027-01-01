@@ -19,6 +19,32 @@ object VCard {
 
     fun read(bytes: ByteArray): ImportResult = read(decodeText(bytes))
 
+    /**
+     * Reads a file one card at a time, so a file full of photos is never in memory as a whole. [keep] sees each person as they come,
+     * and can put a photo away before the next one.
+     */
+    fun read(from: java.io.InputStream, keep: (Contact) -> Contact): ImportResult {
+        val i = from.buffered(1 shl 16); i.mark(4); val a = i.read(); val b = i.read(); i.reset()
+        // two bytes to a letter: old and rare, so it is read the simple way
+        if (a == 0xFF && b == 0xFE || a == 0xFE && b == 0xFF) return read(i.readBytes()).let { r -> ImportResult(r.contacts.map(keep), r.problems) }
+        val contacts = ArrayList<Contact>(); val problems = ArrayList<ImportProblem>(); var before = 0
+        val card = ByteArrayOutputStream(); val line = StringBuilder(); var any = false
+        fun flush() {
+            if (!any) return
+            val r = read(card.toByteArray()); card.reset(); any = false
+            r.problems.forEach { problems += it.copy(record = it.record + before) }
+            before += r.contacts.size + r.problems.count { it.skipped }; r.contacts.forEach { contacts += keep(it) }
+        }
+        while (true) {
+            val n = i.read(); if (n < 0) break
+            card.write(n)
+            if (n == 10 || n == 13) { val end = line.length in 9..40 && line.trimEnd().toString().equals("END:VCARD", true); line.setLength(0); if (end) flush() }
+            else { if (line.length < 41) line.append(n.toChar()); any = true }
+        }
+        flush()
+        return ImportResult(contacts, problems)
+    }
+
     fun read(text: String): ImportResult {
         val contacts = ArrayList<Contact>()
         val problems = ArrayList<ImportProblem>()

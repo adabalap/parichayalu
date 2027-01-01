@@ -97,12 +97,24 @@ class ContactBook(private val store: ContactStore, private val merger: Merger = 
     fun fromSheet(save: List<Contact>, delete: List<String>) = commit("Edited in Excel", save, delete)
 
     /** Adds contacts from a file as one change. A contact that is already here is never overwritten. */
-    fun import(contacts: List<Contact>): Long? {
+    fun import(contacts: List<Contact>): Long? = import(contacts, null)
+
+    /** Those of [contacts] who are in the book but not the same there. */
+    fun differing(contacts: List<Contact>): List<Contact> = contacts.filter { c -> store.get(c.id)?.let { it.tidy() != store.hold(c.tidy()) } == true }
+
+    /**
+     * Brings a backup in as one change. People are known by their id, so nobody comes twice: whoever is missing is added, and whoever
+     * is different stays as they are, or goes back to the backup's version when [theirs] is true.
+     */
+    fun restoreFrom(contacts: List<Contact>, theirs: Boolean): Long? = import(contacts, theirs)
+
+    private fun import(contacts: List<Contact>, theirs: Boolean?): Long? {
         val seen = HashSet<String>()
         val renamed = HashMap<String, String>()
         val fresh = contacts.mapNotNull { c ->
             when {
                 store.get(c.id) == store.hold(c.tidy()) -> null
+                theirs != null && store.get(c.id) != null -> if (theirs && seen.add(c.id)) c else null
                 store.get(c.id) != null || !seen.add(c.id) -> c.copy(id = Contact().id).also { n -> if (seen.add(c.id)) renamed[c.id] = n.id }
                 else -> c
             }

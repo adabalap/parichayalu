@@ -538,7 +538,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             val app = i?.`package`?.let { Ways.version(context, it) }; val key = "ignores " + way.name; val ignores = app != null && prefs.getString(key, null) == app
             if (ignores) Trail.note("${way.title}: this version ignores calls from other apps")
             if (i == null) Trail.note("${way.title}: no entry for this number on the phone")
-            handOver(way, c, if (i == null || ignores) null else ({ Ways.start(from, i) }), { Ways.link(context, way, full).any { l -> Ways.start(from, l).also { if (it) Trail.note("${way.title}: link ${l.data?.scheme}://${l.data?.host}") } } }, { full.startsWith("+") && open(Ways.chat(context, way, full)) }, { prefs.edit().putString(key, app).apply() }) { Line.call(from, number) }
+            handOver(way, c, if (i == null || ignores) null else ({ Ways.start(from, i) }), { Ways.link(context, way, full).any { l -> Ways.start(from, l).also { if (it) Trail.note("${way.title}: link ${l.data?.scheme}://${l.data?.host}") } } }, { full.startsWith("+") && open(Ways.chat(context, way, full)) }, { prefs.edit().putString(key, app).apply() }) { dial(from, number, c.sim) }
         }
     }
 
@@ -738,12 +738,51 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun toneOf(w: Whose): Tone? = when (w) { is Whose.Person -> tones.people[w.id]; is Whose.Group -> tones.groups[w.name] }
 
     fun setTone(w: Whose, t: Tone?) = work(null) {
+        while (!ready) kotlinx.coroutines.delay(50) // Android may have closed the app while a sound was being chosen
         val old = toneOf(w)
         keepTones(when (w) { is Whose.Person -> tones.person(w.id, t); is Whose.Group -> tones.group(w.name, t) })
-        if (sharing) share()
+        if (sharing) { led = null; share() }
         if (old != null && (tones.people.values + tones.groups.values).none { it.uri == old.uri }) withContext(Dispatchers.IO) { ringer.forget(old) }
-        if (t != null) notice = if (sharing) Notice("${t.title} is set") else Notice("${t.title} is set, but it rings only for people you share", "Settings") { go(Screen.Settings) }
+        if (t != null) notice = if (sharing) Notice("${t.title} is set" + withContext(outside) { doubt(w, t) }) else Notice("${t.title} is set, but it rings only for people you share", "Settings") { go(Screen.Settings) }
     }
+
+    /** What to add to "is set" when it will not ring for everyone it is meant for. */
+    private fun doubt(w: Whose, t: Tone): String = when (w) {
+        is Whose.Person -> person(w.id)?.let { unheard(it, t) }?.let { Trail.note("Ringtone: set, but the phone goes by another entry"); ", but it won't ring. $it" }.orEmpty()
+        is Whose.Group -> { val all = everyone.filter { w.name in it.groups && it.phones.isNotEmpty() && tones.of(it)?.first == t }; val not = all.take(300).filter { unheard(it, t) != null }
+            if (not.isEmpty()) "" else { Trail.note("Ringtone: set for a group, but not for ${not.size} of ${all.size}"); ", but it won't ring for ${not.take(2).joinToString(" and ") { it.label }}" + (if (not.size > 2) " and ${not.size - 2} more" else "") + ". Their pages say why" } }
+    }
+
+    /** Goes up each time the phone has been brought up to date, so a page knows to look again. */
+    var published by mutableStateOf(0); private set
+    /**
+     * Why [t] won't be heard when [c] calls, or null when it will. It looks the number up just as Android does when a call comes in,
+     * because a tone that was written down is not always the one Android finds. Slow, so not on the main thread.
+     */
+    fun unheard(c: Contact, t: Tone): String? {
+        if (!sharing) return "Android plays it only for people you share with other apps."
+        if (c.privacy == com.adabala.parichayalu.core.Privacy.PRIVATE) return "Other apps see nothing of them, and Android needs the name and number to match the call."
+        val seen = com.adabala.parichayalu.core.Publisher.view(c, LocalDate.now().toString(), phones) ?: return if (c.phones.isEmpty()) "There is no number to match." else "They were temporary, and their time is over."
+        // only a clip this app made can be looked at for sure. Android may not let it see the others
+        if (t.uri.startsWith("content://media/external_primary/") && runCatching { context.contentResolver.openAssetFileDescriptor(Uri.parse(t.uri), "r")!!.close() }.isFailure) return "The sound is no longer on this phone. Choose it again."
+        for (n in seen.phones) {
+            val h = sync.heard(n.value); if (h?.first == t.uri) continue
+            if (h == null) return "Android doesn't know ${n.value} yet."
+            val twin = everyone.firstOrNull { o -> o.id != c.id && o.phones.any { phones.normalize(it.value) == phones.normalize(n.value) } }
+            return if (twin != null) "${twin.label} has the same number, and Android goes by only one of them." else "Another app has ${n.value} as \"${h.second}\", and Android goes by that."
+        }
+        return null
+    }
+
+    /** Whose sound is being chosen in another app. Kept on the phone, because Android may close this app meanwhile. */
+    var choosingFor: Whose?
+        get() = prefs.getString("choosing", null)?.let { if (it.startsWith("p")) Whose.Person(it.drop(1)) else Whose.Group(it.drop(1)) }
+        set(w) { prefs.edit().apply { if (w == null) remove("choosing") else putString("choosing", if (w is Whose.Person) "p" + w.id else "g" + (w as Whose.Group).name) }.apply() }
+    /** One of the phone's own sounds was chosen. Null is the usual one. */
+    fun soundChosen(uri: Uri?) { val w = choosingFor ?: return; choosingFor = null; work(null) {
+        val title = if (uri == null) "" else withContext(Dispatchers.IO) { runCatching { android.media.RingtoneManager.getRingtone(context, uri).getTitle(context) }.getOrNull()?.ifBlank { null } ?: "A phone sound" }
+        setTone(w, uri?.let { Tone(it.toString(), title) }) } }
+    fun songChosen(uri: Uri?) { val w = choosingFor ?: return; choosingFor = null; if (uri != null) viewModelScope.launch { while (!ready) kotlinx.coroutines.delay(50); go(Screen.Clip(uri, w)) } }
 
     fun clip(uri: Uri, song: Ringer.Song, from: Long, w: Whose) = work("Making the ringtone") {
         val t = withContext(Dispatchers.IO) { ringer.keep(uri, song, from) }
@@ -752,17 +791,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun share() {
-        if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) { shareNames(false); return }
+        if (!allowed(Manifest.permission.WRITE_CONTACTS) || !allowed(Manifest.permission.READ_CONTACTS)) {
+            Trail.note("Sharing went off: Android no longer allows contacts"); shareNames(false)
+            notice = Notice("Android took away the Contacts permission, so caller names and ringtones are off", "Settings") { go(Screen.Settings) }; return
+        }
         sharedCount = withContext(outside + kotlinx.coroutines.NonCancellable) { sync.publish(book!!.all()) { c -> tones.of(c)?.first?.uri.orEmpty() } }
-        withContext(outside) { runCatching { lead() }.onFailure { Trail.fault("linking names", it) } }
+        withContext(outside) { runCatching { if (lead()) sync.tones(book!!.all()) { c -> tones.of(c)?.first?.uri.orEmpty() } }.onFailure { Trail.fault("linking names", it) } } // a joined card brings its own tone
+        published++
     }
-    /** Makes the phone show our name for everyone we share, whichever other apps also know them. */
-    private fun lead() {
-        val ours = accountBook.ours(); if (ours.isEmpty()) return
-        val mark = ours.values.sumOf { it.raw * 31 + it.name.hashCode() } to everyone.size; if (mark == led) return // nothing of ours has changed
+    /** Makes the phone show our name for everyone we share, whichever other apps also know them. True when it joined any cards. */
+    private fun lead(): Boolean {
+        val ours = accountBook.ours(); if (ours.isEmpty()) return false
+        val mark = ours.values.sumOf { it.raw * 31 + it.name.hashCode() } to everyone.size; if (mark == led) return false // nothing of ours has changed
         val cards = accountBook.cards(); val pairs = com.adabala.parichayalu.core.Accounts.apart(ours, com.adabala.parichayalu.core.Accounts.owners(everyone, cards, phones), cards)
         accountBook.link(pairs); val (shown, not) = accountBook.insist(); led = mark
         if (pairs.isNotEmpty() || not > 0) Trail.note("Names: linked ${pairs.size} cards, $shown show ours, $not don't")
+        return pairs.isNotEmpty()
     }
     @Volatile private var led: Pair<Long, Int>? = null
 
@@ -790,10 +834,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
     private fun undoableLater(text: String, id: kotlinx.coroutines.Deferred<Long?>) { viewModelScope.launch { val change = try { id.await() } catch (e: Exception) { return@launch }; undoable(text, change) } } // a failure has already said so
 
+    /** A new folder for a file another app will read. That app may still be sending the last one, so only folders from before yesterday go. */
+    private fun outbox(): java.io.File {
+        val all = java.io.File(context.cacheDir, "share").apply { mkdirs() }; val now = System.currentTimeMillis()
+        all.listFiles()?.forEach { if (now - it.lastModified() > 24 * 3600_000L) it.deleteRecursively() }
+        return java.io.File(all, now.toString(36)).apply { mkdirs() }
+    }
+
     /** Hands over contact cards only: no notes, links, groups or dates. */
     fun send(list: List<Contact>, from: Context) = work(null) {
         val uri = withContext(Dispatchers.IO) {
-            val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+            val dir = outbox()
             val name = (if (list.size == 1) list[0].label else "${list.size} people").replace(Regex("[^\\p{L}\\p{M}\\p{N} ._-]"), "").trim().take(60).ifEmpty { "Contact" }
             val file = java.io.File(dir, "$name.vcf").apply { writeText(VCard.write(list.map { it.card() })) }
             androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
@@ -804,7 +855,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Sends the demo to someone. It holds only made-up people. */
     fun sendDemo(from: Context) = work(null) {
         val uri = withContext(Dispatchers.IO) {
-            val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+            val dir = outbox()
             val file = java.io.File(dir, "Parichayalu demo.mp4"); context.resources.openRawResource(R.raw.demo).use { i -> file.outputStream().use { i.copyTo(it) } }
             androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", file)
         }
@@ -926,8 +977,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun openFile(uri: Uri) = work("Opening the file") {
         val from = stack.last()
         // a backup may be too big to hold, so it is copied, still encrypted, and read from there
-        val backup = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { i -> if (Backup.isOne(ByteArray(8).also { i.read(it) })) java.io.File(context.cacheDir, "opening.prchbk") else null }?.also { f -> context.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } } } }
+        // some apps hand a file over a few bytes at a time, so the start is read until there is enough of it
+        val start = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { i -> val b = ByteArray(4096); var n = 0; while (n < b.size) { val r = i.read(b, n, b.size - n); if (r < 0) break; n += r }; b.copyOf(n) } }
+        val backup = withContext(Dispatchers.IO) { (if (Backup.isOne(start)) java.io.File(context.cacheDir, "opening.prchbk") else null)?.also { f -> context.contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { i.copyTo(it) } } } }
         if (backup != null) { sealed = backup; return@work }
+        if (com.adabala.parichayalu.core.decodeText(start).contains("BEGIN:VCARD", true)) {
+            // one person at a time, each photo put away as it comes, so the size of the file doesn't matter
+            val r = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { i -> VCard.read(i) { c -> vault!!.hold(c.copy(photo = c.photo?.let(PhoneContacts::shrink))) } } }
+            Trail.note("File: read ${r.contacts.size}, problems ${r.problems.size}"); addAll(r, from); return@work
+        }
         val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)!!.use { it.readBytes() } }
         if (com.adabala.parichayalu.core.Sheet.isSheet(bytes)) {
             val now = withContext(io) { book!!.all() }
@@ -937,8 +995,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             return@work
         }
         val result = withContext(Dispatchers.Default) {
-            val head = com.adabala.parichayalu.core.decodeText(bytes).take(2000)
-            val r = if (head.contains("BEGIN:VCARD", true)) VCard.read(bytes) else ContactsCsv.read(bytes)
+            val r = ContactsCsv.read(bytes)
             Trail.note("File: read ${r.contacts.size}, problems ${r.problems.size}")
             ImportResult(r.contacts.map { it.copy(photo = it.photo?.let(PhoneContacts::shrink)) }, r.problems)
         }
@@ -952,15 +1009,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         undoableLater("Your Excel changes are in", store { book!!.fromSheet(now, gone) })
     }
 
-    private suspend fun addAll(r: ImportResult, from: Screen, more: String = "") {
+    /** [theirs] is for a backup: whether its version of someone replaces the one here. Null for any other file. */
+    private suspend fun addAll(r: ImportResult, from: Screen, more: String = "", theirs: Boolean? = null) {
         if (r.contacts.isEmpty()) { notice = Notice(r.problems.firstOrNull()?.reason ?: "There is nobody in this file"); return }
-        val before = everyone.size
-        val id = withContext(io) { book!!.import(r.contacts) }
+        val before = everyone.size; val put = if (theirs == true) withContext(io) { book!!.differing(r.contacts).size } else 0
+        val id = withContext(io) { if (theirs == null) book!!.import(r.contacts) else book!!.restoreFrom(r.contacts, theirs) }
         refresh()
         val added = everyone.size - before
         homeFrom(from)
         if (r.problems.isNotEmpty()) go(Screen.Problems(r.problems))
-        undoable(if (added == 0) "Everyone in this file is already in your book" else "Added $added people$more", id)
+        "${if (put == 1) "1 person is" else "$put people are"} as in the backup".let { back ->
+            undoable(if (added == 0 && put > 0) back else if (added == 0) "Everyone in this file is already in your book" else "Added ${if (added == 1) "1 person" else "$added people"}$more" + if (put > 0) ". $back" else "", id) }
     }
 
     fun restore(passphrase: String) = work("Unlocking the backup") {
@@ -968,10 +1027,21 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         val from = stack.last()
         val b = withContext(Dispatchers.Default) { Backup.openAll(file, passphrase.toCharArray(), vault!!::hold) }
         sealed = null; file.delete()
+        // people changed here since the backup: whose version stays is for the person to say, and nothing happens until they do
+        val other = withContext(io) { book!!.differing(b.contacts) }
+        if (other.isEmpty()) bringBack(b, from, false)
+        else differing = Differing(other.size, other.take(3).map { it.label }) { theirs -> differing = null; work("Restoring") { bringBack(b, stack.last(), theirs) } }
+    }
+
+    /** People in a backup who are not the same in the book, waiting for [answer]: true takes the backup's version. */
+    class Differing(val count: Int, val names: List<String>, val answer: (Boolean) -> Unit)
+    var differing by mutableStateOf<Differing?>(null)
+
+    private suspend fun bringBack(b: Backup.Opened, from: Screen, theirs: Boolean) {
         val fresh = everyone.isEmpty() && b.setup.isNotEmpty()
         val lost = if (fresh) arrange(b.setup, b.contacts.map { it.id }) else 0
         val here = everyone.mapTo(HashSet()) { it.id }
-        addAll(ImportResult(b.contacts, emptyList()), from, if (!fresh) "" else " and your settings" + missing(lost))
+        addAll(ImportResult(b.contacts, emptyList()), from, if (!fresh) "" else " and your settings" + missing(lost), theirs)
         com.adabala.parichayalu.data.Setup.dates(b.setup).filterKeys { it !in here }.takeIf { it.isNotEmpty() }?.let { d -> withContext(io) { vault!!.takeStamps(d) }; readStamps() }
         // a book already in use keeps its own settings unless asked
         if (!fresh && b.setup.isNotEmpty() && !com.adabala.parichayalu.data.Setup.same(b.setup, com.adabala.parichayalu.data.Setup.write(context))) offered = b.setup
@@ -1143,7 +1213,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Hands an encrypted copy to another app, such as Dropbox. Nothing here can tell whether it arrived. */
     fun sendBackup(from: Context, passphrase: String?) = work("Making the backup") {
         val uri = withContext(Dispatchers.IO) {
-            val dir = java.io.File(context.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
+            val dir = outbox()
             androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", java.io.File(dir, "Parichayalu-${LocalDate.now()}.prchbk").also { f -> if (passphrase == null) auto.seal(f) else Backup.create(everyone, Backup.keyFor(passphrase.toCharArray()), com.adabala.parichayalu.data.Setup.write(context), f) })
         }
         Trail.note("Backup handed to another app")

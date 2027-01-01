@@ -2,15 +2,10 @@
 
 package com.adabala.parichayalu.ui
 
-import android.app.Activity
-import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,14 +18,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.IntentCompat
 import com.adabala.parichayalu.AppModel
 import com.adabala.parichayalu.Notice
 import com.adabala.parichayalu.Screen
 import com.adabala.parichayalu.Whose
 import com.adabala.parichayalu.core.Contact
 import com.adabala.parichayalu.core.Privacy
-import com.adabala.parichayalu.core.Tone
 import com.adabala.parichayalu.core.clock
 import com.adabala.parichayalu.data.Ringer
 import kotlinx.coroutines.Dispatchers
@@ -44,9 +37,11 @@ fun RingtoneRow(m: AppModel, p: Contact) = Section("Ringtone") {
     val now = m.tones.of(p)
     ListItem({ Text(now?.first?.title ?: "The phone's usual ringtone", maxLines = 1, overflow = TextOverflow.Ellipsis) }, Modifier.clickableRow { open = true }, leadingContent = { Icon(Glyph.SPEAKER.icon, null, tint = c.soft) },
         supportingContent = now?.second?.let { g -> { Text("From $g") } }, trailingContent = { Text("Change", style = Type.label, color = c.primary) }, colors = Clear)
-    if (now != null && (!m.sharing || p.privacy == Privacy.PRIVATE)) {
-        Text(if (!m.sharing) "It won't ring yet. Android plays it only for people you share with other apps." else "It won't ring while other apps see nothing of ${p.name.given.ifEmpty { p.label }}. Android needs the name and number to match the call.", style = Type.small, color = c.scheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+    if (now != null) {
+        val why by produceState<String?>(null, p, now.first, m.sharing, m.published) { if (m.sharing) delay(1500); value = withContext(Dispatchers.IO) { runCatching { m.unheard(p, now.first) }.getOrNull() } }
+        why?.let { Text("It won't ring. $it", style = Type.small, color = c.scheme.error, modifier = Modifier.padding(horizontal = 16.dp).semantics { contentDescription = "It won't ring. $it" }) }
         if (!m.sharing) Link("Sharing settings", { m.go(Screen.Settings) }, Modifier.padding(start = 4.dp))
+        else if (why != null && p.privacy != Privacy.PRIVATE) Link("Try again", { m.setTone(now.second?.let { Whose.Group(it) } ?: Whose.Person(p.id), now.first) }, Modifier.padding(start = 4.dp))
     }
     if (open) ToneSheet(m, Whose.Person(p.id), p.label) { open = false }
 }
@@ -57,24 +52,17 @@ fun ToneSheet(m: AppModel, whose: Whose, name: String, close: () -> Unit) {
     val ctx = LocalContext.current
     val c = LocalPalette.current
     val now = m.toneOf(whose)
-    val fromPhone = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        if (r.resultCode == Activity.RESULT_OK) {
-            val uri = r.data?.let { IntentCompat.getParcelableExtra(it, RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java) }
-            if (uri == null || RingtoneManager.isDefault(uri)) m.setTone(whose, null) else m.setTone(whose, Tone(uri.toString(), runCatching { RingtoneManager.getRingtone(ctx, uri).getTitle(ctx) }.getOrNull()?.ifBlank { null } ?: "A phone sound"))
-        }
-        close()
-    }
-    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) { close(); m.go(Screen.Clip(it, whose)) } }
+    // the window asks, not this sheet: if Android closes the app meanwhile, the answer still finds its way back
+    val window = ctx as? com.adabala.parichayalu.MainActivity
+    fun choose(song: Boolean) { m.choosingFor = whose; if (window == null || !(if (song) window.chooseSong() else window.chooseSound(now?.uri?.let(Uri::parse)))) m.notice = Notice("This phone has no sound picker"); close() }
     ModalBottomSheet(close, containerColor = c.ground) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text("Ringtone for $name", style = Type.head, color = c.ink, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             if (now != null) ListItem({ Text(now.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, supportingContent = { Text("Now") }, leadingContent = { Icon(Glyph.CHECK.icon, null, tint = c.primary) }, trailingContent = { Player(Uri.parse(now.uri)) }, colors = Clear)
-            ListItem({ Text("Phone's sounds") }, Modifier.clickableRow {
-                runCatching { fromPhone.launch(Intent(RingtoneManager.ACTION_RINGTONE_PICKER).putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_RINGTONE).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false).putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                    .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, now?.uri?.let(Uri::parse))) }.onFailure { m.notice = Notice("This phone has no sound picker") }
-            }, leadingContent = { Icon(Glyph.SPEAKER.icon, null, tint = c.soft) }, colors = Clear)
-            if (Build.VERSION.SDK_INT >= 29) ListItem({ Text("A song or recording") }, Modifier.clickableRow { file.launch(arrayOf("audio/*")) }, supportingContent = { Text("Choose where it starts. You can also share a file here from a music app.") }, leadingContent = { Icon(Glyph.NOTE.icon, null, tint = c.soft) }, colors = Clear)
+            ListItem({ Text("Phone's sounds") }, Modifier.clickableRow { choose(song = false) }, leadingContent = { Icon(Glyph.SPEAKER.icon, null, tint = c.soft) }, colors = Clear)
+            if (Build.VERSION.SDK_INT >= 29) ListItem({ Text("A song or recording") }, Modifier.clickableRow { choose(song = true) }, supportingContent = { Text("Choose where it starts. You can also share a file here from a music app.") }, leadingContent = { Icon(Glyph.NOTE.icon, null, tint = c.soft) }, colors = Clear)
             if (now != null) ListItem({ Text(if (whose is Whose.Person) "Remove, and use the usual one" else "Remove from this group") }, Modifier.clickableRow { m.setTone(whose, null); close() }, leadingContent = { Icon(Glyph.CLOSE.icon, null, tint = c.soft) }, colors = Clear)
+            Text("For phone calls. WhatsApp calls ring the way WhatsApp is set.", style = Type.small, color = c.soft, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         }
     }
 }
