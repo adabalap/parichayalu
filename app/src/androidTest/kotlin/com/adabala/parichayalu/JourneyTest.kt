@@ -424,6 +424,13 @@ class JourneyTest {
         assertEquals("one of the two", 1, silent.size); ui { m.setTone(Whose.Person(silent[0]), t); m.go(Screen.Person(silent[0])) }; until("set") { m.notice != null }; ui { m.notice = null }
         val reason = "It won't ring. ${m.unheard(m.person(silent[0])!!, t)}"; until("the page says why") { rule.onAllNodesWithContentDescription(reason).fetchSemanticsNodes().isNotEmpty() }; rule.onNodeWithContentDescription(reason).performScrollTo(); shot("160-wont-ring")
         assertTrue(reason, "has the same number" in reason)
+        // the phone's own list of sounds, answered as it answers, and by a tap that changes nothing
+        fun picks(code: Int, uri: Uri?) = ins.addMonitor(android.content.IntentFilter(android.media.RingtoneManager.ACTION_RINGTONE_PICKER), android.app.Instrumentation.ActivityResult(code, android.content.Intent().putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, uri)), true)
+        val other = Uri.parse("content://settings/system/alarm_alert"); ui { m.home(); m.go(Screen.Person("t3")) }
+        for ((code, uri) in listOf(android.app.Activity.RESULT_OK to other, android.app.Activity.RESULT_CANCELED to null)) {
+            val asked = picks(code, uri); rule.onNodeWithText("Change").performScrollTo().performClick(); tap("Phone's sounds"); until("the phone's list was asked") { asked.hits == 1 }; ins.removeMonitor(asked)
+            until("the sound chosen rings") { ring("+919848066003") == other.toString() && m.choosingFor == null && m.busy == null }; ui { m.notice = null }
+        }
         // the answer of another app still counts when this one was closed meanwhile
         ui { m.choosingFor = Whose.Person("t3"); m.soundChosen(null) }; until("the usual one") { ring("+919848066003").isNullOrEmpty() && m.toneOf(Whose.Person("t3")) == null }; assertNull(m.choosingFor)
         ui { m.choosingFor = Whose.Group("Useful"); m.songChosen(song("tone.mp3")) }; until("the clip") { m.stack.last() is Screen.Clip }; assertEquals(Whose.Group("Useful"), (m.stack.last() as Screen.Clip).whose)
@@ -688,8 +695,9 @@ class JourneyTest {
         // 11. A shared card reaches the other app without the notes
         ui { m.dress(com.adabala.parichayalu.ui.Look.MEDHA); m.light(com.adabala.parichayalu.ui.Mode.PHONE); m.home(); m.send(listOf(m.person("anu")!!), rule.activity) }
         val ravi = m.people.first { it.label == "Ravi Teja" }; ui { m.shareNames(true) }; until("sharing") { callerId("+919848000077") == "Yadagiri" && m.busy == null }; ui { m.clip(song("tone.mp3"), com.adabala.parichayalu.data.Ringer.Song("ravi-song", 60_000, true), 5_000, Whose.Person(ravi.id)) }; until("a tone for the call test") { ring("9848000002") != null }
-        val card = File(app.cacheDir, "share/Anu.vcf"); val end = System.currentTimeMillis() + 15_000; while (!card.exists() && System.currentTimeMillis() < end) Thread.sleep(200)
-        Thread.sleep(1500); assertTrue("9848000006" in card.readText()); assertFalse("cashews" in card.readText())
+        fun card() = File(app.cacheDir, "share").walk().firstOrNull { it.name == "Anu.vcf" }
+        val end = System.currentTimeMillis() + 15_000; while (card() == null && System.currentTimeMillis() < end) Thread.sleep(200)
+        Thread.sleep(1500); assertTrue("9848000006" in card()!!.readText()); assertFalse("cashews" in card()!!.readText())
         // for the call test that follows
         ui { m.save(m.person("anu")!!.withFollowUps(listOf(FollowUp(LocalDate.now().plusDays(3).toString(), "Return her umbrella")))) }; until("a reminder for the call") { com.adabala.parichayalu.data.Vault.shared(app).get("anu")!!.followUps.size == 1 }
         }
